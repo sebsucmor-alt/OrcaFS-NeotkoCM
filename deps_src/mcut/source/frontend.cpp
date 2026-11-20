@@ -25,6 +25,50 @@ thread_local std::stack<std::unique_ptr<mini_timer>> g_thrd_loc_timerstack;
 
 thread_local std::string per_thread_api_log_str;
 
+// see frontend.h. No C++ objects with destructors in the SEH function (MSVC C2712).
+// Only clean hardware faults are caught; C++ exceptions keep going up to CATCH_POSSIBLE_EXCEPTIONS.
+static std::atomic<unsigned int> g_hw_faults { 0 };
+extern "C" unsigned int mcut_fault_count(void) { return g_hw_faults.load(); }
+#if defined(_MSC_VER)
+#include <excpt.h>
+static int mcut_seh_filter(unsigned long code)
+{
+    switch (code) {
+    case 0xC0000005UL: // STATUS_ACCESS_VIOLATION
+    case 0xC000008CUL: // STATUS_ARRAY_BOUNDS_EXCEEDED
+    case 0xC0000094UL: // STATUS_INTEGER_DIVIDE_BY_ZERO
+    case 0xC0000006UL: // STATUS_IN_PAGE_ERROR
+        return EXCEPTION_EXECUTE_HANDLER;
+    default:
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+}
+static int mcut_seh_try(void (*fn)(void*), void* arg)
+{
+    __try {
+        fn(arg);
+        return 1;
+    } __except (mcut_seh_filter(GetExceptionCode())) {
+        return 0;
+    }
+}
+extern "C" int mcut_seh_run(void (*fn)(void*), void* arg)
+{
+    const int ok = mcut_seh_try(fn, arg);
+    if (!ok) {
+        g_hw_faults.fetch_add(1);
+        std::fprintf(stderr, "[MCUT] hardware fault inside a task, caught\n");
+    }
+    return ok;
+}
+#else
+extern "C" int mcut_seh_run(void (*fn)(void*), void* arg)
+{
+    fn(arg);
+    return 1;
+}
+#endif
+
 threadsafe_list<std::shared_ptr<context_t>> g_contexts = {};
 threadsafe_list<std::shared_ptr<event_t>> g_events = {};
 std::atomic<std::uintptr_t> g_objects_counter; // a counter that is used to assign a unique value to e.g. a McContext handle that will be returned to the user
@@ -1122,7 +1166,7 @@ void triangulate_face(
                     cc_to_wot_vmap_iter = cc_to_wot_vmap.insert(std::make_pair(*neigh_viter, woe_vdescr)).first;
                 }
 
-                MCUT_ASSERT(cc_to_wot_vmap_iter != cc_to_wot_vmap.cend());
+                MCUT_CHECK(cc_to_wot_vmap_iter != cc_to_wot_vmap.cend());
 
                 remapped_descrs.push_back(cc_to_wot_vmap_iter->second);
             }
@@ -1599,7 +1643,7 @@ void triangulate_face(
 
     // must always exist since cdt edge ultimately came from the CC, and also
     // due to the fact that we have inserted edges into the CDT
-    MCUT_ASSERT(fixed_edge_iter != cdt.fixedEdges.cend());
+    MCUT_CHECK(fixed_edge_iter != cdt.fixedEdges.cend());
 
     // get the two vertices of the "seed" fixed edge (indices into CDT)
     const std::uint32_t fixed_edge_vtx0_id = fixed_edge_iter->v1();

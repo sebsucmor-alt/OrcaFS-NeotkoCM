@@ -84,6 +84,17 @@ typedef char couldnt_parse_cxx_standard[-1]; ///< Error: couldn't parse standard
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
+
+// a check that also runs in Release. MCUT_ASSERT is empty there, so a broken mesh walked
+// on with a null descriptor or an iterator at end() and read or wrote outside memory (crash on Windows, silent heap
+// damage elsewhere). This throws instead: the API task catches it and the call returns an error (the caller can then
+// fall back to another method). Used where an index or iterator is dereferenced right after the assert.
+#define MCUT_CHECK(a)                                                                                        \
+    do {                                                                                                     \
+        if (false == (a))                                                                                    \
+            throw std::logic_error(std::string("mcut check failed: " #a " at ") + __FILE__ + ":" + std::to_string(__LINE__)); \
+    } while (0)
 
 #if MCUT_BUILD_WINDOWS
 #define EXCEPTION_THROWN throw()
