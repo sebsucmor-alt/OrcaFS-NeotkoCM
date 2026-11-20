@@ -1441,6 +1441,7 @@ void GLGizmoMmuSegmentation::on_render_input_window(float x, float y, float bott
         Plater::TakeSnapshot snapshot(wxGetApp().plater(), "Reset selection", UndoRedo::SnapshotType::GizmoAction);
         ModelObject *        mo  = m_c->selection_info()->model_object();
         int                  idx = -1;
+        if (painter_resync())
         for (ModelVolume *mv : mo->volumes)
             if (mv->is_model_part()) {
                 ++idx;
@@ -2182,6 +2183,12 @@ void GLGizmoMmuSegmentation::render_decal_overlay()
 
 void GLGizmoMmuSegmentation::update_model_object()
 {
+    // With a stale parts list the strokes would be written into the wrong part, or past the end of the
+    // list. Rebuild it from the model instead (nothing of the old list fits).
+    if (!painter_in_sync()) {
+        painter_resync();
+        return;
+    }
     bool updated = false;
     ModelObject* mo = m_c->selection_info()->model_object();
     int idx = -1;
@@ -3376,6 +3383,7 @@ bool GLGizmoMmuSegmentation::clay_apply_engrave(size_t /*idx*/)
             const double tool_v = std::abs(MeshBoolean::mcut::volume(*tool_mc[ti]));
             const double tol    = 0.05 + 1e-6 * before;   // mm3
             MeshBoolean::mcut::McutMeshPtr backup = MeshBoolean::mcut::clone(*cur);
+            MeshBoolean::mcut::McutMeshPtr backup_for_voxel = MeshBoolean::mcut::clone(*cur);
             bool   ok    = MeshBoolean::mcut::do_boolean_single(*cur, *tool_mc[ti], "A_NOT_B") && !MeshBoolean::mcut::empty(*cur);
             double after = ok ? MeshBoolean::mcut::volume(*cur) : 0.;
             if (!ok || after > before + tol) {
@@ -3385,9 +3393,29 @@ bool GLGizmoMmuSegmentation::clay_apply_engrave(size_t /*idx*/)
                 after = ok ? MeshBoolean::mcut::volume(*cur) : 0.;
             }
             if (!ok || after > before + tol) {
-                log << " [" << tools[ti]->name << " on " << v->name << ": mcut and CGAL FAILED]";
+                // Last try: the engrave rebuilt through voxels (closed, manifold, no slivers). Voxel about
+                // 1/500 of its size, 0.02-0.1 mm: below a nozzle, the cut looks the same.
+                const BoundingBoxf3 tb  = tool_mesh[ti].bounding_box();
+                const double        vox = std::clamp(tb.size().maxCoeff() / 500., 0.02, 0.1);
+                indexed_triangle_set vits = MeshBoolean::mcut::voxel_rebuild_mesh(tool_mesh[ti].its, vox);
+                if (!vits.indices.empty()) {
+                    MeshBoolean::mcut::McutMeshPtr vtool = MeshBoolean::mcut::triangle_mesh_to_mcut(vits);
+                    log << " [" << tools[ti]->name << ": voxel " << vox << " mm]";
+                    cur   = MeshBoolean::mcut::clone(*backup_for_voxel);
+                    ok    = MeshBoolean::mcut::do_boolean_single(*cur, *vtool, "A_NOT_B") && !MeshBoolean::mcut::empty(*cur);
+                    after = ok ? MeshBoolean::mcut::volume(*cur) : 0.;
+                    if (!ok || after > before + tol) {
+                        cur   = MeshBoolean::mcut::clone(*backup_for_voxel);
+                        ok    = MeshBoolean::mcut::cgal_minus_doubles(*cur, *vtool) && !MeshBoolean::mcut::empty(*cur);
+                        after = ok ? MeshBoolean::mcut::volume(*cur) : 0.;
+                    }
+                }
+            }
+            if (!ok || after > before + tol) {
+                log << " [" << tools[ti]->name << " on " << v->name << ": mcut, CGAL and voxel FAILED]";
                 m_clay_warning = _u8L("Apply engrave failed: the boolean could not cut") + " " + tools[ti]->name + ".\n" +
-                                 _u8L("Nothing was changed. Try Remesh on the object.");
+                                 _u8L("Nothing was changed. Skip Apply: the engrave already works as a Negative part,\n"
+                                      "or repair the mesh (Remesh) and try again.");
                 return false;
             }
             log << " [" << tools[ti]->name << " on " << v->name << ": " << before << " -> " << after << " mm3, engrave " << tool_v << "]";
@@ -4807,7 +4835,7 @@ void GLGizmoMmuSegmentation::remap_filament_assignments()
     bool updated = false;
     int idx = -1;
     ModelObject* mo = m_c->selection_info()->model_object();
-    if (!mo) return;
+    if (!mo || !painter_resync()) return;
 
     for (ModelVolume* mv : mo->volumes) {
         if (!mv->is_model_part()) continue;

@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "OpenVDBUtils.hpp"
+#include "MeshBoolean.hpp"   // voxel_rebuild_mesh
 
 #ifdef _MSC_VER
 // Suppress warning C4146 in OpenVDB: unary minus operator applied to unsigned type, result still unsigned 
@@ -55,7 +56,7 @@ openvdb::FloatGrid::Ptr mesh_to_grid(const indexed_triangle_set &    mesh,
 {
     openvdb::initialize();
 
-    // The whole mesh, not split into shells.
+    // Whole mesh, not split into shells.
     if (flags & MeshToGridWhole) {
         auto whole = interrupt != nullptr
             ? openvdb::tools::meshToVolume<openvdb::FloatGrid>(*interrupt,
@@ -150,5 +151,25 @@ openvdb::FloatGrid::Ptr redistance_grid(const openvdb::FloatGrid &grid,
 
     return new_grid;
 }
+
+// rebuild a mesh through voxels so it comes out closed and manifold, with no
+// slivers: the input mcut handles best. Detail below `voxel_mm` is lost. Empty on failure.
+indexed_triangle_set voxel_rebuild(const indexed_triangle_set &mesh, double voxel_mm)
+{
+    if (mesh.indices.empty() || !(voxel_mm > 0.))
+        return {};
+    try {
+        openvdb::FloatGrid::Ptr grid = mesh_to_grid(mesh, {}, float(1. / voxel_mm), 3.f, 3.f, MeshToGridWhole);
+        if (!grid)
+            return {};
+        return grid_to_mesh(*grid, 0., 0., true);
+    } catch (...) {
+        return {};
+    }
+}
+
+namespace MeshBoolean { namespace mcut {
+indexed_triangle_set voxel_rebuild_mesh(const indexed_triangle_set &mesh, double voxel_mm) { return voxel_rebuild(mesh, voxel_mm); }
+} }
 
 } // namespace Slic3r

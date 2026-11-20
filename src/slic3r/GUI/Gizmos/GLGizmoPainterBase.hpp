@@ -199,6 +199,12 @@ public:
     GLGizmoPainterBase(GLCanvas3D& parent, const std::string& icon_filename, unsigned int sprite_id);
     ~GLGizmoPainterBase() override;
     void data_changed(bool is_serializing) override;
+    // m_triangle_selectors holds one entry per MODEL PART, looked up by its position. Clay adds and
+    // removes parts with the painter open; until it is rebuilt, an index can point past the end (quiet on
+    // the Mac, a crash on Windows, "works again after reopening the painter"). painter_in_sync() says
+    // whether the list still matches the object; painter_resync() rebuilds it now.
+    bool painter_in_sync() const;
+    bool painter_resync();
     virtual bool gizmo_event(SLAGizmoEventType action, const Vec2d& mouse_position, bool shift_down, bool alt_down, bool control_down);
     // Ctrl+Z on what is still on screen and not saved: the last Vector Brush stroke, or the
     // last point of a shape being drawn (same as Undo stroke / Undo point), not the project's last
