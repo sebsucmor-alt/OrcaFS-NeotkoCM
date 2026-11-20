@@ -1234,7 +1234,7 @@ void resolve_floating_polygons(
                                 return src == childPolyHE_curTgt;
                             });
 
-                        MCUT_ASSERT(fiter != origFaceBoundaryHalfdges.cend());
+                        MCUT_CHECK(fiter != origFaceBoundaryHalfdges.cend());
 
                         childPolyHE_next = *fiter;
                     }
@@ -1462,6 +1462,12 @@ extern "C" void preproc(
 
         kernel_invocation_counter++;
 
+        // the floating-polygon retry had no limit either (each pass splits every floating
+        // polygon it found, so a handful of passes is normal). Stop a runaway instead of hanging.
+        if (kernel_invocation_counter > 64) {
+            throw std::runtime_error("too many kernel passes (floating polygons / perturbation), giving up");
+        }
+
         // here we check the reason (if any) for entering the loop body.
         // NOTE: the aforementioned 2 reasons could both be false, which will
         // be the case during the first iteration (i.e. when "kernel_invocation_counter == 0")
@@ -1486,7 +1492,9 @@ extern "C" void preproc(
 
             context_ptr->dbg_cb(MC_DEBUG_SOURCE_KERNEL, MC_DEBUG_TYPE_OTHER, 0, MC_DEBUG_SEVERITY_HIGH, "general position assumption violated!");
 
-            if (cut_mesh_perturbation_count == context_ptr->get_general_position_enforcement_constant()) {
+            // upstream v1.3.0 fix. The count was compared with the perturbation SIZE (1e-4), which
+            // an int never equals, so there was no limit: a mesh that perturbing cannot fix looped here forever.
+            if (cut_mesh_perturbation_count >= (int)context_ptr->get_general_position_enforcement_attempts()) {
 
                 context_ptr->dbg_cb(MC_DEBUG_SOURCE_KERNEL, MC_DEBUG_TYPE_OTHER, 0, MC_DEBUG_SEVERITY_HIGH, kernel_output.logger.get_reason_for_failure());
 
@@ -1701,7 +1709,7 @@ extern "C" void preproc(
             dispatch(kernel_output, kernel_input);
         } catch (const std::exception& e) {
             fprintf(stderr, "fatal kernel exception caught : %s\n", e.what());
-            throw e;
+            throw; // "throw e" sliced it to std::exception and lost the reason
         }
     } while (
 #if defined(MCUT_WITH_COMPUTE_HELPER_THREADPOOL)
