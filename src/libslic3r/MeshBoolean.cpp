@@ -3,6 +3,8 @@
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/TryCatchSignal.hpp"
 #include "libslic3r/format.hpp"
+#include <optional>
+#include <CGAL/boost/graph/helpers.h>
 #undef PI
 
 #include <boost/next_prior.hpp>
@@ -236,6 +238,10 @@ triangle_mesh_to_cgal(const std::vector<stl_vertex> &V,
 {
     std::unique_ptr<CGALMesh, CGALMeshDeleter> out(new CGALMesh{});
     triangle_mesh_to_cgal(V, F, out->m);
+    // Orca #17080: CGAL's volume predicate dereferences an incident halfedge for every
+    // vertex. Remove isolated vertices and compact their indices for conversion back to an ITS.
+    if (CGALProc::remove_isolated_vertices(out->m) != 0)
+        out->m.collect_garbage();
     return out;
 }
 
@@ -554,11 +560,21 @@ TriangleMesh mcut_to_triangle_mesh(const McutMesh &mcutmesh)
     for (uint32_t f = 0; f < ccFaceCount; ++f) {
         int faceSize = faceSizes.at(f);
 
+        // a face is 3 slots wide; anything else (or an index past the arrays) would
+        // write out of bounds. mcut and CGAL only hand back triangles today: keep it that way, safely.
+        if (faceSize != 3 || uint64_t(faceVertexOffsetBase) + 3 > ccFaceIndices.size() ||
+            ccFaceIndices[faceVertexOffsetBase] >= ccVertexCount || ccFaceIndices[faceVertexOffsetBase + 1] >= ccVertexCount ||
+            ccFaceIndices[faceVertexOffsetBase + 2] >= ccVertexCount) {
+            faces[f] = Vec3i32(0, 0, 0);   // degenerate, dropped below
+            faceVertexOffsetBase += std::max(faceSize, 0);
+            continue;
+        }
         // for each vertex in face
         for (int v = 0; v < faceSize; v++) { faces[f][v] = ccFaceIndices[(uint64_t) faceVertexOffsetBase + v]; }
         faceVertexOffsetBase += faceSize;
     }
 
+    faces.erase(std::remove_if(faces.begin(), faces.end(), [](const Vec3i32 &t) { return t[0] == t[1] && t[1] == t[2]; }), faces.end());
     TriangleMesh out(vertices, faces);
     return out;
 }
@@ -572,6 +588,8 @@ void merge_mcut_meshes(McutMesh& src, const McutMesh& cut) {
     src = *triangle_mesh_to_mcut(all_its);
     }
 
+// mcut's own reasons ("non-manifold edge on face 123", "invalid face size"...) go to
+// the log, so a Windows user's log says why a boolean failed. Called from mcut's own thread.
 MCAPI_ATTR void MCAPI_CALL mcDebugOutput(McDebugSource source,
     McDebugType type,
     unsigned int id,
@@ -580,59 +598,17 @@ MCAPI_ATTR void MCAPI_CALL mcDebugOutput(McDebugSource source,
     const char* message,
     const void* userParam)
 {
-    BOOST_LOG_TRIVIAL(debug)<<Slic3r::format("mcut mcDebugOutput message ( %d ): %s ", id, message);
-
-    switch (source) {
-        case MC_DEBUG_SOURCE_API:
-            BOOST_LOG_TRIVIAL(debug)<<("Source: API");
-            break;
-        case MC_DEBUG_SOURCE_KERNEL:
-            BOOST_LOG_TRIVIAL(debug)<<("Source: Kernel");
-            break;
-        }
-
-    switch (type) {
-        case MC_DEBUG_TYPE_ERROR:
-            BOOST_LOG_TRIVIAL(debug)<<("Type: Error");
-            break;
-        case MC_DEBUG_TYPE_DEPRECATED_BEHAVIOR:
-            BOOST_LOG_TRIVIAL(debug)<<("Type: Deprecated Behaviour");
-            break;
-        case MC_DEBUG_TYPE_OTHER:
-            BOOST_LOG_TRIVIAL(debug)<<("Type: Other");
-            break;
-        }
-
-    switch (severity) {
-        case MC_DEBUG_SEVERITY_HIGH:
-            BOOST_LOG_TRIVIAL(debug)<<("Severity: high");
-            break;
-        case MC_DEBUG_SEVERITY_MEDIUM:
-            BOOST_LOG_TRIVIAL(debug)<<("Severity: medium");
-            break;
-        case MC_DEBUG_SEVERITY_LOW:
-            BOOST_LOG_TRIVIAL(debug)<<("Severity: low");
-            break;
-        case MC_DEBUG_SEVERITY_NOTIFICATION:
-            BOOST_LOG_TRIVIAL(debug)<<("Severity: notification");
-            break;
-        }
+    (void)id; (void)length; (void)userParam;
+    BOOST_LOG_TRIVIAL(warning) << (std::string("[BOOLEAN] mcut says (") + (source == MC_DEBUG_SOURCE_KERNEL ? "kernel" : "api") +
+                                               (severity == MC_DEBUG_SEVERITY_HIGH ? ", high" : "") + "): " + (message ? message : ""));
 }
 
+// mcut runs each call on a thread of its own; frontend.cpp catches a hardware fault there
+// (Windows only) and counts it. A context that faulted is left alone: its state is unknown.
+extern "C" unsigned int mcut_fault_count(void);
 
 bool do_boolean_single(McutMesh &srcMesh, const McutMesh &cutMesh, const std::string &boolean_opts)
 {
-    // create context
-    McContext context = MC_NULL_HANDLE;
-    McResult  err     = mcCreateContext(&context, 0);
-    // add debug callback according to https://cutdigital.github.io/mcut.site/tutorials/debugging/
-    mcDebugMessageCallback(context, mcDebugOutput, nullptr);
-    mcDebugMessageControl(
-        context,
-        MC_DEBUG_SOURCE_ALL,
-        MC_DEBUG_TYPE_ERROR,
-        MC_DEBUG_SEVERITY_MEDIUM,
-        true);
     // We can either let MCUT compute all possible meshes (including patches etc.), or we can
     // constrain the library to compute exactly the boolean op mesh we want. This 'constrained' case
     // is done with the following flags.
@@ -644,16 +620,39 @@ bool do_boolean_single(McutMesh &srcMesh, const McutMesh &cutMesh, const std::st
         {"UNION", MC_DISPATCH_FILTER_FRAGMENT_SEALING_OUTSIDE | MC_DISPATCH_FILTER_FRAGMENT_LOCATION_ABOVE},
         {"INTERSECTION", MC_DISPATCH_FILTER_FRAGMENT_SEALING_INSIDE | MC_DISPATCH_FILTER_FRAGMENT_LOCATION_BELOW},
     };
-
-    std::map<std::string, McFlags>::const_iterator it          = booleanOpts.find(boolean_opts);
-    McFlags                                        boolOpFlags = it->second;
+    std::map<std::string, McFlags>::const_iterator it = booleanOpts.find(boolean_opts);
+    if (it == booleanOpts.end()) {   // unknown name, was undefined behaviour
+        BOOST_LOG_TRIVIAL(warning) << "[BOOLEAN] unknown boolean op " + boolean_opts;
+        return false;
+    }
+    const McFlags boolOpFlags = it->second;
 
     if (srcMesh.vertexCoordsArray.empty() && (boolean_opts == "UNION" || boolean_opts == "B_NOT_A")) {
         srcMesh = cutMesh;
-        mcReleaseContext(context);
         return true;
     }
 
+    // create context. MC_DEBUG so mcut's error messages reach mcDebugOutput (errors only:
+    // with the KERNEL type bit off, mcut does not dump debug meshes to disk).
+    McContext context = MC_NULL_HANDLE;
+    McResult  err     = mcCreateContext(&context, MC_DEBUG);
+    if (err != MC_NO_ERROR || context == MC_NULL_HANDLE) {
+        BOOST_LOG_TRIVIAL(warning) << "[BOOLEAN] mcut could not create a context, err " + std::to_string(int(err));
+        return false;
+    }
+    // add debug callback according to https://cutdigital.github.io/mcut.site/tutorials/debugging/
+    mcDebugMessageCallback(context, mcDebugOutput, nullptr);
+    mcDebugMessageControl(context, MC_DEBUG_SOURCE_ALL, MC_DEBUG_TYPE_ERROR, MC_DEBUG_SEVERITY_ALL, true);
+
+    // the cut runs on mcut's own thread, so a try_catch_signal here could never see a
+    // fault (removed). frontend.cpp catches it there on Windows and counts it; the call then returns an error.
+    const unsigned int faults_before = mcut_fault_count();
+    auto faulted = [&]() {
+        if (mcut_fault_count() == faults_before)
+            return false;
+        BOOST_LOG_TRIVIAL(warning) << "[BOOLEAN] mcut crashed inside (caught), op " + boolean_opts + ": context left alone";
+        return true;
+    };
     err = mcDispatch(context,
                      MC_DISPATCH_VERTEX_ARRAY_DOUBLE |          // vertices are in array of doubles
                          MC_DISPATCH_ENFORCE_GENERAL_POSITION | // perturb if necessary
@@ -664,8 +663,10 @@ bool do_boolean_single(McutMesh &srcMesh, const McutMesh &cutMesh, const std::st
                      // cut mesh
                      reinterpret_cast<const void *>(cutMesh.vertexCoordsArray.data()), cutMesh.faceIndicesArray.data(), cutMesh.faceSizesArray.data(),
                      static_cast<uint32_t>(cutMesh.vertexCoordsArray.size() / 3), static_cast<uint32_t>(cutMesh.faceSizesArray.size()));
+    if (faulted())
+        return false;
     if (err != MC_NO_ERROR) {
-        BOOST_LOG_TRIVIAL(debug) << "MCUT mcDispatch fails! err=" << err;
+        BOOST_LOG_TRIVIAL(warning) << "[BOOLEAN] mcut dispatch failed, err " + std::to_string(int(err)) + ", op " + boolean_opts;
         mcReleaseContext(context);
         if (boolean_opts == "UNION") {
             merge_mcut_meshes(srcMesh, cutMesh);
@@ -675,8 +676,10 @@ bool do_boolean_single(McutMesh &srcMesh, const McutMesh &cutMesh, const std::st
     }
 
     // query the number of available connected component
-    uint32_t numConnComps;
+    uint32_t numConnComps = 0;
     err = mcGetConnectedComponents(context, MC_CONNECTED_COMPONENT_TYPE_FRAGMENT, 0, NULL, &numConnComps);
+    if (faulted())
+        return false;
     if (err != MC_NO_ERROR || numConnComps==0) {
         BOOST_LOG_TRIVIAL(debug) << "MCUT mcGetConnectedComponents fails! err=" << err << ", numConnComps" << numConnComps;
         mcReleaseContext(context);
@@ -689,29 +692,40 @@ bool do_boolean_single(McutMesh &srcMesh, const McutMesh &cutMesh, const std::st
 
     std::vector<McConnectedComponent> connectedComponents(numConnComps, MC_NULL_HANDLE);
     err = mcGetConnectedComponents(context, MC_CONNECTED_COMPONENT_TYPE_FRAGMENT, (uint32_t) connectedComponents.size(), connectedComponents.data(), NULL);
+    if (faulted())
+        return false;
+    // every query is checked; a failed one used to leave a piece of zeros behind.
+    bool data_ok = err == MC_NO_ERROR;
 
     McutMesh outMesh;
-    int N_vertices = 0;
+    uint32_t N_vertices = 0;
     // traversal of all connected components
-    for (int n = 0; n < numConnComps; ++n) {
+    for (uint32_t n = 0; data_ok && n < numConnComps; ++n) {
         // query the data of each connected component from MCUT
         McConnectedComponent connComp = connectedComponents[n];
 
         // query the vertices
-        McSize numBytes                  = 0;
-        err                               = mcGetConnectedComponentData(context, connComp, MC_CONNECTED_COMPONENT_DATA_VERTEX_DOUBLE, 0, NULL, &numBytes);
-        uint32_t            ccVertexCount = (uint32_t) (numBytes / (sizeof(double) * 3));
+        McSize numBytes = 0;
+        data_ok = data_ok && mcGetConnectedComponentData(context, connComp, MC_CONNECTED_COMPONENT_DATA_VERTEX_DOUBLE, 0, NULL, &numBytes) == MC_NO_ERROR;
+        const uint32_t      ccVertexCount = (uint32_t) (numBytes / (sizeof(double) * 3));
         std::vector<double> ccVertices((uint64_t) ccVertexCount * 3u, 0);
-        err = mcGetConnectedComponentData(context, connComp, MC_CONNECTED_COMPONENT_DATA_VERTEX_DOUBLE, numBytes, (void *) ccVertices.data(), NULL);
+        data_ok = data_ok && mcGetConnectedComponentData(context, connComp, MC_CONNECTED_COMPONENT_DATA_VERTEX_DOUBLE, numBytes, (void *) ccVertices.data(), NULL) == MC_NO_ERROR;
 
         // query the faces
         numBytes = 0;
-        err      = mcGetConnectedComponentData(context, connComp, MC_CONNECTED_COMPONENT_DATA_FACE_TRIANGULATION, 0, NULL, &numBytes);
+        data_ok = data_ok && mcGetConnectedComponentData(context, connComp, MC_CONNECTED_COMPONENT_DATA_FACE_TRIANGULATION, 0, NULL, &numBytes) == MC_NO_ERROR;
         std::vector<uint32_t> ccFaceIndices(numBytes / sizeof(uint32_t), 0);
-        err = mcGetConnectedComponentData(context, connComp, MC_CONNECTED_COMPONENT_DATA_FACE_TRIANGULATION, numBytes, ccFaceIndices.data(), NULL);
+        data_ok = data_ok && mcGetConnectedComponentData(context, connComp, MC_CONNECTED_COMPONENT_DATA_FACE_TRIANGULATION, numBytes, ccFaceIndices.data(), NULL) == MC_NO_ERROR;
+        if (faulted())
+            return false;
+        if (!data_ok)
+            break;
+        ccFaceIndices.resize(ccFaceIndices.size() / 3 * 3);
+        for (uint32_t idx : ccFaceIndices)
+            if (idx >= ccVertexCount) { data_ok = false; break; }
+        if (!data_ok)
+            break;
         std::vector<uint32_t> faceSizes(ccFaceIndices.size() / 3, 3);
-
-        const uint32_t ccFaceCount = static_cast<uint32_t>(faceSizes.size());
 
         // Here we show, how to know when connected components, pertain particular boolean operations.
         McPatchLocation patchLocation = (McPatchLocation) 0;
@@ -727,21 +741,10 @@ bool do_boolean_single(McutMesh &srcMesh, const McutMesh &cutMesh, const std::st
             ccFaceIndices[i] += N_vertices;
         }
 
-        int faceVertexOffsetBase = 0;
-
-        // for each face in CC
-        std::vector<Vec3i32> faces(ccFaceCount);
-        for (uint32_t f = 0; f < ccFaceCount; ++f) {
-            bool reverseWindingOrder = (fragmentLocation == MC_FRAGMENT_LOCATION_BELOW) && (patchLocation == MC_PATCH_LOCATION_OUTSIDE);
-            int  faceSize            = faceSizes.at(f);
-            if (reverseWindingOrder) {
-                std::vector<uint32_t> faceIndex(faceSize);
-                // for each vertex in face
-                for (int v = faceSize - 1; v >= 0; v--) { faceIndex[v] = ccFaceIndices[(uint64_t) faceVertexOffsetBase + v]; }
-                std::copy(faceIndex.begin(), faceIndex.end(), ccFaceIndices.begin() + faceVertexOffsetBase);
-            }
-            faceVertexOffsetBase += faceSize;
-        }
+        // Bambu's "reverseWindingOrder" loop here copied each face in the same order, so
+        // it never turned anything; removed. It was meant for B_NOT_A (fragment BELOW, patch OUTSIDE), which nobody
+        // calls. If B_NOT_A is ever used, check its normals first.
+        (void)patchLocation; (void)fragmentLocation;
 
         outMesh.faceIndicesArray.insert(outMesh.faceIndicesArray.end(), ccFaceIndices.begin(), ccFaceIndices.end());
         outMesh.faceSizesArray.insert(outMesh.faceSizesArray.end(), faceSizes.begin(), faceSizes.end());
@@ -754,13 +757,132 @@ bool do_boolean_single(McutMesh &srcMesh, const McutMesh &cutMesh, const std::st
     // destroy context
     err = mcReleaseContext(context);
 
+    if (!data_ok) {
+        BOOST_LOG_TRIVIAL(warning) << "[BOOLEAN] mcut handed back unreadable pieces, op " + boolean_opts;
+        return false;
+    }
     srcMesh = outMesh;
 
     return true;
 }
 
-void do_boolean(McutMesh& srcMesh, const McutMesh& cutMesh, const std::string& boolean_opts)
+bool cgal_minus_doubles(McutMesh &srcMesh, const McutMesh &cutMesh, bool allow_empty);
+
+// loose pieces of a mesh, in doubles (its_split would round to float between cuts,
+// which makes mcut's next cut fail).
+static std::vector<McutMeshPtr> split_pieces(const McutMesh &m)
 {
+    const size_t nv = m.vertexCoordsArray.size() / 3;
+    std::vector<uint32_t> parent(nv);
+    for (size_t i = 0; i < nv; ++i) parent[i] = uint32_t(i);
+    auto find = [&](uint32_t x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    size_t k = 0;
+    for (uint32_t n : m.faceSizesArray) {
+        for (uint32_t j = 1; j < n && k + j < m.faceIndicesArray.size(); ++j) {
+            const uint32_t a = m.faceIndicesArray[k], b = m.faceIndicesArray[k + j];
+            if (a < nv && b < nv) parent[find(a)] = find(b);
+        }
+        k += n;
+    }
+    std::map<uint32_t, size_t> piece_of_root;
+    std::vector<McutMeshPtr>   out;
+    std::vector<std::vector<uint32_t>> remap;
+    k = 0;
+    for (uint32_t n : m.faceSizesArray) {
+        if (n == 0 || k + n > m.faceIndicesArray.size() || m.faceIndicesArray[k] >= nv) { k += n; continue; }
+        const uint32_t root = find(m.faceIndicesArray[k]);
+        auto ins = piece_of_root.emplace(root, out.size());
+        if (ins.second) {
+            out.push_back(McutMeshPtr(new McutMesh{}));
+            remap.emplace_back(nv, UINT32_MAX);
+        }
+        McutMesh &p = *out[ins.first->second];
+        std::vector<uint32_t> &r = remap[ins.first->second];
+        bool ok = true;
+        for (uint32_t j = 0; j < n; ++j) ok = ok && m.faceIndicesArray[k + j] < nv;
+        if (ok) {
+            for (uint32_t j = 0; j < n; ++j) {
+                const uint32_t v = m.faceIndicesArray[k + j];
+                if (r[v] == UINT32_MAX) {
+                    r[v] = uint32_t(p.vertexCoordsArray.size() / 3);
+                    p.vertexCoordsArray.insert(p.vertexCoordsArray.end(), { m.vertexCoordsArray[3 * size_t(v)], m.vertexCoordsArray[3 * size_t(v) + 1], m.vertexCoordsArray[3 * size_t(v) + 2] });
+                }
+                p.faceIndicesArray.push_back(r[v]);
+            }
+            p.faceSizesArray.push_back(n);
+        }
+        k += n;
+    }
+    return out;
+}
+
+static bool bbox_overlap(const McutMesh &a, const McutMesh &b)
+{
+    auto box = [](const McutMesh &m, double lo[3], double hi[3]) {
+        for (int c = 0; c < 3; ++c) { lo[c] = 1e300; hi[c] = -1e300; }
+        for (size_t i = 0; i < m.vertexCoordsArray.size(); ++i) {
+            lo[i % 3] = std::min(lo[i % 3], m.vertexCoordsArray[i]);
+            hi[i % 3] = std::max(hi[i % 3], m.vertexCoordsArray[i]);
+        }
+    };
+    double alo[3], ahi[3], blo[3], bhi[3];
+    box(a, alo, ahi);
+    box(b, blo, bhi);
+    for (int c = 0; c < 3; ++c)
+        if (ahi[c] < blo[c] || bhi[c] < alo[c])
+            return false;
+    return true;
+}
+
+// returns false when a cut could not be done (the result is then not to be trusted).
+// A_NOT_B, as Clay does it: mcut first, CGAL on the doubles when mcut fails (a tool wholly inside the part gives no
+// pieces in mcut and was handed back uncut, as if it had worked), and the part split again into loose pieces after
+// every cut, because mcut refuses a mesh of several pieces (as Orca's main does now).
+bool do_boolean(McutMesh& srcMesh, const McutMesh& cutMesh, const std::string& boolean_opts)
+{
+    if (boolean_opts == "A_NOT_B") {
+        if (empty(srcMesh))
+            return true;
+        if (empty(cutMesh))
+            return true;
+        std::vector<McutMeshPtr> pieces = split_pieces(srcMesh);
+        std::vector<McutMeshPtr> tools  = split_pieces(cutMesh);
+        bool all_ok = true;
+        for (const McutMeshPtr &tool : tools) {
+            std::vector<McutMeshPtr> next;
+            for (McutMeshPtr &piece : pieces) {
+                if (!bbox_overlap(*piece, *tool)) {
+                    next.push_back(std::move(piece));
+                    continue;
+                }
+                McutMeshPtr backup = clone(*piece);
+                bool ok = do_boolean_single(*piece, *tool, "A_NOT_B") && !empty(*piece);
+                if (!ok) {
+                    piece = clone(*backup);
+                    ok    = cgal_minus_doubles(*piece, *tool, true);
+                    BOOST_LOG_TRIVIAL(warning) << std::string("[BOOLEAN] A_NOT_B: mcut gave nothing, CGAL ") + (ok ? "cut it" : "failed too");
+                }
+                if (!ok) {
+                    all_ok = false;
+                    next.push_back(std::move(backup));
+                    continue;
+                }
+                for (McutMeshPtr &p : split_pieces(*piece))
+                    next.push_back(std::move(p));
+            }
+            pieces = std::move(next);
+        }
+        McutMesh out;
+        for (const McutMeshPtr &p : pieces) {
+            const uint32_t base = uint32_t(out.vertexCoordsArray.size() / 3);
+            out.vertexCoordsArray.insert(out.vertexCoordsArray.end(), p->vertexCoordsArray.begin(), p->vertexCoordsArray.end());
+            for (uint32_t i : p->faceIndicesArray) out.faceIndicesArray.push_back(i + base);
+            out.faceSizesArray.insert(out.faceSizesArray.end(), p->faceSizesArray.begin(), p->faceSizesArray.end());
+        }
+        srcMesh = std::move(out);
+        return all_ok;
+    }
+
     TriangleMesh tri_src = mcut_to_triangle_mesh(srcMesh);
     std::vector<indexed_triangle_set> src_parts = its_split(tri_src.its);
 
@@ -769,15 +891,16 @@ void do_boolean(McutMesh& srcMesh, const McutMesh& cutMesh, const std::string& b
 
     if (src_parts.empty() && boolean_opts == "UNION") {
         srcMesh = cutMesh;
-        return;
+        return true;
     }
-    if(cut_parts.empty()) return;
+    if(cut_parts.empty()) return true;
 
     // when src mesh has multiple connected components, mcut refuses to work.
     // But we can force it to work by spliting the src mesh into disconnected components,
     // and do booleans seperately, then merge all the results.
     indexed_triangle_set all_its;
-    if (boolean_opts == "UNION" || boolean_opts == "A_NOT_B") {
+    if (boolean_opts == "UNION") {
+        // a failed union falls back to merging both meshes inside do_boolean_single
         for (size_t i = 0; i < src_parts.size(); i++) {
             auto src_part = triangle_mesh_to_mcut(src_parts[i]);
             for (size_t j = 0; j < cut_parts.size(); j++) {
@@ -801,7 +924,10 @@ void do_boolean(McutMesh& srcMesh, const McutMesh& cutMesh, const std::string& b
             }
         }
     }
+    else
+        return false;
     srcMesh = *triangle_mesh_to_mcut(all_its);
+    return true;
 }
 
 void make_boolean(const TriangleMesh &src_mesh, const TriangleMesh &cut_mesh, std::vector<TriangleMesh> &dst_mesh, const std::string &boolean_opts)
@@ -810,15 +936,18 @@ void make_boolean(const TriangleMesh &src_mesh, const TriangleMesh &cut_mesh, st
     triangle_mesh_to_mcut(src_mesh, srcMesh);
     triangle_mesh_to_mcut(cut_mesh, cutMesh);
     //dst_mesh = make_boolean(srcMesh, cutMesh, boolean_opts);
-    do_boolean(srcMesh, cutMesh, boolean_opts);
+    // a cut that could not be done gives no result (the callers say so) instead of the
+    // part handed back uncut.
+    if (!do_boolean(srcMesh, cutMesh, boolean_opts))
+        return;
     TriangleMesh tri_src = mcut_to_triangle_mesh(srcMesh);
     if (!tri_src.empty())
         dst_mesh.push_back(std::move(tri_src));
 }
 
-// Clay engrave: A_NOT_B with CGAL straight from mcut's doubles, for when mcut gives up. Not through
+   // A_NOT_B with CGAL straight from mcut's doubles, for when mcut gives up. Not through
 // TriangleMesh: rounded to float, mcut's output slivers cross each other and CGAL refuses it as
-// self-intersecting (30-oct, Clay engrave of the sticker over the veins' holes).
+// self-intersecting (Clay engrave of the sticker over the veins' holes).
 McutMeshPtr clone(const McutMesh &mesh) { return McutMeshPtr(new McutMesh(mesh)); }
 
 double volume(const McutMesh &m)
@@ -844,7 +973,7 @@ double volume(const McutMesh &m)
     return vol / 6.;
 }
 
-bool cgal_minus_doubles(McutMesh &srcMesh, const McutMesh &cutMesh)
+bool cgal_minus_doubles(McutMesh &srcMesh, const McutMesh &cutMesh, bool allow_empty)
 {
     using SM = cgal::_EpicMesh;
     auto to_sm = [](const McutMesh &m) {
@@ -853,21 +982,52 @@ bool cgal_minus_doubles(McutMesh &srcMesh, const McutMesh &cutMesh)
         vi.reserve(m.vertexCoordsArray.size() / 3);
         for (size_t i = 0; i + 2 < m.vertexCoordsArray.size(); i += 3)
             vi.push_back(r.add_vertex(SM::Point(m.vertexCoordsArray[i], m.vertexCoordsArray[i + 1], m.vertexCoordsArray[i + 2])));
+        // a face CGAL refuses (non-manifold) or
+        // an index out of range used to be skipped in silence, leaving an open mesh with loose vertices.
+        // CGAL dereferences a null halfedge on those (Orca #17080), and corefine needs a closed mesh: with
+        // its checks off in Release it is undefined behaviour, quiet on the Mac, a crash on Windows. Refuse.
+        const size_t nv = vi.size();
         size_t k = 0;
         for (uint32_t n : m.faceSizesArray) {
-            if (n == 3)
-                r.add_face(vi[m.faceIndicesArray[k]], vi[m.faceIndicesArray[k + 1]], vi[m.faceIndicesArray[k + 2]]);
+            if (n != 3 || k + 3 > m.faceIndicesArray.size())
+                return std::optional<SM>();
+            const uint32_t i0 = m.faceIndicesArray[k], i1 = m.faceIndicesArray[k + 1], i2 = m.faceIndicesArray[k + 2];
+            if (i0 >= nv || i1 >= nv || i2 >= nv)
+                return std::optional<SM>();
+            if (r.add_face(vi[i0], vi[i1], vi[i2]) == SM::null_face())
+                return std::optional<SM>();
             k += n;
         }
-        return r;
+        if (CGAL::Polygon_mesh_processing::remove_isolated_vertices(r) != 0)
+            r.collect_garbage();
+        if (r.number_of_faces() == 0 || !CGAL::is_closed(r))
+            return std::optional<SM>();
+        return std::optional<SM>(std::move(r));
     };
-    SM a = to_sm(srcMesh), b = to_sm(cutMesh), out;
-    bool ok = false;
+    std::optional<SM> oa = to_sm(srcMesh), ob = to_sm(cutMesh);
+    if (!oa || !ob) {
+        BOOST_LOG_TRIVIAL(warning) << "[CLAY] cgal_minus_doubles: input not closed/manifold, refused";
+        return false;
+    }
+    SM &a = *oa, &b = *ob, out;
+    bool ok = false, hw_fail = false;
     try {
-        const auto &p = CGAL::Polygon_mesh_processing::parameters::throw_on_self_intersection(true);
-        ok = CGAL::Polygon_mesh_processing::corefine_and_compute_difference(a, b, out, p, p);
+        // A bad pointer inside CGAL is not a C++ exception on Windows: catch it as a signal (SEH), so the
+        // cut fails and Clay says so instead of closing the app. On the Mac this wrapper just runs fn().
+        try_catch_signal({SIGSEGV, SIGFPE}, [&] {
+            const auto &p = CGAL::Polygon_mesh_processing::parameters::throw_on_self_intersection(true);
+            ok = CGAL::Polygon_mesh_processing::corefine_and_compute_difference(a, b, out, p, p);
+        }, [&] { hw_fail = true; });
     } catch (...) {
         ok = false;
+    }
+    if (hw_fail) {
+        BOOST_LOG_TRIVIAL(warning) << "[CLAY] cgal_minus_doubles: CGAL crashed (caught)";
+        return false;
+    }
+    if (ok && out.number_of_faces() == 0 && allow_empty) {   // the tool swallowed the whole piece
+        srcMesh = McutMesh{};
+        return true;
     }
     if (!ok || out.number_of_faces() == 0)
         return false;
