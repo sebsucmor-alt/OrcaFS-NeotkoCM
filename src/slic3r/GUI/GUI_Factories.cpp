@@ -1996,6 +1996,9 @@ void MenuFactory::append_menu_item_smooth_mesh(wxMenu* menu)
     wxMenuItem* menu_item = append_menu_item(
         menu, wxID_ANY, _L("Subdivision mesh") + _L("(Lost color)"), "", [](wxCommandEvent&) { obj_list()->smooth_mesh(); }, "", menu,
         []() { return plater()->can_smooth_mesh(); }, m_parent);
+    append_menu_item(
+        menu, wxID_ANY, _L("Subdivision mesh (keep painting)"), _L("Subdivide the mesh and carry its painting over to the new faces"),
+        [](wxCommandEvent&) { obj_list()->smooth_mesh(true); }, "", menu, []() { return plater()->can_smooth_mesh(); }, m_parent);
 }
 
 void MenuFactory::append_menu_item_center(wxMenu* menu)

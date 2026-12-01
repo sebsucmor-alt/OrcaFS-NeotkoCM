@@ -15,6 +15,7 @@
 #include "wxExtensions.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/TriangleMeshDeal.hpp"
+#include "libslic3r/PaintTransfer.hpp"
 #include "GLCanvas3D.hpp"
 #include "Selection.hpp"
 #include "PartPlate.hpp"
@@ -5785,7 +5786,7 @@ void ObjectList::simplify()
     gizmos_mgr.open_gizmo(GLGizmosManager::EType::Simplify);
 }
 
-void GUI::ObjectList::smooth_mesh()
+void GUI::ObjectList::smooth_mesh(bool keep_painting)
 {
     auto plater = wxGetApp().plater();
     if (!plater) {
@@ -5837,6 +5838,7 @@ void GUI::ObjectList::smooth_mesh()
         ModelVolume                       *volume;
         std::shared_ptr<const TriangleMesh> origin;
         std::optional<TriangleMesh>        smoothed;
+        float                              skin_offset = 0.f; // keep_painting: how far the skin moved (mesh units)
     };
 
     const Model &model = plater->model();
@@ -5906,11 +5908,13 @@ void GUI::ObjectList::smooth_mesh()
     auto results = std::make_shared<std::vector<SmoothResult>>();
     results->reserve(inputs->size());
 
-    m_smooth_mesh_thread = std::thread([this, plater, inputs, results, show_smooth_mesh_error_dlg]() {
+    m_smooth_mesh_thread = std::thread([this, plater, inputs, results, show_smooth_mesh_error_dlg, keep_painting]() {
         for (const SmoothJob &job : *inputs) {
             bool        ok = false;
             TriangleMesh smoothed = TriangleMeshDeal::smooth_triangle_mesh(job.input, ok);
-            results->push_back({job.object_id, job.volume, job.origin, ok ? std::make_optional(std::move(smoothed)) : std::nullopt});
+            // Measured here, off the UI thread: only needed when the painting is carried over.
+            const float skin_offset = (ok && keep_painting) ? TriangleMeshDeal::max_skin_offset(job.input, smoothed) : 0.f;
+            results->push_back({job.object_id, job.volume, job.origin, ok ? std::make_optional(std::move(smoothed)) : std::nullopt, skin_offset});
         }
 
         // Back to the UI thread to apply the smoothed meshes and refresh the scene.
@@ -5918,7 +5922,7 @@ void GUI::ObjectList::smooth_mesh()
         // destroyed handler are discarded by wxWidgets, and ~ObjectList() joins this
         // worker before its base destructor drops the queue, so the callback can
         // never dereference a freed ObjectList.
-        this->CallAfter([this, plater, results, show_smooth_mesh_error_dlg]() {
+        this->CallAfter([this, plater, results, show_smooth_mesh_error_dlg, keep_painting]() {
             if (m_smooth_mesh_thread.joinable()) {
                 m_smooth_mesh_thread.join();
             }
@@ -5971,6 +5975,18 @@ void GUI::ObjectList::smooth_mesh()
                 // subdivided meshes. One snapshot covers the whole multi-object operation.
                 plater->take_snapshot("smooth_mesh");
                 for (SmoothResult *result : apply_list) {
+                    if (keep_painting && PaintTransfer::has_painting(*result->volume)) {
+                        // Every facet is new, so the painting is resampled from the old skin. The
+                        // skin moved up to skin_offset (mesh units): scale it like the volume.
+                        const Matrix3d lin   = result->volume->get_matrix().linear();
+                        const double   scale = std::max({lin.col(0).norm(), lin.col(1).norm(), lin.col(2).norm()});
+                        const float    reach = float(1.5 * result->skin_offset * scale) + 0.05f;
+                        PaintTransfer::set_mesh_keep_painting(*result->volume, std::move(*result->smoothed), reach);
+                        result->volume->calculate_convex_hull();
+                        result->volume->invalidate_convex_hull_2d();
+                        result->volume->set_new_unique_id();
+                        continue;
+                    }
                     result->volume->set_mesh(std::move(*result->smoothed));
                     result->volume->calculate_convex_hull();
                     result->volume->invalidate_convex_hull_2d();

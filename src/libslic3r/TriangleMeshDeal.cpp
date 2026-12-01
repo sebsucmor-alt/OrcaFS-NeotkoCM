@@ -1,10 +1,12 @@
 #include "TriangleMeshDeal.hpp"
+#include "AABBTreeIndirect.hpp"
 
 #include <igl/loop.h>
 #include <assert.h>
 #include <boost/log/trivial.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <map>
 #include <set>
@@ -119,4 +121,20 @@ TriangleMesh TriangleMeshDeal::smooth_triangle_mesh(const TriangleMesh& mesh, bo
     return result_mesh;
     
 }
+float TriangleMeshDeal::max_skin_offset(const TriangleMesh& original, const TriangleMesh& moved)
+{
+    const indexed_triangle_set& its = original.its;
+    if (its.indices.empty() || moved.its.vertices.empty())
+        return 0.f;
+    const auto tree = AABBTreeIndirect::build_aabb_tree_over_indexed_triangle_set(its.vertices, its.indices);
+    double     worst = 0.;
+    for (const Vec3f& v : moved.its.vertices) {
+        size_t hit_idx;
+        Vec3f  hit_point;
+        const float d2 = AABBTreeIndirect::squared_distance_to_indexed_triangle_set(its.vertices, its.indices, tree, v, hit_idx, hit_point);
+        worst = std::max(worst, double(d2));
+    }
+    return float(std::sqrt(worst));
+}
+
 } // namespace Slic3r

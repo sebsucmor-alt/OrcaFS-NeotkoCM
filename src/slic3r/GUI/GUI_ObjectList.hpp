@@ -430,7 +430,9 @@ public:
     void rename_item();
     void fix_through_netfabb();
     void simplify();
-    void smooth_mesh();
+    // keep_painting: carry the painting (colour, supports, seams, fuzzy skin) over to the
+    // subdivided mesh instead of dropping it.
+    void smooth_mesh(bool keep_painting = false);
     void update_item_error_icon(const int obj_idx, int vol_idx) const ;
 
     void copy_layers_to_clipboard();
