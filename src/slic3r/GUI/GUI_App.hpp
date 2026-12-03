@@ -1018,6 +1018,8 @@ bool is_support_filament(int extruder_id);
 // read app_config "neotko_libre_mode" for the floating relax must read this instead. Safe before
 // app_config exists (returns false). See docs/FUTURE/GRAVITY_MASTER_PLAN.md §6.3.
 bool gravity_allow_free_z();
+bool has_filaments(const std::vector<std::string>& filament_types);
+bool check_pla_petg_support_pair(int extruder_id);
 } // namespace GUI
 } // Slic3r
 

@@ -243,6 +243,8 @@ private:
     bool        m_remesh_keep_parts  = true;   // whole object: rebuild only its plain parts, carry the rest (1-nov)
     bool        m_remesh_drop_bits  = true;   // delete tiny loose shells
     bool        m_remesh_fast_smooth = true;  // the inside on coarser voxels
+    bool        m_remesh_fill_inside = false; // NEOTKO_REMESH_TAG 16-nov: closed pockets become solid
+    float       m_remesh_close_gaps  = 0.f;   // mm, with Fill inside: shut slits first
     bool        m_remesh_adv_open   = false;  // the Advanced fold
     bool        m_remesh_running    = false;  // the worker is busy (the progress window pumps events)
     RemeshOut   m_remesh_out       = RemeshOut::Replace;
@@ -252,6 +254,36 @@ private:
     const void* m_remesh_area_key  = nullptr;
     size_t      m_remesh_area_tris = 0;
     void apply_remesh();
+
+    // NEOTKO_ACFIX_TAG 17-nov — three tabs. Align places, Construct changes the shape on purpose
+    // (extrude, boolean, thicken, hollow), Fix makes the mesh sound without changing what it is.
+    // Both Construct > Shape and Fix > Rebuild run apply_remesh(); the tab decides which knobs it
+    // reads (m_remesh_hollow / offset / fill_inside are written from these every frame).
+    enum class Tab { Align, Construct, Fix };
+    Tab         m_tab           = Tab::Align;
+    bool        m_shape_hollow  = false;   // Construct > Shape
+    float       m_shape_offset  = 0.f;     // Construct > Shape, mm
+    bool        m_fix_fill      = false;   // Fix > Rebuild: Fill inside
+    bool        m_fix_force     = false;   // Fix: show Rebuild on a sound mesh too
+    // What Fix found in #1 (world mesh), recomputed when #1 changes, with the area above.
+    struct MeshDiag {
+        bool   valid        = false;
+        size_t open_edges   = 0;   // edges with one face: holes
+        size_t flipped      = 0;   // edges two faces walk the same way: faces turned over
+        size_t shells       = 0;   // separate pieces
+        double volume       = 0.;  // mm3, negative = turned inside out
+        double thickness    = 0.;  // 2 V / A, mm: a solid's mean half-depth, ~0.4 for a doubled skin
+        bool   thin_shell   = false;
+        bool   sound() const { return open_edges == 0 && flipped == 0 && shells <= 1 && volume > 0. && !thin_shell; }
+    };
+    MeshDiag    m_diag;
+    static MeshDiag diagnose_mesh(const indexed_triangle_set& its, double area);
+    // Fix > Quick repair (17-nov): no voxels, every triangle kept. Joins loose vertices, turns
+    // faces to agree with their neighbours (and each piece outwards), closes small holes with new
+    // faces at the END (painting stays on its faces), and only on unpainted parts drops dust.
+    std::string m_quick_msg;   // what the last Quick repair did
+    void        apply_quick_repair();
+    void        sync_remesh_mode();   // tab → m_remesh_hollow / offset / fill_inside
 
     // s363c — extrusion along an editable curve. HIDDEN: only offered in debug mode
     // (NeoDebug::console_enabled()) and deliberately left out of every doc.

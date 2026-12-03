@@ -85,7 +85,7 @@
       <li class="badge badge--gate">Libre Mode</li>
       <li class="badge badge--free">aimed pillar: engine print-verified</li>
       <li class="badge badge--free">block trees: print-verified</li>
-      <li class="badge badge--ver badge--plain">2.4.4 · 2.4.5</li>
+      <li class="badge badge--ver badge--plain">2.4.4 · 2.4.5 · 2.5.1</li>
     </ul>
 
     <p class="where">
@@ -93,6 +93,38 @@
       <b>Left-side gizmo toolbar</b><span class="sep">›</span><b>Support Zones</b>
       <span class="sep">·</span><span>needs Libre Mode</span>
     </p>
+
+    <div class="note note--key" id="zones251">
+      <span class="note__t">2.5.1: rebuilt around two footprints, Square and Choose</span>
+      <p style="margin:0 0 .6em">
+        Whole patch, Round and Paint are gone from the tool (zones saved with them still open). What you draw
+        is now what prints: the column starts with the shape you drew, not with a thin thread of contact, and
+        it keeps clear of the part. Much more stable and cleaner than the tool described further down, which
+        is kept here as the background of how zones work.
+      </p>
+      <ul style="margin:0">
+        <li><b>Square</b> is the pillar you see before you click: hovering shows it down to the bed, the
+          <b>roof</b> dial stops the top from climbing up a tip or a wall, and the column widens towards the
+          drawn shape at the lean angle.</li>
+        <li><b>Choose</b> is for tips, hair and spikes. Brush over them with a circle on screen: what lights up
+          yellow is what a click takes, and only surface joined to the closest tip. Each tip gets its own roof;
+          <b>tip</b> and <b>body</b> set how wide the support is where it touches and on its way down. With
+          several stumps it goes down as <b>legs</b>, like a tripod.</li>
+        <li><b>You see the route.</b> Every leg is drawn (cyan reaches, red does not) while you work and with
+          the tool closed. A button in the view strip hides them.</li>
+      </ul>
+    </div>
+
+    <figure>
+      <img src="../images/SupportZones-251-square.webp" width="1878" height="644" loading="lazy"
+           alt="Square in three steps: pick the surface and the whole pillar is shown; open the foot and the base widens; sliced, the column follows the drawing">
+      <figcaption>Square: the pillar shown before you click, the foot opened, and the sliced column.</figcaption>
+    </figure>
+    <figure>
+      <img src="../images/SupportZones-251-choose.webp" width="1797" height="1276" loading="lazy"
+           alt="Choose in six steps: brush the tip and yellow is what you take; the stump goes straight below; move it and the leg leans at 45 degrees; a lower lean gives a longer leg; a wider body; sliced, the leg prints as shown">
+      <figcaption>Choose: brush the tip, place the stump, lean the leg, and it prints as drawn.</figcaption>
+    </figure>
 
     <p>
       A support enforcer block has always been a box that says <em>what</em> to support. Everything

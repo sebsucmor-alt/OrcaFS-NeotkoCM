@@ -36,11 +36,17 @@ struct Block {
 struct Options {
     float layer_mm     = 0.2f;   // altura de capa DEL OBJETO
     float max_depth_mm = 5.f;    // máximo del usuario (tests/pruebas); el motor lo recorta a lo disponible
+    float min_depth_mm = 0.f;    // 15-nov-2026: mínimo de receta (0 = sin mínimo, como antes). La base sola (0 capas)
+                                 // sigue valiendo; lo que se descarta son las recetas de menos capas que el mínimo.
     float stop_de      = 2.f;    // ΔE2000 que se da por bueno: para en la profundidad mínima que lo cumple
     bool  fixed_order  = true;   // true: `colours` en su orden (abajo→arriba) para TODOS los colores del
                                  // sticker → pocos filamentos por capa. false: prueba todos los órdenes.
     bool  lupa         = false;  // 7-nov-2026: color con predict_lupa (luz que entra y rebota) en vez de predict
     float lupa_force   = 1.f;    // cuánto apaga el color (×K/S). 10-nov-2026: 1,0 con S al canal más claro (antes 1,2 con la media)
+    // 15-nov-2026 — Depth + Multipass: las `fine_top_layers` capas de la cara (2 = top y penúltima) se reparten entre
+    // dos filamentos en pases de `fine_step_mm` (Sandwich ya parte la capa). 0 = como antes. Solo con `lupa`.
+    int   fine_top_layers = 0;
+    float fine_step_mm    = 0.08f;   // 15-nov-2026: 0,04 daba láminas que RealView y el Layer model ven muy distinto
 };
 
 struct Result {
@@ -48,6 +54,10 @@ struct Result {
     std::array<float, 3> rgb { 0.f, 0.f, 0.f };  // color predicho, sRGB
     float                delta_e  = 1e9f;
     float                depth_mm = 0.f;  // capas usadas × layer_mm
+    // 15-nov-2026 — Depth + Multipass: pases finos ENCIMA de `blocks` (abajo → arriba), en mm. Vacío = receta de
+    // capas enteras. Suman fine_top_layers × layer_mm; `depth_mm` ya los cuenta.
+    struct Fine { int tool = 0; float mm = 0.f; };
+    std::vector<Fine>    fine;
     std::string          warning;         // "" o el motivo por el que no se debería ofrecer
 };
 

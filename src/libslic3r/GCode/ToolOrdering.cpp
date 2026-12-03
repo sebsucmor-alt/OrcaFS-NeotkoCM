@@ -1,11 +1,15 @@
+#include "../LocalZPrivateHooks.hpp" // optional private Local-Z extension (no-op without it)
 #include "ExtrusionEntity.hpp"
 #include "Print.hpp"
 #include "ToolOrdering.hpp"
+#include "MixedPatternPaint.hpp"   // NEOTKO 13-nov-2026 — MixedFilament+ infill / cap groups
 #include "Layer.hpp"
 #include "ClipperUtils.hpp"
 #include "ParameterUtils.hpp"
+#include "../NeoTower.hpp"   // NEOTKO 1-dic-2026 — Classic-only Local-Z tower rule
 #include "../ColorStitch.hpp"  // NEOTKO_COLORSTITCH_TAG — NeoDebug + NEOTKO_LOG
 #include "../SurfaceEffectProfile.hpp" // NEOTKO_PROFILE_TAG — painter mode
+#include <boost/multiprecision/cpp_int.hpp>
 
 // #define SLIC3R_DEBUG
 
@@ -185,12 +189,18 @@ unsigned int grouped_manual_pattern_mixed_filament_id_for_layer(const LayerTools
 
 unsigned int grouped_manual_pattern_infill_filament_1based(const LayerTools&  layer_tools,
                                                            const PrintRegion& region,
-                                                           unsigned int       configured_filament_id_1based)
+                                                           unsigned int       configured_filament_id_1based,
+                                                           bool               cap = false)
 {
     const unsigned int grouped_id =
         grouped_manual_pattern_mixed_filament_id_for_layer(layer_tools, configured_filament_id_1based);
     if (grouped_id == 0)
         return 0;
+
+    // NEOTKO 13-nov-2026 — MixedFilament+: the row's own infill / cap group wins (0 = nothing to say).
+    if (const unsigned int fill = mixed_pattern_paint::fill_filament(*layer_tools.mixed_mgr, grouped_id, layer_tools.num_physical,
+                                                                     layer_tools.layer_index, cap); fill != 0)
+        return fill;
 
     const int innermost_perimeter_index = std::max(0, region.config().wall_loops.value - 1);
     return layer_tools.mixed_mgr->resolve_perimeter(grouped_id,
@@ -382,6 +392,14 @@ unsigned int LayerTools::sparse_infill_filament(const PrintRegion &region) const
 	return ((grouped != 0) ? grouped : resolve_mixed_1based(id)) - 1;
 }
 
+unsigned int LayerTools::cap_filament(const PrintRegion &region) const
+{
+	assert(region.config().solid_infill_filament.value > 0);
+	unsigned int id = (this->extruder_override == 0) ? region.config().solid_infill_filament.value : this->extruder_override;
+    const unsigned int grouped = grouped_manual_pattern_infill_filament_1based(*this, region, id, true);
+	return ((grouped != 0) ? grouped : resolve_mixed_1based(id)) - 1;
+}
+
 unsigned int LayerTools::solid_infill_filament(const PrintRegion &region) const
 {
 	assert(region.config().solid_infill_filament.value > 0);
@@ -400,6 +418,8 @@ unsigned int LayerTools::extruder(const ExtrusionEntityCollection &extrusions, c
         const ExtrusionRole role = extrusions.entities.empty() ? erNone : extrusions.entities.front()->role();
         if (internal_solid_infill_uses_sparse_filament(region, role))
             return sparse_infill_filament(region);
+        if (role == erTopSolidInfill || role == erBottomSurface)   // NEOTKO 13-nov-2026 — MixedFilament+ caps
+            return cap_filament(region);
         return is_solid_infill(role) ? solid_infill_filament(region) : sparse_infill_filament(region);
     }
     return wall_filament(region);
@@ -452,6 +472,8 @@ ToolOrdering::ToolOrdering(const PrintObject &object, unsigned int first_extrude
         this->initialize_layers(zs);
     }
     double max_layer_height = calc_max_layer_height(object.print()->config(), object.config().layer_height);
+
+    this->collect_local_z_layers(object);
 
     // Collect extruders reuqired to print the layers.
     this->collect_extruders(object, std::vector<std::pair<double, unsigned int>>());
@@ -689,6 +711,11 @@ ToolOrdering::ToolOrdering(const Print &print, unsigned int first_extruder, bool
     }
     // NEOTKO_MULTIPASS_TAG_END
 
+    // Mark every object's Local-Z layers before considering any purge overrides.
+    for (auto object : print.objects())
+        this->collect_local_z_layers(*object);
+
+    // Collect extruders reuqired to print the layers.
     for (auto object : print.objects())
         this->collect_extruders(*object, per_layer_extruder_switches, global_mp_prime_vol);
 
@@ -817,7 +844,25 @@ std::vector<unsigned int> ToolOrdering::generate_first_layer_tool_order(const Pr
     std::map<int, double> min_areas_per_extruder;
 
     for (auto object : print.objects()) {
-        auto first_layer = object->get_layer(0);
+        // Upstream Snapmaker 2.4.1: the first layer with real area (narrow bases can leave layer 0 empty).
+        const Layer* target_layer = nullptr;
+        for (auto layer : object->layers()) {
+            for (auto layerm : layer->regions()) {
+                for (auto& expoly : layerm->raw_slices) {
+                    if (!offset_ex(expoly, -0.2 * scale_(print.config().initial_layer_line_width)).empty()) {
+                        target_layer = layer;
+                        break;
+                    }
+                }
+                if (target_layer)
+                    break;
+            }
+            if (target_layer)
+                break;
+        }
+        if (!target_layer)
+            return tool_order;
+        auto first_layer = target_layer;
         for (auto layerm : first_layer->regions()) {
             int extruder_id = layerm->region().config().option("wall_filament")->getInt();
             // NEOTKO_WIPETOWER_BUGFIX_TAG — same raw-id leak as the PrintObject overload
@@ -1032,6 +1077,26 @@ static std::vector<unsigned int> parse_colorstitch_pattern_1based(
     return tools;
 }
 // NEOTKO_COLORSTITCH_TAG_END
+void ToolOrdering::collect_local_z_layers(const PrintObject& object)
+{
+    const auto& intervals = object.local_z_intervals();
+    const auto& plans     = object.local_z_sublayer_plan();
+    if (intervals.empty() || plans.empty())
+        return;
+
+    for (const Layer* layer : object.layers()) {
+        const auto interval = std::find_if(intervals.begin(), intervals.end(),
+                                           [layer](const LocalZInterval& candidate) { return candidate.layer_id == size_t(layer->id()); });
+        if (interval == intervals.end() || !interval->has_mixed_paint || interval->sublayer_count <= 1 ||
+            interval->first_sublayer_idx >= plans.size())
+            continue;
+
+        const size_t first = interval->first_sublayer_idx;
+        const size_t count = std::min(interval->sublayer_count, plans.size() - first);
+        if (std::any_of(plans.begin() + first, plans.begin() + first + count, [](const SubLayerPlan& plan) { return plan.split_interval; }))
+            this->tools_for_layer(layer->print_z).has_local_z_subdivision = true;
+    }
+}
 
 // Collect extruders reuqired to print layers.
 void ToolOrdering::collect_extruders(const PrintObject &object, const std::vector<std::pair<double, unsigned int>> &per_layer_extruder_switches, float global_mp_prime_vol)
@@ -1048,6 +1113,10 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
         layer_tools.mixed_layer_height_a     = m_mixed_layer_height_a;
         layer_tools.mixed_layer_height_b     = m_mixed_layer_height_b;
         layer_tools.mixed_base_layer_height  = m_mixed_base_layer_height;
+        // Optional private Local-Z extension: mark where this object's tools start (see the nominal count below).
+        layer_tools.private_obj_ext_start     = layer_tools.extruders.size();
+        layer_tools.private_obj_pass_start    = layer_tools.pass_region_extruders_1b.size();
+        layer_tools.private_obj_nominal_start = layer_tools.nominal_region_extruders_1b.size();
         // Set per-object context for the duration of this collect_extruders call.
         // Reset after the loops below so unrelated callers see nullptr.
         layer_tools.current_object           = &object;
@@ -1253,6 +1322,15 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
         // What extruders are required to print this object layer?
         for (const LayerRegion *layerm : layer->regions()) {
             const PrintRegion &region = layerm->region();
+            // Optional private Local-Z extension: does this region print only in sub-layer passes here?
+            const int pass_mode = (extruder_override == 0)
+                ? local_z_private::region_pass_mode(object, size_t(layer->id()), unsigned(std::max(0, region.config().wall_filament.value)))
+                : 0;
+            auto classify_added = [&layer_tools](size_t from, bool in_passes) {
+                std::vector<unsigned int> &dst = in_passes ? layer_tools.pass_region_extruders_1b : layer_tools.nominal_region_extruders_1b;
+                for (size_t i = from; i < layer_tools.extruders.size(); ++i) dst.push_back(layer_tools.extruders[i]);
+            };
+            const size_t n_before_walls = layer_tools.extruders.size();
 
             if (! layerm->perimeters.entities.empty()) {
                 bool something_nonoverriddable = true;
@@ -1323,8 +1401,12 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
                 layer_tools.has_object = true;
             }
 
+            classify_added(n_before_walls, pass_mode >= 1);
+            const size_t n_before_fills = layer_tools.extruders.size();
+
             bool has_sparse_infill = false;
             bool has_solid_infill  = false;
+            bool has_cap_infill    = false;   // NEOTKO 13-nov-2026 — MixedFilament+: top / bottom surfaces
             bool something_nonoverriddable = false;
             for (const ExtrusionEntity *ee : layerm->fills.entities) {
                 // fill represents infill extrusions of a single island.
@@ -1332,6 +1414,8 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
                 ExtrusionRole role = fill->entities.empty() ? erNone : fill->entities.front()->role();
                 if (internal_solid_infill_uses_sparse_filament(region, role))
                     has_sparse_infill = true;
+                else if (role == erTopSolidInfill || role == erBottomSurface)
+                    has_cap_infill = true;
                 else if (is_solid_infill(role))
                     has_solid_infill = true;
                 else if (role != erNone)
@@ -1348,10 +1432,13 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
 	                if (has_solid_infill) {
 		                    layer_tools.extruders.emplace_back(layer_tools.solid_infill_filament(region) + 1);
 	                }
+	                if (has_cap_infill) {
+		                    layer_tools.extruders.emplace_back(layer_tools.cap_filament(region) + 1);
+	                }
 	                if (has_sparse_infill) {
 		                    layer_tools.extruders.emplace_back(layer_tools.sparse_infill_filament(region) + 1);
 	                }
-            	} else if (has_solid_infill || has_sparse_infill) {
+            	} else if (has_solid_infill || has_sparse_infill || has_cap_infill) {
             		layer_tools.extruders.emplace_back(resolve_mixed(extruder_override,
                                                                       layerCount,
                                                                       float(layer->print_z),
@@ -1361,6 +1448,24 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
             }
             if (has_solid_infill || has_sparse_infill)
                 layer_tools.has_object = true;
+            classify_added(n_before_fills, pass_mode >= 2);
+        }
+        // Optional private Local-Z extension: "nominal" = every tool in the list that the pass-only regions did not
+        // add (support, other objects, other regions), as a multiset, so a tool shared with support stays nominal.
+        // 26-nov-2026: counted PER OBJECT. `extruders` is de-duplicated at the end of each object, so subtracting
+        // every object's pass entries from the whole list removed the only copy of a tool that an earlier object
+        // also printed outside the passes (bear: the plain white walls of both parts dropped on some layers).
+        // Done for every object (also one without passes), so an earlier object's support tools count as nominal.
+        {
+            const size_t ext0 = std::min(layer_tools.private_obj_ext_start, layer_tools.extruders.size());
+            std::vector<unsigned int> rest(layer_tools.extruders.begin() + ext0, layer_tools.extruders.end());
+            for (size_t i = layer_tools.private_obj_pass_start; i < layer_tools.pass_region_extruders_1b.size(); ++i) {
+                auto it = std::find(rest.begin(), rest.end(), layer_tools.pass_region_extruders_1b[i]);
+                if (it != rest.end()) rest.erase(it);
+            }
+            layer_tools.nominal_region_extruders_1b.resize(
+                std::min(layer_tools.private_obj_nominal_start, layer_tools.nominal_region_extruders_1b.size()));
+            layer_tools.nominal_region_extruders_1b.insert(layer_tools.nominal_region_extruders_1b.end(), rest.begin(), rest.end());
         }
         layerCount++;
     }
@@ -1646,15 +1751,22 @@ void ToolOrdering::fill_wipe_tower_partitions(const PrintConfig &config, coordf_
     // valor asignado es identico al original. Retirar al cerrar.
     std::vector<char> _wt_after_base;  // NEOTKO_WIPETOWER_DEBUG_TAG s303 — snapshot para WT_FINAL
     _wt_after_base.reserve(m_layer_tools.size());
+    // NEOTKO 1-dic-2026 — Classic tower: a layer printed in Local-Z passes changes tools inside the layer even when
+    // its nominal list has one tool (the mix area keeps the region's own filament label), so it needs the tower.
+    // Without this the Classic tower stopped at the last layer with two nominal tools (riccio_1: tower to z=56.3,
+    // then 96 toolchanges without purge). NeoTower plans its own tower: unchanged.
+    const bool _classic_tower = !NeoTower::is_enabled(config);
     for (LayerTools &lt : m_layer_tools) {
         const bool _by_object = lt.has_object
-            && (config.timelapse_type == TimelapseType::tlSmooth || lt.wipe_tower_partitions > 0);
+            && (config.timelapse_type == TimelapseType::tlSmooth || lt.wipe_tower_partitions > 0
+                || (_classic_tower && lt.has_local_z_subdivision));
         const bool _by_bottom = lt.print_z < object_bottom_z + EPSILON;
         lt.has_wipe_tower = _by_object || _by_bottom;
         NEOTKO_LOG(WIPETOWER, "WT_RULE z=" << lt.print_z
             << " has_obj="     << (lt.has_object ? 1 : 0)
             << " wipe_parts="  << lt.wipe_tower_partitions
             << " n_extruders=" << lt.extruders.size()
+            << " lz_split=" << (lt.has_local_z_subdivision ? 1 : 0)
             << " by_object="   << (_by_object ? 1 : 0)
             << " by_bottom="   << (_by_bottom ? 1 : 0)
             << " obz="         << object_bottom_z
@@ -2130,15 +2242,16 @@ void ToolOrdering::reorder_extruders_for_minimum_flush_volume()
         NeoDebug::write(NeoDebug::TOOLORDER, _s.str());
     }
 
+    using uint128_t = boost::multiprecision::uint128_t;
     auto extruders_to_hash_key = [](const std::vector<unsigned int>& extruders,
-                                    std::optional<unsigned int>      initial_extruder_id) -> uint32_t {
-        uint32_t hash_key = 0;
-        // high 16 bit define initial extruder ,low 16 bit define extruder set
-        if (initial_extruder_id)
-            hash_key |= (1 << (16 + *initial_extruder_id));
-        for (auto item : extruders)
-            hash_key |= (1 << item);
-        return hash_key;
+        std::optional<unsigned int> initial_extruder_id) -> uint128_t {
+            uint128_t hash_key = 0;
+            // high 16 bit define initial extruder ,others define extruder set
+            if (initial_extruder_id)
+                hash_key |= (uint128_t(1) << (16 + *initial_extruder_id));
+            for (auto item : extruders)
+                hash_key |= (uint128_t(1) << item);
+            return hash_key;
     };
 
     std::vector<LayerPrintSequence> other_layers_seqs;
@@ -2463,6 +2576,9 @@ int WipingExtrusions::last_nonsoluble_extruder_on_layer(const PrintConfig& print
 // Decides whether this entity could be overridden
 bool WipingExtrusions::is_overriddable(const ExtrusionEntityCollection& eec, const PrintConfig& print_config, const PrintObject& object, const PrintRegion& region) const
 {
+    if (m_layer_tools->has_local_z_subdivision)
+        return false;
+
     if (print_config.filament_soluble.get_at(m_layer_tools->extruder(eec, region)))
         return false;
 
@@ -2478,6 +2594,9 @@ bool WipingExtrusions::is_overriddable(const ExtrusionEntityCollection& eec, con
 // BBS
 bool WipingExtrusions::is_support_overriddable(const ExtrusionRole role, const PrintObject& object) const
 {
+    if (m_layer_tools->has_local_z_subdivision)
+        return false;
+
     if (!object.config().flush_into_support)
         return false;
 

@@ -18,6 +18,14 @@
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/PaintClay.hpp"         // NEOTKO_CLAY_TAG
+#include "libslic3r/SurfaceEffects.hpp"    // NEOTKO_SURFACE_TAG
+#include "libslic3r/SurfacePatterns.hpp"   // adapted from SculptForge (GPL-3.0-or-later)
+#include "slic3r/GUI/GLTexture.hpp"
+#include "libslic3r/AABBMesh.hpp"
+#include <tbb/parallel_for.h>
+#include <tbb/blocked_range.h>
+#include <wx/filename.h>
+#include <chrono>
 #include "libslic3r/Tesselate.hpp"         // NEOTKO_VECTORBRUSH_TAG — erased strokes on screen
 #include "libslic3r/NeoDebug.hpp"
 #include "libslic3r/NSVGUtils.hpp"   // 2b: Merge reads each SVG
@@ -566,6 +574,7 @@ void GLGizmoMmuSegmentation::render_painter_gizmo()
 
     render_triangles(selection);
     render_clay_xray();   // NEOTKO_CLAY_TAG
+    fx_render_preview();  // NEOTKO_SURFACE_TAG — Effects › Preview
     sf_render_line();   // NEOTKO_SURFACE_TAG
 
     if (sw) {
@@ -1265,6 +1274,10 @@ void GLGizmoMmuSegmentation::on_render_input_window(float x, float y, float bott
         ImGui::SameLine();
         mode_button(_L("Vector Brush"), PaintMode::VectorBrush, _L("Draw free-hand strokes, smoothed like a drawing app.\n"
                                                                   "The tick saves them as a decal; place, colour or raise it in Vector / Clay.\nKey: P"));
+        ImGui::SameLine();   // NEOTKO_SURFACE_TAG — Surface Effects
+        mode_button(_L("Effects"), PaintMode::Effects, _L("Change the surface inside a Surface shape:\n"
+                                                         "smooth it, press an image into it as relief, or pit it like rust.\n"
+                                                         "Draw the shape first with Vector > Draw on surface (closed)."));
         // Vector mode: a shape starts only from here, so a plain drag keeps orbiting the camera.
         if (m_paint_mode == PaintMode::Vector) {
             const bool armed = m_shape_draw_armed || !m_shape_nodes.empty();
@@ -1589,6 +1602,10 @@ void GLGizmoMmuSegmentation::on_render_input_window(float x, float y, float bott
         render_vector_brush_panel();
         ImGui::Separator();
     }
+    if (m_paint_mode == PaintMode::Effects) {   // NEOTKO_SURFACE_TAG
+        render_effects_panel();
+        ImGui::Separator();
+    }
     // NEOTKO_SVGDECAL_TAG — the decals as a reference while painting by hand.
     // NEOTKO_SVGDECAL_TAG — F5b: brush symmetry, every stroke repeated across the mirror planes.
     if (m_paint_mode == PaintMode::Brush) {
@@ -1686,6 +1703,7 @@ void GLGizmoMmuSegmentation::on_render_input_window(float x, float y, float bott
         Plater::TakeSnapshot snapshot(wxGetApp().plater(), "Reset selection", UndoRedo::SnapshotType::GizmoAction);
         ModelObject *        mo  = m_c->selection_info()->model_object();
         int                  idx = -1;
+        if (painter_resync())   // NEOTKO_CLAY_TAG
         for (ModelVolume *mv : mo->volumes)
             if (mv->is_model_part()) {
                 ++idx;
@@ -2427,6 +2445,12 @@ void GLGizmoMmuSegmentation::render_decal_overlay()
 
 void GLGizmoMmuSegmentation::update_model_object()
 {
+    // NEOTKO_CLAY_TAG (19-nov): with a stale parts list the strokes would be written into the wrong part,
+    // or past the end of the list. Rebuild it from the model instead (nothing of the old list fits).
+    if (!painter_in_sync()) {
+        painter_resync();
+        return;
+    }
     bool updated = false;
     ModelObject* mo = m_c->selection_info()->model_object();
     int idx = -1;
@@ -2734,6 +2758,28 @@ void GLGizmoMmuSegmentation::render_pro_mode_section(float sliders_left_width, f
                 out = std::max(out, v);
         return out;
     };
+    // NEOTKO_PAINTERPRO_TAG 2_51 — Bottom column. With no Bottom list stored (files from before
+    // 2_51) the bottom follows the Top list, so show that. Editing a Bottom cell first copies the
+    // Top list, then stores the Bottom list even if it is all zeros (all zeros != "follow Top").
+    auto bottom_depth_get = [mo, &per_color_get](int state) -> int {
+        if (mo != nullptr && mo->config.has("mmu_segmented_region_bottom_depth_per_color"))
+            return per_color_get("mmu_segmented_region_bottom_depth_per_color", state);
+        return per_color_get("mmu_segmented_region_surface_depth_per_color", state);
+    };
+    auto bottom_depth_set = [mo](int state, int value) {
+        if (mo == nullptr || state <= 0)
+            return;
+        std::vector<int> vals;
+        const char *key = mo->config.has("mmu_segmented_region_bottom_depth_per_color")
+            ? "mmu_segmented_region_bottom_depth_per_color" : "mmu_segmented_region_surface_depth_per_color";
+        if (mo->config.has(key))
+            if (const auto *opt = static_cast<const ConfigOptionInts *>(mo->config.option(key)); opt != nullptr)
+                vals = opt->values;
+        if (int(vals.size()) <= state)
+            vals.resize(state + 1, 0);
+        vals[state] = value;
+        mo->config.set_key_value("mmu_segmented_region_bottom_depth_per_color", new ConfigOptionInts(vals));
+    };
     auto perimeters_only_width = [mo, &per_color_max]() -> double {
         const DynamicPrintConfig &print_cfg = wxGetApp().preset_bundle->prints.get_edited_preset().config;
         const double nozzle = wxGetApp().preset_bundle->printers.get_edited_preset().config.opt_float("nozzle_diameter", 0);
@@ -2770,13 +2816,15 @@ void GLGizmoMmuSegmentation::render_pro_mode_section(float sliders_left_width, f
     if (mo != m_per_color_mo) {
         m_per_color_mo     = mo;
         m_per_color_values = per_color_max("mmu_segmented_region_extra_walls_per_color") > 0
-                          || per_color_max("mmu_segmented_region_surface_depth_per_color") > 0;
+                          || per_color_max("mmu_segmented_region_surface_depth_per_color") > 0
+                          || per_color_max("mmu_segmented_region_bottom_depth_per_color") > 0;
     }
     ImGui::Checkbox(_u8L("Per color").c_str(), &m_per_color_values);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", _u8L("Assign \"Extra walls\" and \"Surface depth\" per paint color "
-            "in a table (0 = use the global value). When disabled, one global value applies to "
-            "all painted colors.").c_str());
+        ImGui::SetTooltip("%s", _u8L("Assign \"Extra walls\" and the surface depth (Top and Bottom)\n"
+            "per paint color in a table (0 = use the global value).\n"
+            "When disabled, one global value applies to all painted colors,\n"
+            "on top of the paint penetration layers of the Strength tab.").c_str());
 
     if (!m_per_color_values) {
         // --- F2: extra walls on painted regions only (mmu_segmented_region_extra_walls,
@@ -2835,10 +2883,11 @@ void GLGizmoMmuSegmentation::render_pro_mode_section(float sliders_left_width, f
         const float input_width  = m_imgui->scaled(4.6f);
         const float col_gap      = m_imgui->scaled(0.6f);
         const float base_x       = ImGui::GetCursorPosX();
-        const float group_width  = swatch_size + col_gap + (input_width + col_gap) * 2.f;
+        const float group_width  = swatch_size + col_gap + (input_width + col_gap) * 3.f;
         const float group_x[2]   = { base_x, base_x + group_width + m_imgui->scaled(1.2f) };
         auto walls_x = [&](int g) { return group_x[g] + swatch_size + col_gap; };
         auto depth_x = [&](int g) { return walls_x(g) + input_width + col_gap; };
+        auto bottom_x = [&](int g) { return depth_x(g) + input_width + col_gap; };
 
         // Header row (the leading blank anchors the line so SameLine targets it, not the checkbox).
         ImGui::AlignTextToFramePadding();
@@ -2847,7 +2896,9 @@ void GLGizmoMmuSegmentation::render_pro_mode_section(float sliders_left_width, f
             ImGui::SameLine(walls_x(g));
             m_imgui->text(_L("Walls"));
             ImGui::SameLine(depth_x(g));
-            m_imgui->text(_L("Depth"));
+            m_imgui->text(_L("Top"));
+            ImGui::SameLine(bottom_x(g));
+            m_imgui->text(_L("Bottom"));
         }
 
         auto render_per_color_entry = [&](size_t row_idx, int g) {
@@ -2892,6 +2943,24 @@ void GLGizmoMmuSegmentation::render_pro_mode_section(float sliders_left_width, f
                 per_color_set("mmu_segmented_region_surface_depth_per_color", int(slot_id), row_depth);
                 wxGetApp().plater()->update();
             }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", _u8L("Top: solid layers of this color under a painted top surface.\n"
+                    "0 = use the global value / paint penetration.").c_str());
+            ImGui::PopItemWidth();
+
+            // Bottom input (NEOTKO_PAINTERPRO_TAG 2_51).
+            ImGui::SameLine(bottom_x(g));
+            ImGui::PushItemWidth(input_width);
+            int row_bottom = bottom_depth_get(int(slot_id));
+            if (ImGui::InputInt(("##pcv_bottom_" + row_tag).c_str(), &row_bottom, 1, 1) && mo) {
+                row_bottom = std::clamp(row_bottom, 0, 20);
+                wxGetApp().plater()->take_snapshot("Painter: bottom depth per color");
+                bottom_depth_set(int(slot_id), row_bottom);
+                wxGetApp().plater()->update();
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", _u8L("Bottom: solid layers of this color over a painted bottom surface.\n"
+                    "0 = use the global value / paint penetration.").c_str());
             ImGui::PopItemWidth();
         };
 
@@ -3625,6 +3694,7 @@ bool GLGizmoMmuSegmentation::clay_apply_engrave(size_t /*idx*/)
             const double tool_v = std::abs(MeshBoolean::mcut::volume(*tool_mc[ti]));
             const double tol    = 0.05 + 1e-6 * before;   // mm3
             MeshBoolean::mcut::McutMeshPtr backup = MeshBoolean::mcut::clone(*cur);
+            MeshBoolean::mcut::McutMeshPtr backup_for_voxel = MeshBoolean::mcut::clone(*cur);
             bool   ok    = MeshBoolean::mcut::do_boolean_single(*cur, *tool_mc[ti], "A_NOT_B") && !MeshBoolean::mcut::empty(*cur);
             double after = ok ? MeshBoolean::mcut::volume(*cur) : 0.;
             if (!ok || after > before + tol) {
@@ -3634,10 +3704,30 @@ bool GLGizmoMmuSegmentation::clay_apply_engrave(size_t /*idx*/)
                 after = ok ? MeshBoolean::mcut::volume(*cur) : 0.;
             }
             if (!ok || after > before + tol) {
-                log << " [" << tools[ti]->name << " on " << v->name << ": mcut and CGAL FAILED]";
+                // NEOTKO_CLAY_TAG (19-nov): last try, the engrave rebuilt through voxels (closed, manifold, no
+                // slivers). Voxel ~1/500 of its size, 0.02-0.1 mm: below a nozzle, the cut looks the same.
+                const BoundingBoxf3 tb  = tool_mesh[ti].bounding_box();
+                const double        vox = std::clamp(tb.size().maxCoeff() / 500., 0.02, 0.1);
+                indexed_triangle_set vits = MeshBoolean::mcut::voxel_rebuild_mesh(tool_mesh[ti].its, vox);
+                if (!vits.indices.empty()) {
+                    MeshBoolean::mcut::McutMeshPtr vtool = MeshBoolean::mcut::triangle_mesh_to_mcut(vits);
+                    log << " [" << tools[ti]->name << ": voxel " << vox << " mm]";
+                    cur   = MeshBoolean::mcut::clone(*backup_for_voxel);
+                    ok    = MeshBoolean::mcut::do_boolean_single(*cur, *vtool, "A_NOT_B") && !MeshBoolean::mcut::empty(*cur);
+                    after = ok ? MeshBoolean::mcut::volume(*cur) : 0.;
+                    if (!ok || after > before + tol) {
+                        cur   = MeshBoolean::mcut::clone(*backup_for_voxel);
+                        ok    = MeshBoolean::mcut::cgal_minus_doubles(*cur, *vtool) && !MeshBoolean::mcut::empty(*cur);
+                        after = ok ? MeshBoolean::mcut::volume(*cur) : 0.;
+                    }
+                }
+            }
+            if (!ok || after > before + tol) {
+                log << " [" << tools[ti]->name << " on " << v->name << ": mcut, CGAL and voxel FAILED]";
                 NeoDebug::write(NeoDebug::COLORSTITCH, "[CLAY] apply engrave REFUSED:" + log.str());
                 m_clay_warning = _u8L("Apply engrave failed: the boolean could not cut") + " " + tools[ti]->name + ".\n" +
-                                 _u8L("Nothing was changed. Try Remesh on the object.");
+                                 _u8L("Nothing was changed. Skip Apply: the engrave already works as a Negative part,\n"
+                                      "or repair the mesh (Remesh) and try again.");
                 return false;
             }
             log << " [" << tools[ti]->name << " on " << v->name << ": " << before << " -> " << after << " mm3, engrave " << tool_v << "]";
@@ -3724,6 +3814,1740 @@ bool GLGizmoMmuSegmentation::clay_apply_engrave(size_t /*idx*/)
     return true;
 }
 
+// NEOTKO_SURFACE_TAG — Surface Effects (2_51): pick a Surface shape, an effect, Apply. The work is in
+// libslic3r/SurfaceEffects.cpp; here the panel and the part swap (as Apply engrave: the painting is carried).
+struct GLGizmoMmuSegmentation::FxJob
+{
+    const ModelVolume                    *src = nullptr;   // compared by address only, never read from the thread
+    int                                   oid = -1;
+    std::chrono::steady_clock::time_point t0;
+    std::string                           head;
+    SurfaceEffects::GreyImage             img;
+    SurfaceEffects::Params                p;
+    SurfaceEffects::Result                r;
+    TriangleMesh                          out;
+    bool                                  self_x = false;
+    bool                                  preview = false;
+    std::string                           sig;
+    std::atomic<int>                      pct{ 0 };
+    std::atomic<bool>                     cancel{ false }, done{ false };
+    indexed_triangle_set                  zone;            // 23-nov: the painted zone it worked on, object frame (Surface Areas follow it)
+    // 24-nov, Colorize: repaint the zone in one filament, only the facets under it
+    bool                                         colorize = false;
+    int                                          col_part = -1, col_state = 0;
+    size_t                                       col_facets = 0, col_hits = 0, col_near = 0;
+    TriangleSelector::TriangleSplittingData      col_out;
+    // NEOTKO_COLORIZE_GRADIENT_TAG: gradient A -> B along g0 -> g1 (object frame); vol = part -> object
+    bool        grad = false;
+    int         ga = 1, gb = 2, ease = 0, blend = 0;
+    float       from = 0.f, to = 1.f, cell = 0.6f, edge = 0.1f;   // edge: how fine the A/B borders are cut (Pro Mode Precision)
+    Vec3f       g0 = Vec3f::Zero(), g1 = Vec3f::UnitZ();
+    Transform3f vol = Transform3f::Identity();
+};
+
+void GLGizmoMmuSegmentation::render_effects_panel()
+{
+    ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr)
+        return;
+    auto tip = [](const std::string &t) { if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", t.c_str()); };
+    neo_ui::row(_u8L("Zone"));
+    {
+        int zi = m_fx_zone == 1 ? 0 : 1;
+        if (neo_ui::segmented("fxzone", { _u8L("Painted"), _u8L("Surface shape") }, zi)) {
+            m_fx_zone       = zi == 0 ? 1 : 0;
+            m_fx_pick_armed = false;
+            m_fx_lasso_mode = 0; m_fx_lassoing = false; m_fx_lasso.clear();
+        }
+    }
+    tip(_u8L("Painted: the effect goes where you painted, one patch of one colour.\n"
+             "Paint it any way (brush, fill, a decal applied as paint), then Pick area.\n"
+             "Surface shape: inside a closed line drawn with Draw on surface."));
+    if (m_fx_zone == 1) {
+        const int state = int(get_left_button_state_type());
+        if (!fx_mask_valid())
+            fx_clear_mask();
+        if (m_fx_pick_armed) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.f, 0.59f, 0.53f, 0.35f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImGuiWrapper::COL_ORCA);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        }
+        const bool was_armed = m_fx_pick_armed;
+        if (m_imgui->button(_L("Pick area"))) {
+            m_fx_pick_armed = !m_fx_pick_armed;
+            if (m_fx_pick_armed) { m_fx_lasso_mode = 0; m_fx_lassoing = false; m_fx_lasso.clear(); }
+        }
+        if (was_armed) { ImGui::PopStyleVar(1); ImGui::PopStyleColor(2); }
+        tip(_u8L("Then click on a painted patch, of any colour:\n"
+                 "only that patch is used, not every patch of that colour.\n"
+                 "Drag a box to keep only the painting inside it (of the picked\n"
+                 "patch, or of the selected filament if nothing is picked yet).\n"
+                 "Right click: clear."));
+        ImGui::SameLine();
+        if (m_imgui->button(_L("Clear")))
+            fx_clear_mask();
+        ImGui::SameLine();
+        if (m_imgui->button(_L("Color Picker")))
+            fx_color_picker();
+        tip(_u8L("Tells which painted colour (of all the filaments) the picked area has.\n"
+                 "Pick an area first. If it holds more than one colour, each one\n"
+                 "is listed with its share."));
+        if (!m_fx_mask.indices.empty()) {
+            // 22-nov: refine the picked area with a temporary shape drawn on the model
+            auto toggle = [&](const wxString &label, bool on) {
+                if (on) {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.f, 0.59f, 0.53f, 0.35f));
+                    ImGui::PushStyleColor(ImGuiCol_Border, ImGuiWrapper::COL_ORCA);
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+                }
+                const bool clicked = m_imgui->button(label);
+                if (on) { ImGui::PopStyleVar(1); ImGui::PopStyleColor(2); }
+                return clicked;
+            };
+            auto arm = [&](int mode) {
+                m_fx_lasso_mode = m_fx_lasso_mode == mode ? 0 : mode;
+                m_fx_lassoing   = false;
+                m_fx_lasso.clear();
+                if (m_fx_lasso_mode != 0) m_fx_pick_armed = false;
+                m_parent.set_as_dirty();
+            };
+            if (toggle(_L("Keep inside"), m_fx_lasso_mode == 1)) arm(1);
+            tip(_u8L("Draw a shape on the model (hold the left button and drag\n"
+                     "around what you want). Only the part of the picked area\n"
+                     "inside the shape stays picked. Right click: cancel."));
+            ImGui::SameLine();
+            if (toggle(_L("Remove inside"), m_fx_lasso_mode == 2)) arm(2);
+            tip(_u8L("Draw a shape on the model (hold the left button and drag\n"
+                     "around what you want). The part of the picked area inside\n"
+                     "the shape is taken out of it. Right click: cancel."));
+            if (m_fx_has_prev) {
+                ImGui::SameLine();
+                if (m_imgui->button(_L("Undo")))
+                    fx_lasso_undo();
+                tip(_u8L("Brings back the area as it was before the last shape."));
+            }
+            if (m_fx_lasso_mode != 0)
+                m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, _L("Hold the left button and drag around the zone."));
+        }
+        if (!m_fx_colors.empty() && !m_fx_mask.indices.empty() && m_fx_colors_for_n == m_fx_mask.indices.size() &&
+            m_fx_colors_for_a == m_fx_mask_area) {
+            double total = 0.;
+            for (const auto &c : m_fx_colors) total += c.second;
+            for (size_t ci = 0; ci < m_fx_colors.size(); ++ci) {
+                const int fil = m_fx_colors[ci].first;
+                const float h = ImGui::GetTextLineHeight() + 4.f;
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                ImDrawList *dl = ImGui::GetWindowDrawList();
+                ImU32 col = IM_COL32(90, 90, 90, 255);
+                if (fil >= 1 && size_t(fil) <= m_extruders_colors.size())
+                    col = ImGuiWrapper::to_ImU32(m_extruders_colors[size_t(fil) - 1]);
+                dl->AddRectFilled(p, ImVec2(p.x + h * 1.5f, p.y + h), col, 3.f);
+                dl->AddRect(p, ImVec2(p.x + h * 1.5f, p.y + h), IM_COL32(255, 255, 255, 160), 3.f);
+                ImGui::Dummy(ImVec2(h * 1.5f, h));
+                ImGui::SameLine();
+                const int pc = total > 0. ? int(std::lround(100. * m_fx_colors[ci].second / total)) : 0;
+                const wxString lbl = fil >= 1 ? wxString::Format(_L("Filament %d (%d%%)"), fil, pc) :
+                                                wxString::Format(_L("No paint (%d%%)"), pc);
+                m_imgui->text(lbl);
+            }
+        }
+        if (m_fx_mask.indices.empty())
+            m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, m_fx_pick_armed ? _L("Click a painted patch, or drag a box.") :
+                                                                                  _L("No area picked yet."));
+        else
+            m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, wxString::Format(_L("Area: %.0f mm2, %d triangles%s"), m_fx_mask_area,
+                                  int(m_fx_mask.indices.size()),
+                                  m_fx_mask_state >= 1 ? wxString::Format(_L(", filament %d"), m_fx_mask_state) : wxString()));
+        render_surface_areas();   // NEOTKO_SURFACE_AREA_TAG (23-nov)
+        fx_draw_mask();
+    }
+    std::vector<int> shapes;
+    for (size_t i = 0; i < mo->paint_decals.size(); ++i)
+        if (mo->paint_decals[i].surface.closed && !mo->paint_decals[i].surface.wrap && !mo->paint_decals[i].surface.empty())
+            shapes.push_back(int(i));
+    if (m_fx_zone == 0) {
+    m_imgui->text(_L("Surface shapes"));
+    if (shapes.empty()) {
+        m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, _L("None yet. Draw one with Vector > Draw on surface,\nclosing the line on its first point."));
+        m_fx_decal = -1;
+        if (m_fx_zone == 0) return;
+    }
+    if (std::find(shapes.begin(), shapes.end(), m_fx_decal) == shapes.end())
+        m_fx_decal = shapes.front();
+    for (int i : shapes) {
+        if (ImGui::RadioButton((mo->paint_decals[size_t(i)].name + "##fx" + std::to_string(i)).c_str(), m_fx_decal == i)) {
+            m_fx_decal       = i;
+            m_selected_decal = i;   // the decal's outline shows where the effect goes
+            m_parent.set_as_dirty();
+        }
+    }
+    }
+    ImGui::Separator();
+    neo_ui::row(_u8L("Effect"));
+    neo_ui::segmented("fxkind", { _u8L("Smooth"), _u8L("Texture"), _u8L("Rust"), _u8L("Colorize") }, m_fx_kind);
+    tip(_u8L("Smooth: evens out the surface inside the shape (repairs jagged joins, or sculpts).\n"
+             "Texture: a grey image pressed into the surface as relief (white = highest).\n"
+             "Rust: random pits, like corroded metal.\n"
+             "Colorize: paints the picked area in the filament selected at the top."));
+    if (m_fx_kind == 3) {   // 24-nov: no geometry, only paint
+        const int fil = int(get_left_button_state_type());
+        neo_ui::row(_u8L("Type"));
+        neo_ui::segmented("fxcoltype", { _u8L("Solid"), _u8L("Gradient") }, m_fx_col_type);
+        tip(_u8L("Solid: the whole area in one filament.\n"
+                 "Gradient: from filament A to filament B along a direction,\n"
+                 "made of real filaments only (bands or dots of A and B)."));
+        if (m_fx_col_type == 0) {
+            neo_ui::row(_u8L("Filament"));
+            const float  h  = ImGui::GetTextLineHeight() + 4.f;
+            const ImVec2 sp = ImGui::GetCursorScreenPos();
+            if (fil >= 1 && size_t(fil) <= m_extruders_colors.size())
+                ImGui::GetWindowDrawList()->AddRectFilled(sp, ImVec2(sp.x + h * 1.5f, sp.y + h), ImGuiWrapper::to_ImU32(m_extruders_colors[size_t(fil) - 1]), 3.f);
+            ImGui::Dummy(ImVec2(h * 1.5f, h));
+            ImGui::SameLine();
+            m_imgui->text(wxString::Format(_L("%d (the one selected at the top)"), fil));
+        } else
+            render_gradient_ui();
+        if (m_fx_zone != 1)
+            m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, _L("Colorize works on a Painted zone: pick an area first."));
+    }
+    if (m_fx_kind != 3) {
+    neo_ui::row(_u8L("Detail"));
+    ImGui::SliderFloat("##fxdetail", &m_fx_detail, 0.05f, 2.f, m_fx_detail > 0.f ? "%.2f mm" : "off", ImGuiSliderFlags_Logarithmic);
+    tip(_u8L("Triangles inside the shape are split until no edge is longer than this.\n"
+             "Smaller = finer relief, but more triangles and a slower slice.\n"
+             "0.2 mm is about the size a 0.4 nozzle can show."));
+    ImGui::Checkbox(_u8L("Round").c_str(), &m_fx_round);
+    tip(_u8L("Detail splits the triangles following a curve instead of in a straight line,\n"
+             "so big flat facets (a low-poly model) turn round. The original points stay put.\n"
+             "Off: the zone keeps its facets."));
+    neo_ui::row(_u8L("Edge blend"));
+    ImGui::SliderFloat("##fxblend", &m_fx_blend, 0.f, 5.f, "%.1f mm");
+    tip(_u8L("The effect starts at nothing on the shape's outline and reaches full\n"
+             "strength this far inside, so there is no step at the edge."));
+    }
+    if (m_fx_kind == 0) {
+        neo_ui::row(_u8L("Strength"));
+        ImGui::SliderInt("##fxstr", &m_fx_strength, 1, 60);
+        tip(_u8L("How many smoothing passes. More = rounder."));
+        ImGui::Checkbox(_u8L("Keep to the original surface").c_str(), &m_fx_keep);
+        tip(_u8L("On: only small teeth and jagged bits go, the shape stays (repair).\n"
+                 "It holds on to the surface as it is now, so a relief (Rust, Texture)\n"
+                 "stays too. Off: the zone is rounded freely, like a smooth brush (sculpt);\n"
+                 "use Off to soften Rust or a Texture."));
+    } else if (m_fx_kind == 1) {
+        neo_ui::row(_u8L("Source"));
+        neo_ui::segmented("fxsrc", { _u8L("Pattern"), _u8L("Image") }, m_fx_source);
+        tip(_u8L("Pattern: one of the built-in patterns, made by the program (no seams).\n"
+                 "Image: your own picture, its greys become the relief."));
+        neo_ui::row(_u8L("Wrap"));
+        neo_ui::segmented("fxwrap", { _u8L("Front"), _u8L("All sides") }, m_fx_wrap);
+        tip(_u8L("Front: the texture is laid from one direction (the zone's average facing).\n"
+                 "Best for stamps and regular patterns; on the sides of a round zone it stretches.\n"
+                 "All sides: laid from the front, the side and the top, each part of the zone\n"
+                 "taking the one it faces most, softly blended. No stretching; where two\n"
+                 "directions meet the pattern looks doubled, fine on stone, rust or leather."));
+    }
+    if (m_fx_kind == 1 && m_fx_source == 0) {
+        if (m_fx_thumbs.empty()) {   // 48 px previews, made once
+            const int n = SurfacePatterns::count(), T = 48;
+            for (int i = 0; i < n; ++i) {
+                std::vector<unsigned char> px(size_t(T) * T * 4);
+                const double span = SurfacePatterns::is_stamp(i) ? 1.1 : 1.0;
+                for (int y = 0; y < T; ++y)
+                    for (int x = 0; x < T; ++x) {
+                        const double u = ((x + 0.5) / T * 2. - 1.) * span, v = (1. - (y + 0.5) / T * 2.) * span;
+                        const unsigned char g = (unsigned char)(255.f * SurfacePatterns::eval(i, u, v));
+                        unsigned char *q = &px[(size_t(y) * T + x) * 4];
+                        q[0] = q[1] = q[2] = g; q[3] = 255;
+                    }
+                auto t = std::make_shared<GLTexture>();
+                t->load_from_raw_data(std::move(px), T, T);
+                m_fx_thumbs.push_back(t);
+            }
+        }
+        const float sz = ImGui::GetFrameHeight() * 1.6f;
+        neo_ui::row(_u8L("Pattern"));
+        if (m_fx_pattern >= 0 && size_t(m_fx_pattern) < m_fx_thumbs.size()) {
+            ImGui::Image((ImTextureID)(intptr_t)m_fx_thumbs[size_t(m_fx_pattern)]->get_id(), ImVec2(sz, sz));
+            ImGui::SameLine();
+        }
+        // NEOTKO_SURFACE_TAG 20-nov: a grid of thumbnails, grouped by family.
+        if (ImGui::BeginCombo("##fxpat", SurfacePatterns::name(m_fx_pattern), ImGuiComboFlags_HeightLargest)) {
+            const float cell    = ImGui::GetFrameHeight() * 2.4f;
+            const int   per_row = 6;
+            for (int f = 0; f < SurfacePatterns::family_count(); ++f) {
+                bool any = false;
+                for (int i = 0; i < SurfacePatterns::count() && !any; ++i)
+                    any = SurfacePatterns::family(i) == f;
+                if (!any)
+                    continue;
+                if (f > 0)
+                    ImGui::Spacing();
+                ImGuiWrapper::text_colored(ImGuiWrapper::COL_ORANGE_LIGHT, SurfacePatterns::family_name(f));
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s", SurfacePatterns::family_help(f));
+                ImGui::Separator();
+                int col = 0;
+                for (int i = 0; i < SurfacePatterns::count(); ++i) {
+                    if (SurfacePatterns::family(i) != f || size_t(i) >= m_fx_thumbs.size())
+                        continue;
+                    if (col > 0)
+                        ImGui::SameLine();
+                    ImGui::PushID(i);
+                    if (ImGui::ImageButton((ImTextureID)(intptr_t)m_fx_thumbs[size_t(i)]->get_id(), ImVec2(cell, cell), ImVec2(0, 0), ImVec2(1, 1), 2)) {
+                        m_fx_pattern = i;
+                        ImGui::CloseCurrentPopup();
+                    }
+                    if (m_fx_pattern == i)
+                        ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                                            ImGui::GetColorU32(ImGuiWrapper::COL_ORANGE_LIGHT), 0.f, 0, 2.5f);
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("%s\n%s", SurfacePatterns::name(i), SurfacePatterns::help(i));
+                    ImGui::PopID();
+                    col = (col + 1) % per_row;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        tip(SurfacePatterns::help(m_fx_pattern));
+    }
+    if (m_fx_kind == 1) {
+      if (m_fx_source == 1) {
+        if (m_imgui->button(_L("Load image..."))) {
+            wxFileDialog dlg(wxGetApp().plater(), _L("Choose a texture image"), "", "",
+                             "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+            if (dlg.ShowModal() == wxID_OK) {
+                wxImage img;
+                if (img.LoadFile(dlg.GetPath())) {
+                    if (img.GetWidth() > 2048 || img.GetHeight() > 2048) {
+                        const double s = 2048. / std::max(img.GetWidth(), img.GetHeight());
+                        img.Rescale(std::max(1, int(img.GetWidth() * s)), std::max(1, int(img.GetHeight() * s)), wxIMAGE_QUALITY_HIGH);
+                    }
+                    const int w = img.GetWidth(), h = img.GetHeight();
+                    auto g = std::make_shared<std::vector<float>>(size_t(w) * size_t(h));
+                    const unsigned char *px = img.GetData();
+                    for (size_t k = 0; k < g->size(); ++k)
+                        (*g)[k] = (0.2126f * px[3 * k] + 0.7152f * px[3 * k + 1] + 0.0722f * px[3 * k + 2]) / 255.f;
+                    m_fx_image = g; m_fx_image_w = w; m_fx_image_h = h;
+                    m_fx_image_name = into_u8(wxFileName(dlg.GetPath()).GetFullName());
+                    m_fx_msg.clear();
+                } else
+                    m_fx_msg = _u8L("That image could not be read.");
+            }
+        }
+        ImGui::SameLine();
+        m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, m_fx_image ? from_u8(m_fx_image_name) : _L("no image"));
+      }
+        neo_ui::row(_u8L("Depth"));
+        ImGui::SliderFloat("##fxdepth", &m_fx_depth, -2.f, 2.f, "%.2f mm");
+        tip(_u8L("How far white raises the surface. Negative: white sinks in (engraved)."));
+        neo_ui::row(_u8L("Size"));
+        ImGui::SliderFloat("##fxsize", &m_fx_size, 1.f, 200.f, "%.0f mm", ImGuiSliderFlags_Logarithmic);
+        tip(_u8L("The image's side on the surface. It is laid flat from the shape's\n"
+                 "own direction, so on strong curves it stretches."));
+        neo_ui::row(_u8L("Rotate"));
+        ImGui::SliderFloat("##fxangle", &m_fx_angle, -180.f, 180.f, "%.0f\xc2\xb0");
+        tip(_u8L("Turns the texture on the surface, about the centre of the shape:\n"
+                 "a knit or a weave can run along the part instead of across it."));
+        if (m_fx_source == 1) {
+            ImGui::Checkbox(_u8L("Tile").c_str(), &m_fx_tile);
+            tip(_u8L("Repeat the image to cover the whole shape."));
+            ImGui::SameLine();
+        } else if (SurfacePatterns::is_stamp(m_fx_pattern)) {
+            m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, _L("One stamp, centred in the shape."));
+        }
+        ImGui::Checkbox(_u8L("Invert").c_str(), &m_fx_invert);
+        tip(_u8L("Black becomes the highest part."));
+        if (m_fx_zone == 1) {
+            ImGui::Checkbox(_u8L("Show on zone").c_str(), &m_fx_live);
+            tip(_u8L("Shows the texture on the picked zone in grey as you change it\n"
+                     "(light = raised, dark = sunk): size, placement, stretching.\n"
+                     "It only paints the view, the surface does not move: Preview shows the relief.\n"
+                     "Turn it off on a heavy model if the view gets slow."));
+        }
+    } else if (m_fx_kind == 2) {
+        neo_ui::row(_u8L("Depth"));
+        ImGui::SliderFloat("##fxrdepth", &m_fx_rust_depth, 0.05f, 2.f, "%.2f mm");
+        tip(_u8L("How deep the pits go."));
+        neo_ui::row(_u8L("Pit size"));
+        ImGui::SliderFloat("##fxpit", &m_fx_pit, 0.2f, 10.f, "%.1f mm", ImGuiSliderFlags_Logarithmic);
+        tip(_u8L("About how wide each pit is."));
+        neo_ui::row(_u8L("Amount"));
+        ImGui::SliderFloat("##fxamt", &m_fx_amount, 5.f, 100.f, "%.0f %%");
+        tip(_u8L("How much of the zone is pitted."));
+        neo_ui::row(_u8L("Seed"));
+        ImGui::SliderInt("##fxseed", &m_fx_seed, 1, 99);
+        tip(_u8L("Another number, another pattern."));
+    }
+    if (m_fx_job && m_fx_job->done.load())
+        effects_finish();
+    if (m_fx_job) {
+        const int pct = m_fx_job->pct.load();
+        const std::string lbl = m_fx_job->cancel.load() ? _u8L("Stopping...") : (_u8L("Working...") + " " + std::to_string(pct) + " %");
+        ImGui::ProgressBar(float(pct) / 100.f, ImVec2(ImGui::GetContentRegionAvail().x * 0.6f, 0.f), lbl.c_str());
+        ImGui::SameLine();
+        if (m_imgui->button(_L("Cancel")))
+            m_fx_job->cancel = true;
+        m_parent.schedule_animation_frame(100);
+    } else {
+        if (m_fx_prev_model && m_fx_prev_sig != fx_signature()) {   // anything changed: that preview is old
+            m_fx_prev_model.reset();
+            m_parent.set_as_dirty();
+        }
+        if (m_fx_kind == 3) {
+            m_imgui->disabled_begin(m_fx_zone != 1 || m_fx_mask.indices.empty());
+            if (m_imgui->button(_L("Apply")))
+                fx_colorize_start();
+            m_imgui->disabled_end();
+            tip(m_fx_col_type == 1 ? _u8L("Paints the picked area as a gradient from A to B.\nOnly the area is repainted; the rest stays. Ctrl+Z undoes it.")
+                                   : _u8L("Paints the picked area in the selected filament.\nOnly the area is repainted; the rest stays. Ctrl+Z undoes it."));
+        } else {
+        m_imgui->disabled_begin(m_fx_kind == 1 && m_fx_source == 1 && !m_fx_image);
+        if (m_fx_prev_model) {
+            if (m_imgui->button(_L("Hide preview"))) { m_fx_prev_model.reset(); m_parent.set_as_dirty(); }
+        } else if (m_imgui->button(_L("Preview")))
+            effects_apply(true);
+        tip(_u8L("Works out the effect quickly at a coarse Detail and shows it over the model\n"
+                 "(orange), without changing anything. Change any setting and it goes away."));
+        ImGui::SameLine();
+        if (m_imgui->button(_L("Apply")))
+            effects_apply();
+        m_imgui->disabled_end();
+        tip(_u8L("Changes the part's mesh inside the shape. Ctrl+Z undoes it.\nThe painting on the part is kept."));
+        if (m_fx_prev_model)
+            m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, wxString::Format(_L("Preview: %d triangles (coarse)."), int(m_fx_prev_tris)));
+        }
+    }
+    if (!m_fx_msg.empty())
+        m_imgui->text_colored(ImGuiWrapper::COL_ORANGE_LIGHT, from_u8(m_fx_msg));
+}
+
+// NEOTKO_SURFACE_TAG (20-nov) — Effects zone from the painting.
+bool GLGizmoMmuSegmentation::fx_mask_valid() const
+{
+    const ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr || m_fx_mask_vol == nullptr) return false;
+    return std::find(mo->volumes.begin(), mo->volumes.end(), m_fx_mask_vol) != mo->volumes.end();
+}
+
+// One patch: the sub-facets of the selected filament on the part under the mouse, joined through shared corners, the
+// one under the click.
+void GLGizmoMmuSegmentation::fx_pick_patch(const Vec2d &mouse)
+{
+    ModelObject *mo = m_c->selection_info()->model_object();
+    Vec3d hit;
+    if (mo == nullptr || !mouse_on_object(mouse, hit) || m_rr.mesh_id < 0 || size_t(m_rr.mesh_id) >= m_triangle_selectors.size()) {
+        m_fx_msg = _u8L("Click on the object, on the painted patch.");
+        return;
+    }
+    const int          mid   = m_rr.mesh_id;
+    const ModelVolume *vol   = nullptr;
+    int                k     = 0;
+    for (const ModelVolume *v : mo->volumes)
+        if (v->is_model_part() && k++ == mid) { vol = v; break; }
+    // 20-nov: the colour under the click, whatever filament is selected at the top (Neotko clicked old painting of
+    // another filament and nothing happened).
+    const Vec3f h = m_rr.hit;
+    auto nearest = [&](const indexed_triangle_set &its) {
+        float bd = 1e30f;
+        for (const auto &t : its.indices)
+            bd = std::min(bd, ((its.vertices[t[0]] + its.vertices[t[1]] + its.vertices[t[2]]) / 3.f - h).squaredNorm());
+        return bd;
+    };
+    EnforcerBlockerType  state = EnforcerBlockerType::NONE;
+    indexed_triangle_set all;
+    float                best_d = 1e30f;
+    for (size_t e = 1; e <= m_extruders_colors.size(); ++e) {
+        const auto st = EnforcerBlockerType(e);
+        indexed_triangle_set f = m_triangle_selectors[size_t(mid)]->get_facets(st);
+        if (f.indices.empty()) continue;
+        const float dd = nearest(f);
+        if (dd < best_d) { best_d = dd; state = st; all = std::move(f); }
+    }
+    if (vol == nullptr || all.indices.empty()) {
+        m_fx_msg = _u8L("Nothing is painted on that part.");
+        return;
+    }
+    // weld corners by position (sub-facets may not share indices), then join
+    std::map<std::array<int, 3>, int> weld;
+    std::vector<int> wid(all.vertices.size());
+    for (size_t i = 0; i < all.vertices.size(); ++i) {
+        const Vec3f &v = all.vertices[i];
+        const std::array<int, 3> key{ int(std::lround(v.x() * 1e4f)), int(std::lround(v.y() * 1e4f)), int(std::lround(v.z() * 1e4f)) };
+        wid[i] = weld.emplace(key, int(weld.size())).first->second;
+    }
+    std::vector<int> parent(weld.size());
+    for (size_t i = 0; i < parent.size(); ++i) parent[i] = int(i);
+    std::function<int(int)> find = [&](int a) { while (parent[a] != a) a = parent[a] = parent[parent[a]]; return a; };
+    for (const auto &t : all.indices) { parent[find(wid[t[1]])] = find(wid[t[0]]); parent[find(wid[t[2]])] = find(wid[t[0]]); }
+    // the seed: the sub-facet nearest to the click (the hit is in the part's own frame)
+    int seed = -1; float bd = 1e30f;
+    for (size_t f = 0; f < all.indices.size(); ++f) {
+        const auto &t = all.indices[f];
+        const float d = ((all.vertices[t[0]] + all.vertices[t[1]] + all.vertices[t[2]]) / 3.f - h).squaredNorm();
+        if (d < bd) { bd = d; seed = int(f); }
+    }
+    if (seed < 0 || bd > 4.f) {   // more than 2 mm away: the click was not on that colour
+        m_fx_msg = _u8L("No painting under the click.");
+        return;
+    }
+    const int root = find(wid[all.indices[size_t(seed)][0]]);
+    indexed_triangle_set patch;
+    double area = 0.;
+    for (const auto &t : all.indices) {
+        if (find(wid[t[0]]) != root) continue;
+        const int o = int(patch.vertices.size());
+        for (int i = 0; i < 3; ++i) patch.vertices.push_back(all.vertices[t[i]]);
+        patch.indices.emplace_back(o, o + 1, o + 2);
+        area += 0.5 * (all.vertices[t[1]] - all.vertices[t[0]]).cross(all.vertices[t[2]] - all.vertices[t[0]]).norm();
+    }
+    m_fx_mask       = std::move(patch);
+    m_fx_mask_vol   = vol;
+    m_fx_mask_state = int(state);
+    m_fx_mask_area  = area;
+    m_fx_msg.clear();
+    NeoDebug::write(NeoDebug::COLORSTITCH, "[EFFECTS] picked patch: state " + std::to_string(int(state)) + " on '" + vol->name + "', " +
+                                               std::to_string(m_fx_mask.indices.size()) + " of " + std::to_string(all.indices.size()) + " sub-facets, " +
+                                               std::to_string(int(area)) + " mm2");
+}
+
+// 21-nov, Color Picker: which painted colour(s) the picked area has. The mask holds sub-facets copied from the painting
+// (get_facets), so each one's centre matches exactly one sub-facet of one filament: look it up and add up the areas.
+void GLGizmoMmuSegmentation::fx_color_picker()
+{
+    m_fx_colors.clear();
+    ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr || m_fx_mask.indices.empty() || !fx_mask_valid()) {
+        m_fx_msg = _u8L("Pick an area first (Pick area, then click a painted patch).");
+        return;
+    }
+    int mid = -1, k = 0;
+    for (const ModelVolume *v : mo->volumes)
+        if (v->is_model_part()) {
+            if (v == m_fx_mask_vol) { mid = k; break; }
+            ++k;
+        }
+    if (mid < 0 || size_t(mid) >= m_triangle_selectors.size()) {
+        m_fx_msg = _u8L("That part is not painted any more. Pick the area again.");
+        return;
+    }
+    // 23-nov: by the painting under each triangle's centre (nearest facet of the part), so a saved Surface Area works
+    // too after the painting or the mesh changed (the old exact match only knew the sub-facets of the pick).
+    const AABBMesh          part_aabb(m_fx_mask_vol->mesh());
+    const TriangleSelector &sel = *m_triangle_selectors[size_t(mid)];
+    const int               nfil = int(m_extruders_colors.size());
+    std::map<int, double> sum;
+    for (const auto &t : m_fx_mask.indices) {
+        const Vec3f c = (m_fx_mask.vertices[t[0]] + m_fx_mask.vertices[t[1]] + m_fx_mask.vertices[t[2]]) / 3.f;
+        int   facet = -1;
+        Vec3d on;
+        part_aabb.squared_distance(c.cast<double>(), facet, on);
+        int fil = facet < 0 ? 0 : int(sel.leaf_state_at(facet, on.cast<float>()));
+        if (fil < 1 || fil > nfil) fil = 0;
+        sum[fil] += 0.5 * (m_fx_mask.vertices[t[1]] - m_fx_mask.vertices[t[0]]).cross(m_fx_mask.vertices[t[2]] - m_fx_mask.vertices[t[0]]).norm();
+    }
+    for (const auto &s : sum)
+        m_fx_colors.emplace_back(s.first, s.second);
+    std::sort(m_fx_colors.begin(), m_fx_colors.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+    m_fx_colors_for_n = m_fx_mask.indices.size();
+    m_fx_colors_for_a = m_fx_mask_area;
+    m_fx_msg.clear();
+    NeoDebug::write(NeoDebug::COLORSTITCH, "[EFFECTS] colour picker: " + std::to_string(m_fx_colors.size()) + " colour(s), first = filament " +
+                                               std::to_string(m_fx_colors.empty() ? -1 : m_fx_colors.front().first));
+    m_parent.set_as_dirty();
+}
+
+// NEOTKO_SURFACE_AREA_TAG (23-nov) — Surface Areas: the picked zone saved with the object (ModelObject::paint_areas),
+// to use again as the Effects zone (Use) or to repaint in the selected filament (Colour).
+const ModelVolume *GLGizmoMmuSegmentation::fx_part(int part) const
+{
+    const ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr || part < 0) return nullptr;
+    int k = 0;
+    for (const ModelVolume *v : mo->volumes)
+        if (v->is_model_part() && k++ == part) return v;
+    return nullptr;
+}
+
+void GLGizmoMmuSegmentation::fx_area_save()
+{
+    ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr || m_fx_mask.indices.empty() || !fx_mask_valid()) return;
+    int part = -1, k = 0;
+    for (const ModelVolume *v : mo->volumes)
+        if (v->is_model_part()) {
+            if (v == m_fx_mask_vol) { part = k; break; }
+            ++k;
+        }
+    if (part < 0) return;
+    PaintSurfaceArea a;
+    a.part = part;
+    // 23-nov: OBJECT frame. Apply puts the result in a new, re-centred part, so the part's own frame moved the saved
+    // area away from the model (the orange ghost under the bust).
+    const Transform3f to_obj = m_fx_mask_vol->get_matrix().cast<float>();
+    // weld the corners (the mask keeps three of its own per triangle): about half the size in the project
+    std::map<std::array<float, 3>, uint32_t> weld;
+    a.indices.reserve(m_fx_mask.indices.size() * 3);
+    for (const auto &t : m_fx_mask.indices)
+        for (int i = 0; i < 3; ++i) {
+            const Vec3f &v  = m_fx_mask.vertices[t[i]];
+            const auto   it = weld.emplace(std::array<float, 3>{ v.x(), v.y(), v.z() }, uint32_t(weld.size()));
+            if (it.second) {
+                const Vec3f o = to_obj * v;
+                a.vertices.push_back(o.x()); a.vertices.push_back(o.y()); a.vertices.push_back(o.z());
+            }
+            a.indices.push_back(it.first->second);
+        }
+    // a name nobody has yet: Area 1, Area 2...
+    for (int n = int(mo->paint_areas.size()) + 1;; ++n) {
+        const std::string name = _u8L("Area") + " " + std::to_string(n);
+        if (std::none_of(mo->paint_areas.begin(), mo->paint_areas.end(), [&](const PaintSurfaceArea &o) { return o.name == name; })) {
+            a.name = name;
+            break;
+        }
+    }
+    Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Save Surface Area"), UndoRedo::SnapshotType::GizmoAction);
+    mo->paint_areas.push_back(std::move(a));
+    m_fx_area_sel = int(mo->paint_areas.size()) - 1;
+    m_fx_msg.clear();
+    NeoDebug::write(NeoDebug::COLORSTITCH, "[EFFECTS] saved Surface Area '" + mo->paint_areas.back().name + "' on part " + std::to_string(part) + ", " +
+                                               std::to_string(mo->paint_areas.back().triangles()) + " triangles, " +
+                                               std::to_string(mo->paint_areas.back().vertices.size() / 3) + " corners");
+}
+
+// The area on the part it sits on, in that part's own frame (welded). The part is the one under the area: its saved
+// index first, else whichever model part is nearest (Apply replaces the part and the index moves). Null when no part
+// is within reach (the surface moved more than that since the area was saved).
+const ModelVolume *GLGizmoMmuSegmentation::fx_area_on_part(const PaintSurfaceArea &a, indexed_triangle_set &out, int *part_idx) const
+{
+    const ModelObject *mo = m_c->selection_info()->model_object();
+    out = {};
+    if (mo == nullptr || a.empty()) return nullptr;
+    // a few centres of the area, object frame
+    std::vector<Vec3d> probe;
+    const size_t       nt   = a.triangles();
+    const size_t       step = std::max<size_t>(1, nt / 64);
+    for (size_t f = 0; f < nt; f += step) {
+        Vec3d c = Vec3d::Zero();
+        for (int k = 0; k < 3; ++k) {
+            const size_t v = size_t(a.indices[f * 3 + size_t(k)]) * 3;
+            c += Vec3d(a.vertices[v], a.vertices[v + 1], a.vertices[v + 2]);
+        }
+        probe.push_back(c / 3.);
+    }
+    constexpr double reach = 0.6;   // mm: a Texture / Rust of usual depth moves the skin less than this
+    const ModelVolume *best = nullptr;
+    double best_d = 1e30; int best_i = -1;
+    int k = 0;
+    for (const ModelVolume *v : mo->volumes) {
+        if (!v->is_model_part()) continue;
+        const int i = k++;
+        const Transform3d to_part = v->get_matrix().inverse();
+        const AABBMesh    aabb(v->mesh());
+        std::vector<double> d;
+        d.reserve(probe.size());
+        for (const Vec3d &p : probe) d.push_back(std::sqrt(aabb.squared_distance(to_part * p)));
+        std::nth_element(d.begin(), d.begin() + d.size() / 2, d.end());
+        const double med = d[d.size() / 2] - (i == a.part ? 1e-6 : 0.);   // the saved part wins a tie
+        if (med < best_d) { best_d = med; best = v; best_i = i; }
+    }
+    if (best == nullptr || best_d > reach) return nullptr;
+    const Transform3f to_part = best->get_matrix().inverse().cast<float>();
+    out.vertices.reserve(a.vertices.size() / 3);
+    for (size_t v = 0; v + 2 < a.vertices.size(); v += 3) out.vertices.push_back(to_part * Vec3f(a.vertices[v], a.vertices[v + 1], a.vertices[v + 2]));
+    for (size_t f = 0; f + 2 < a.indices.size(); f += 3) out.indices.emplace_back(int(a.indices[f]), int(a.indices[f + 1]), int(a.indices[f + 2]));
+    if (part_idx) *part_idx = best_i;
+    return best;
+}
+
+void GLGizmoMmuSegmentation::fx_area_use(int i)
+{
+    ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr || i < 0 || size_t(i) >= mo->paint_areas.size()) return;
+    indexed_triangle_set its;
+    int                  part = -1;
+    const ModelVolume   *vol  = fx_area_on_part(mo->paint_areas[size_t(i)], its, &part);
+    if (vol == nullptr) {
+        m_fx_msg = _u8L("That Surface Area is not on the model any more (its surface changed too much). Pick it again.");
+        return;
+    }
+    mo->paint_areas[size_t(i)].part = part;   // follow the part if Apply renumbered it
+    indexed_triangle_set mask;   // three corners per triangle, as Pick area makes it
+    mask.vertices.reserve(its.indices.size() * 3);
+    mask.indices.reserve(its.indices.size());
+    double area = 0.;
+    for (const auto &t : its.indices) {
+        const int o = int(mask.vertices.size());
+        for (int k = 0; k < 3; ++k) mask.vertices.push_back(its.vertices[t[k]]);
+        mask.indices.emplace_back(o, o + 1, o + 2);
+        area += 0.5 * (mask.vertices[o + 1] - mask.vertices[o]).cross(mask.vertices[o + 2] - mask.vertices[o]).norm();
+    }
+    fx_clear_mask();
+    m_fx_mask       = std::move(mask);
+    m_fx_mask_vol   = vol;
+    m_fx_mask_state = -1;   // a saved area is a zone, not one colour
+    m_fx_mask_area  = area;
+    m_fx_area_sel   = i;
+    m_fx_zone       = 1;
+    m_fx_pick_armed = false;
+    m_fx_lasso_mode = 0; m_fx_lassoing = false; m_fx_lasso.clear();
+    m_fx_msg.clear();
+    m_parent.set_as_dirty();
+}
+
+// 24-nov — Colorize (an effect, Apply): paint the picked zone in the filament selected at the top. Only the part's facets
+// under the zone are worked out again (the rest keep their painting bit for bit), in a thread with the progress bar.
+namespace {
+std::unordered_map<int, std::pair<int, int>> fx_bits_by_facet(const TriangleSelector::TriangleSplittingData &data)
+{
+    std::vector<TriangleSelector::TriangleBitStreamMapping> by_start = data.triangles_to_split;
+    std::sort(by_start.begin(), by_start.end(), [](const auto &l, const auto &r) { return l.bitstream_start_idx < r.bitstream_start_idx; });
+    std::unordered_map<int, std::pair<int, int>> bits;
+    bits.reserve(by_start.size());
+    for (size_t i = 0; i < by_start.size(); ++i)
+        bits[by_start[i].triangle_idx] = { by_start[i].bitstream_start_idx,
+                                           i + 1 < by_start.size() ? by_start[i + 1].bitstream_start_idx : int(data.bitstream.size()) };
+    return bits;
+}
+} // namespace
+
+// NEOTKO_COLORIZE_GRADIENT_TAG (24-nov): the gradient's axis, object frame. Bottom to top = the area's lowest to highest Z;
+// Along the area = its longest side; Two points = the ones clicked on the model.
+bool GLGizmoMmuSegmentation::fx_grad_axis(Vec3d &a, Vec3d &b) const
+{
+    if (m_fx_grad_dir == 2) {
+        if (!m_fx_grad_has_pts || (m_fx_grad_p1 - m_fx_grad_p0).norm() < 1e-3) return false;
+        a = m_fx_grad_p0; b = m_fx_grad_p1;
+    } else {
+        if (m_fx_mask.vertices.empty() || m_fx_mask_vol == nullptr) return false;
+        const Transform3d vm = m_fx_mask_vol->get_matrix();
+        BoundingBoxf3 bb;
+        for (const Vec3f &v : m_fx_mask.vertices) bb.merge(vm * v.cast<double>());
+        const Vec3d c = bb.center(), sz = bb.size();
+        int ax = 2;
+        if (m_fx_grad_dir == 1) ax = sz.x() >= sz.y() && sz.x() >= sz.z() ? 0 : sz.y() >= sz.z() ? 1 : 2;
+        a = c; b = c;
+        a[ax] = bb.min[ax]; b[ax] = bb.max[ax];
+        if (sz[ax] < 1e-3) return false;
+    }
+    if (m_fx_grad_flip) std::swap(a, b);
+    return true;
+}
+
+void GLGizmoMmuSegmentation::render_gradient_ui()
+{
+    auto tip = [this](const std::string &t) { if (ImGui::IsItemHovered()) m_imgui->tooltip(t, ImGui::GetFontSize() * 30.f); };
+    const int n_phys = std::min<int>(std::max(wxGetApp().filaments_cnt(), 0), int(m_extruders_colors.size()));
+    if (n_phys < 2) {
+        m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, _L("A gradient needs at least two filaments."));
+        return;
+    }
+    m_fx_grad_a = std::clamp(m_fx_grad_a, 1, n_phys);
+    m_fx_grad_b = std::clamp(m_fx_grad_b, 1, n_phys);
+    const float h = ImGui::GetTextLineHeight() + 4.f;
+    auto pick_row = [&](const char *id, const std::string &label, int &val) {
+        neo_ui::row(label);
+        for (int f = 1; f <= n_phys; ++f) {   // real filaments only: a mix is made of these
+            if (f > 1) ImGui::SameLine(0.f, 3.f);
+            const ImVec2 sp = ImGui::GetCursorScreenPos();
+            ImGui::PushID(id); ImGui::PushID(f);
+            if (ImGui::InvisibleButton("##sw", ImVec2(h, h))) val = f;
+            const bool hov = ImGui::IsItemHovered();
+            ImGui::PopID(); ImGui::PopID();
+            ImDrawList *dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(sp, ImVec2(sp.x + h, sp.y + h), ImGuiWrapper::to_ImU32(m_extruders_colors[size_t(f) - 1]), 3.f);
+            if (val == f) dl->AddRect(ImVec2(sp.x - 2, sp.y - 2), ImVec2(sp.x + h + 2, sp.y + h + 2), IM_COL32(255, 255, 255, 255), 4.f, 0, 2.f);
+            if (hov) m_imgui->tooltip(wxString::Format(_L("Filament %d"), f), ImGui::GetFontSize() * 20.f);
+        }
+    };
+    pick_row("ga", _u8L("From (A)"), m_fx_grad_a);
+    pick_row("gb", _u8L("To (B)"), m_fx_grad_b);
+    if (m_fx_grad_a == m_fx_grad_b)
+        m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, _L("Pick two different filaments."));
+
+    {   // what it will look like: the eased ramp from A to B
+        neo_ui::row(" ");
+        const float  w  = ImGui::GetContentRegionAvail().x;
+        const ImVec2 sp = ImGui::GetCursorScreenPos();
+        const ColorRGBA ca = m_extruders_colors[size_t(m_fx_grad_a) - 1], cb = m_extruders_colors[size_t(m_fx_grad_b) - 1];
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        const int steps = 64;
+        for (int i = 0; i < steps; ++i) {
+            const float s0 = float(i) / steps, s1 = float(i + 1) / steps;
+            float u = (0.5f * (s0 + s1) - m_fx_grad_from) / std::max(1e-3f, m_fx_grad_to - m_fx_grad_from);
+            u = std::clamp(u, 0.f, 1.f);
+            const float t = m_fx_grad_ease == 1 ? u * u : m_fx_grad_ease == 2 ? 1.f - (1.f - u) * (1.f - u) : m_fx_grad_ease == 3 ? u * u * (3.f - 2.f * u) : u;
+            ColorRGBA c(ca.r() + (cb.r() - ca.r()) * t, ca.g() + (cb.g() - ca.g()) * t, ca.b() + (cb.b() - ca.b()) * t, 1.f);
+            dl->AddRectFilled(ImVec2(sp.x + w * s0, sp.y), ImVec2(sp.x + w * s1 + 1.f, sp.y + h), ImGuiWrapper::to_ImU32(c));
+        }
+        ImGui::Dummy(ImVec2(w, h));
+        tip(_u8L("How the change goes from A (left) to B (right).\n"
+                 "On the part it is printed with A and B only: the share of B\n"
+                 "grows as shown, as bands or dots."));
+    }
+
+    neo_ui::row(_u8L("Direction"));
+    const int old_dir = m_fx_grad_dir;
+    neo_ui::segmented("fxgdir", { _u8L("Bottom to top"), _u8L("Along the area"), _u8L("Two points") }, m_fx_grad_dir);
+    tip(_u8L("Bottom to top: A at the lowest point of the area, B at the highest.\n"
+             "Along the area: along its longest side.\n"
+             "Two points: click where A starts and where B ends on the model."));
+    if (old_dir != m_fx_grad_dir) m_fx_grad_picking = 0;
+    if (m_fx_grad_dir == 2) {
+        neo_ui::row("");
+        if (m_imgui->button(m_fx_grad_picking ? _L("Click on the model...") : _L("Pick points"))) {
+            m_fx_grad_picking = m_fx_grad_picking ? 0 : 1;
+            if (m_fx_grad_picking) { m_fx_pick_armed = false; m_fx_lasso_mode = 0; }
+        }
+        tip(_u8L("Then click on the model where A starts, and again where B ends.\nRight click cancels."));
+        ImGui::SameLine();
+        m_imgui->text_colored(ImGuiWrapper::COL_GREY_LIGHT, m_fx_grad_picking == 1 ? _L("start (A)") : m_fx_grad_picking == 2 ? _L("end (B)") :
+                                                            m_fx_grad_has_pts ? _L("set") : _L("not set"));
+    }
+    neo_ui::row("");
+    ImGui::Checkbox(_u8L("Flip").c_str(), &m_fx_grad_flip);
+    tip(_u8L("Swaps where A and B go."));
+
+    neo_ui::row(_u8L("Start / End"));
+    float r[2] = { m_fx_grad_from * 100.f, m_fx_grad_to * 100.f };
+    if (ImGui::SliderFloat2("##fxgrange", r, 0.f, 100.f, "%.0f%%")) {
+        m_fx_grad_from = std::clamp(std::min(r[0], r[1] - 1.f), 0.f, 99.f) / 100.f;
+        m_fx_grad_to   = std::clamp(std::max(r[1], r[0] + 1.f), 1.f, 100.f) / 100.f;
+    }
+    tip(_u8L("Where along the direction the change starts and ends.\n"
+             "Before the start it is all A, after the end all B.\n"
+             "0% / 100% = the change takes the whole length."));
+    neo_ui::row(_u8L("Curve"));
+    neo_ui::segmented("fxgease", { _u8L("Linear"), _u8L("Ease in"), _u8L("Ease out"), _u8L("Ease in-out") }, m_fx_grad_ease);
+    tip(_u8L("Linear: B grows evenly.\nEase in: slow at first, fast at the end.\nEase out: fast at first, slow at the end.\nEase in-out: slow at both ends."));
+    neo_ui::row(_u8L("Made of"));
+    neo_ui::segmented("fxgblend", { _u8L("Bands"), _u8L("Dots") }, m_fx_grad_blend);
+    tip(_u8L("Bands: stripes across the direction; each one has more B the further\n"
+             "it goes. Bottom to top this is A and B by layers, the cleanest to print.\n"
+             "Dots: small A and B dots mixed, B getting denser (like a halftone)."));
+    neo_ui::row(m_fx_grad_blend == 0 ? _u8L("Band width") : _u8L("Dot size"));
+    ImGui::SliderFloat("##fxgcell", &m_fx_grad_cell, 0.2f, 5.f, "%.2f mm", ImGuiSliderFlags_Logarithmic);
+    tip(_u8L("Bands: the length of one A+B stripe pair.\nDots: the size of one dot.\n"
+             "Smaller = smoother from far away, but more pieces to print.\n"
+             "Around a nozzle width (0.4-0.6 mm) or a few layers is a good start.\n"
+             "The borders between A and B are cut as fine as Pro Mode > Precision\n"
+             "(higher = straighter bands, more triangles, slower)."));
+}
+
+bool GLGizmoMmuSegmentation::fx_colorize_start()
+{
+    ModelObject *mo  = m_c->selection_info()->model_object();
+    const int    oid = m_parent.get_selection().get_object_idx();
+    m_fx_msg.clear();
+    if (mo == nullptr || oid < 0 || m_fx_job) return false;
+    if (m_fx_zone != 1 || m_fx_mask.indices.empty() || !fx_mask_valid()) {
+        m_fx_msg = _u8L("Pick a painted area first (Pick area, then click a painted patch).");
+        return false;
+    }
+    if (!painter_in_sync()) { painter_resync(); return false; }
+    int part = -1, k = 0;
+    for (const ModelVolume *v : mo->volumes)
+        if (v->is_model_part()) {
+            if (v == m_fx_mask_vol) { part = k; break; }
+            ++k;
+        }
+    if (part < 0 || size_t(part) >= m_triangle_selectors.size()) return false;
+    update_model_object();
+    auto job        = std::make_shared<FxJob>();
+    job->colorize   = true;
+    job->src        = m_fx_mask_vol;
+    job->oid        = oid;
+    job->t0         = std::chrono::steady_clock::now();
+    job->col_part   = part;
+    job->col_state  = int(get_left_button_state_type());
+    if (m_fx_col_type == 1) {   // NEOTKO_COLORIZE_GRADIENT_TAG
+        Vec3d ga, gb;
+        if (!fx_grad_axis(ga, gb)) {
+            m_fx_msg = m_fx_grad_dir == 2 ? _u8L("Pick the two points first (Pick points, then click A's start and B's end).")
+                                          : _u8L("The area is too flat in that direction for a gradient.");
+            return false;
+        }
+        const int n_phys = std::max(wxGetApp().filaments_cnt(), 0);
+        if (m_fx_grad_a == m_fx_grad_b || m_fx_grad_a < 1 || m_fx_grad_b < 1 || m_fx_grad_a > n_phys || m_fx_grad_b > n_phys) {
+            m_fx_msg = _u8L("Pick two different filaments for the gradient.");
+            return false;
+        }
+        job->grad  = true;
+        job->ga    = m_fx_grad_a; job->gb = m_fx_grad_b;
+        job->from  = m_fx_grad_from; job->to = m_fx_grad_to;
+        job->ease  = m_fx_grad_ease; job->blend = m_fx_grad_blend;
+        job->cell  = std::max(0.1f, m_fx_grad_cell);
+        job->edge  = std::max(0.01f, 0.1f / std::max(1.f, m_precision_factor));   // like a brush stroke's border
+        job->g0    = ga.cast<float>(); job->g1 = gb.cast<float>();
+        job->vol   = m_fx_mask_vol->get_matrix().cast<float>();
+    }
+    TriangleMesh                            mesh = m_fx_mask_vol->mesh();
+    TriangleSelector::TriangleSplittingData old  = m_triangle_selectors[size_t(part)]->serialize();
+    indexed_triangle_set                    zone = m_fx_mask;   // part frame, as the selector
+    std::thread([job, mesh = std::move(mesh), old = std::move(old), zone = std::move(zone)]() {
+        try {
+            const indexed_triangle_set &pm = mesh.its;
+            const size_t nf = pm.indices.size();
+            TriangleSelector before(mesh);
+            before.deserialize(old);
+            const AABBMesh zone_aabb(zone);
+            const AABBMesh part_aabb(mesh);
+            auto normal_of = [](const indexed_triangle_set &m, int f) {
+                const auto &tr = m.indices[size_t(f)];
+                return Vec3f((m.vertices[tr[1]] - m.vertices[tr[0]]).cross(m.vertices[tr[2]] - m.vertices[tr[0]]).normalized());
+            };
+            // 1) the facets the zone touches: centre within reach of the zone (plus the facet's own size)
+            constexpr double along = 0.05, side = 0.02;   // mm off the zone still on it: along its normal / sideways
+            std::vector<bool> skip(nf, true);
+            std::atomic<size_t> touched{ 0 }, done_f{ 0 };
+            tbb::parallel_for(tbb::blocked_range<size_t>(0, nf), [&](const tbb::blocked_range<size_t> &range) {
+                for (size_t f = range.begin(); f < range.end(); ++f) {
+                    const auto &tr = pm.indices[f];
+                    const Vec3f c  = (pm.vertices[tr[0]] + pm.vertices[tr[1]] + pm.vertices[tr[2]]) / 3.f;
+                    float r2 = 0.f;
+                    for (int i = 0; i < 3; ++i) r2 = std::max(r2, (pm.vertices[tr[i]] - c).squaredNorm());
+                    const double reach = std::sqrt(double(r2)) + along;
+                    if (zone_aabb.squared_distance(c.cast<double>()) <= reach * reach) { skip[f] = false; ++touched; }
+                    if ((++done_f & 0x3fff) == 0) job->pct = int(30 * done_f.load() / std::max<size_t>(1, nf));
+                }
+            });
+            job->col_facets = touched.load();
+            job->pct        = 30;
+            if (job->cancel.load()) { job->r.error = "cancelled"; job->done = true; return; }
+            // 2) only those facets, sampled again: on the zone = the new filament, else what was painted there
+            const auto          state = EnforcerBlockerType(job->col_state);
+            std::atomic<size_t> hits{ 0 }, near_miss{ 0 };   // near_miss: close to the zone but facing another way
+            // NEOTKO_COLORIZE_GRADIENT_TAG: share of B along the axis (eased), then bands or dots of A and B
+            const float grad_split = 0.433f * (0.25f * job->cell) * (0.25f * job->cell);   // equilateral, side = cell / 4
+            const Vec3f gd   = job->g1 - job->g0;
+            const float gl2  = std::max(1e-9f, gd.squaredNorm()), glen = std::sqrt(gl2);
+            auto grad_state = [&](const Vec3f &pt) {
+                const Vec3f q = job->vol * pt;
+                const float s = (q - job->g0).dot(gd) / gl2;
+                const float u = std::clamp((s - job->from) / std::max(1e-4f, job->to - job->from), 0.f, 1.f);
+                float t = job->ease == 1 ? u * u : job->ease == 2 ? 1.f - (1.f - u) * (1.f - u) : job->ease == 3 ? u * u * (3.f - 2.f * u) : u;
+                if (t < 0.25f) t = t < 0.125f ? 0.f : 0.25f;          // no stripe thinner than a quarter band: it would not
+                else if (t > 0.75f) t = t > 0.875f ? 1.f : 0.75f;     // print, and could slip between the samples
+                float thr;
+                if (job->blend == 0) {   // bands: where in its stripe pair this point is
+                    const float d = s * glen / job->cell;
+                    thr = d - std::floor(d);
+                } else {                 // dots: one random threshold per little cube
+                    const Vec3f c = q / job->cell;
+                    uint32_t hsh = (uint32_t(int32_t(std::floor(c.x()))) * 73856093u) ^ (uint32_t(int32_t(std::floor(c.y()))) * 19349663u) ^
+                                   (uint32_t(int32_t(std::floor(c.z()))) * 83492791u);
+                    hsh ^= hsh >> 13; hsh *= 0x5bd1e995u; hsh ^= hsh >> 15;
+                    thr = float(hsh & 0xffffff) / float(0x1000000);
+                }
+                return EnforcerBlockerType(t > thr ? job->gb : job->ga);
+            };
+            TriangleSelector    fresh(mesh);
+            fresh.resample([&](const Vec3f &pt) {
+                TriangleSelector::SampledState out;
+                int   facet = -1, zf = -1;
+                Vec3d on, zon;
+                part_aabb.squared_distance(pt.cast<double>(), facet, on);
+                if (facet >= 0 && zone_aabb.squared_distance(pt.cast<double>(), zf, zon) <= along * along && zf >= 0) {
+                    const Vec3f n  = normal_of(zone, zf);
+                    const Vec3f d  = pt - zon.cast<float>();
+                    const Vec3f sd = d - n * n.dot(d);
+                    if (sd.squaredNorm() <= side * side) {
+                        if (n.dot(normal_of(pm, facet)) > 0.7f) {   // 24-nov: was 0.3, a wall next to the zone passed
+                            out.state = job->grad ? grad_state(pt) : state;
+                            if (job->grad) out.leaf_area = -grad_split;   // split down to a quarter band, then follow the borders
+                            ++hits;
+                            return out;
+                        }
+                        ++near_miss;
+                    }
+                }
+                if (facet >= 0) out.state = before.leaf_state_at(facet, pt, &out.leaf_area);
+                return out;
+            }, job->grad ? std::min(job->edge, 0.35f * job->cell) : 0.02f, &skip);
+            job->col_hits = hits.load();
+            job->col_near = near_miss.load();
+            job->pct      = 90;
+            if (job->cancel.load()) { job->r.error = "cancelled"; job->done = true; return; }
+            // 3) splice: the untouched facets keep their old bits, the touched ones take the new ones
+            const TriangleSelector::TriangleSplittingData redone   = fresh.serialize();
+            const auto                                    old_bits = fx_bits_by_facet(old);
+            const auto                                    new_bits = fx_bits_by_facet(redone);
+            TriangleSelector::TriangleSplittingData       out;
+            for (int f = 0; f < int(nf); ++f) {
+                const bool  keep = skip[size_t(f)];
+                const auto &bits = keep ? old_bits : new_bits;
+                const auto  it   = bits.find(f);
+                if (it == bits.end()) continue;
+                const std::vector<bool> &stream = keep ? old.bitstream : redone.bitstream;
+                out.triangles_to_split.emplace_back(f, int(out.bitstream.size()));
+                out.bitstream.insert(out.bitstream.end(), stream.begin() + it->second.first, stream.begin() + it->second.second);
+            }
+            job->col_out = std::move(out);
+            job->pct     = 100;
+        } catch (const std::exception &e) {
+            job->r.error = std::string("it failed (") + e.what() + ")";
+        } catch (...) {
+            job->r.error = "it failed";
+        }
+        job->done = true;
+    }).detach();
+    m_fx_job = job;
+    m_parent.schedule_animation_frame(100);
+    return true;
+}
+
+void GLGizmoMmuSegmentation::fx_colorize_finish(FxJob &job)
+{
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - job.t0).count();
+    if (!job.r.error.empty()) {
+        m_fx_msg = job.r.error == "cancelled" ? _u8L("Colorize cancelled: nothing was changed.") : _u8L("Nothing was changed:") + " " + job.r.error + ".";
+        return;
+    }
+    ModelObject *mo  = m_c->selection_info()->model_object();
+    const int    oid = m_parent.get_selection().get_object_idx();
+    if (mo == nullptr || oid != job.oid || std::find(mo->volumes.begin(), mo->volumes.end(), job.src) == mo->volumes.end() || !painter_in_sync() ||
+        job.col_part < 0 || size_t(job.col_part) >= m_triangle_selectors.size()) {
+        m_fx_msg = _u8L("Nothing was changed: the object changed while it was working. Apply again.");
+        return;
+    }
+    if (job.col_hits == 0) {
+        m_fx_msg = _u8L("The picked area is not on the part any more. Pick it again.");
+        return;
+    }
+    Plater::TakeSnapshot snapshot(wxGetApp().plater(), job.grad ? _u8L("Colorize gradient") : _u8L("Colorize"), UndoRedo::SnapshotType::GizmoAction);
+    TriangleSelectorGUI &sel = *m_triangle_selectors[size_t(job.col_part)];
+    sel.deserialize(job.col_out);
+    sel.request_update_render_data(true);
+    update_model_object();
+    m_fx_colors.clear();
+    m_parent.set_as_dirty();
+    NeoDebug::write(NeoDebug::COLORSTITCH, std::string("[EFFECTS] colorize") + (job.grad ? " gradient " + std::to_string(job.ga) + "->" + std::to_string(job.gb) + " ease " + std::to_string(job.ease) + " blend " + std::to_string(job.blend) + " cell " + std::to_string(job.cell) : std::string()) +
+                                               ": filament " + std::to_string(job.col_state) + " on part " + std::to_string(job.col_part) + ", " +
+                                               std::to_string(job.col_facets) + " facets redone, " + std::to_string(job.col_hits) + " samples on the zone, " +
+                                               std::to_string(job.col_near) + " near it but facing away, " +
+                                               std::to_string(int(ms)) + " ms");
+}
+
+// 24-nov — after an effect's Apply, the saved Surface Areas on that part take the new surface where the effect worked
+// (their triangles inside the zone go, the new part's triangles over the zone come in); the rest of each area stays.
+// `zone` and the areas are in the object frame; `reach` = how far the effect moved the skin.
+void GLGizmoMmuSegmentation::fx_areas_follow_apply(ModelObject &mo, const ModelVolume &old_part, const indexed_triangle_set &zone,
+                                                   const indexed_triangle_set &fresh)
+{
+    // 24-nov: `fresh` = the faces the effect itself marked as its zone in the new mesh (exact). Guessing them by
+    // distance and facing first let plain triangles in at the edge (stains), then, stricter, left the steep walls of
+    // a texture out (holes that Colorize skipped).
+    if (mo.paint_areas.empty() || zone.indices.empty() || fresh.indices.empty()) return;
+    const AABBMesh zone_aabb(zone);
+    int old_idx = -1, k = 0;
+    for (const ModelVolume *v : mo.volumes)
+        if (v->is_model_part()) {
+            if (v == &old_part) { old_idx = k; break; }
+            ++k;
+        }
+    for (PaintSurfaceArea &a : mo.paint_areas) {
+        // the area's triangles that were in the zone go
+        std::vector<uint32_t> kept;
+        size_t removed = 0;
+        for (size_t f = 0; f + 2 < a.indices.size(); f += 3) {
+            Vec3d c = Vec3d::Zero();
+            for (int i = 0; i < 3; ++i) {
+                const size_t v = size_t(a.indices[f + size_t(i)]) * 3;
+                c += Vec3d(a.vertices[v], a.vertices[v + 1], a.vertices[v + 2]);
+            }
+            if (zone_aabb.squared_distance(c / 3.) <= 0.02 * 0.02) { ++removed; continue; }
+            kept.insert(kept.end(), a.indices.begin() + f, a.indices.begin() + f + 3);
+        }
+        if (removed == 0) continue;   // this area does not overlap the zone
+        // rebuild it: the kept triangles plus the new surface, welded again
+        PaintSurfaceArea                         b;
+        std::map<std::array<float, 3>, uint32_t> weld;
+        auto add = [&](const Vec3f &p) {
+            const auto it = weld.emplace(std::array<float, 3>{ p.x(), p.y(), p.z() }, uint32_t(weld.size()));
+            if (it.second) { b.vertices.push_back(p.x()); b.vertices.push_back(p.y()); b.vertices.push_back(p.z()); }
+            b.indices.push_back(it.first->second);
+        };
+        for (uint32_t i : kept) add(Vec3f(a.vertices[size_t(i) * 3], a.vertices[size_t(i) * 3 + 1], a.vertices[size_t(i) * 3 + 2]));
+        for (const auto &tr : fresh.indices)
+            for (int i = 0; i < 3; ++i) add(fresh.vertices[size_t(tr[i])]);
+        NeoDebug::write(NeoDebug::COLORSTITCH, "[EFFECTS] Surface Area '" + a.name + "' follows the effect: " + std::to_string(removed) + " triangles out, " +
+                                                   std::to_string(fresh.indices.size()) + " in (the effect's own zone)");
+        a.vertices = std::move(b.vertices);
+        a.indices  = std::move(b.indices);
+        // the new part is added at the end and the old one deleted: point the hint at where the new one will be
+        if (a.part == old_idx) {
+            int n = -1;
+            for (const ModelVolume *v : mo.volumes)
+                if (v->is_model_part()) ++n;
+            a.part = std::max(0, n - 1);
+        }
+    }
+}
+
+void GLGizmoMmuSegmentation::render_surface_areas()
+{
+    ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr) return;
+    auto tip = [](const std::string &t) { if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", t.c_str()); };
+    if (!m_fx_mask.indices.empty() && fx_mask_valid()) {
+        if (m_imgui->button(_L("Save as Surface Area")))
+            fx_area_save();
+        tip(_u8L("Keeps this area with the object (and in the project),\n"
+                 "to use it again later: as the zone for an effect (Use),\n"
+                 "or to repaint it (Use, then the Colorize effect)."));
+    }
+    if (mo->paint_areas.empty()) return;
+    if (m_fx_area_sel >= int(mo->paint_areas.size())) m_fx_area_sel = -1;
+    m_imgui->text(_L("Surface areas"));
+    int del = -1;
+    for (int i = 0; i < int(mo->paint_areas.size()); ++i) {
+        PaintSurfaceArea &a = mo->paint_areas[size_t(i)];
+        ImGui::PushID(i + 7100);
+        const bool missing = fx_part(a.part) == nullptr;
+        if (m_fx_area_edit == i) {
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
+            const bool enter = ImGui::InputText("##areaname", m_fx_area_name, sizeof(m_fx_area_name), ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::SameLine();
+            if (enter || m_imgui->button(_L("OK"))) {
+                std::string n = m_fx_area_name;
+                if (!n.empty() && n != a.name) {
+                    Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Rename Surface Area"), UndoRedo::SnapshotType::GizmoAction);
+                    mo->paint_areas[size_t(i)].name = n;
+                }
+                m_fx_area_edit = -1;
+            }
+        } else {
+            if (ImGui::RadioButton(a.name.c_str(), m_fx_area_sel == i) && !missing)
+                fx_area_use(i);
+            tip(missing ? _u8L("Its part is not in the object any more.") :
+                          std::to_string(a.triangles()) + " " + _u8L("triangles. Click: use it as the zone."));
+        }
+        ImGui::SameLine();
+        if (m_imgui->button(_L("Use")) && !missing) fx_area_use(i);
+        tip(_u8L("Picks this area again, as if you had picked it with Pick area:\n"
+                 "effects, Color Picker and Keep / Remove inside work on it."));
+        ImGui::SameLine();
+        if (m_imgui->button(_L("Rename"))) {
+            m_fx_area_edit = i;
+            std::snprintf(m_fx_area_name, sizeof(m_fx_area_name), "%s", a.name.c_str());
+        }
+        ImGui::SameLine();
+        if (m_imgui->button(_L("Delete"))) del = i;
+        tip(_u8L("Removes the saved area (the painting stays). Ctrl+Z brings it back."));
+        ImGui::PopID();
+    }
+    if (del >= 0) {
+        Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Delete Surface Area"), UndoRedo::SnapshotType::GizmoAction);
+        mo->paint_areas.erase(mo->paint_areas.begin() + del);
+        if (m_fx_area_sel == del) fx_clear_mask();   // 23-nov: the loaded area goes too (it stayed drawn)
+        else if (m_fx_area_sel > del) --m_fx_area_sel;
+        if (m_fx_area_edit == del) m_fx_area_edit = -1;
+        else if (m_fx_area_edit > del) --m_fx_area_edit;
+    }
+}
+
+// 22-nov: refine the picked area with the freehand shape drawn on screen (m_fx_lasso). Only the faces turned to the camera
+// count (the ones the user sees lit up). Keep inside: what is inside stays. Remove inside: what is inside goes out.
+void GLGizmoMmuSegmentation::fx_lasso_apply(bool keep_inside)
+{
+    const ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr || mo->instances.empty() || m_fx_mask.indices.empty() || !fx_mask_valid()) return;
+    if (m_fx_lasso.size() < 3) {
+        m_fx_msg = _u8L("Draw a shape: hold the left button and drag around the zone.");
+        return;
+    }
+    const Transform3d tr = mo->instances.front()->get_matrix() * m_fx_mask_vol->get_matrix();
+    const Camera &camera = wxGetApp().plater()->get_camera();
+    const Matrix4d proj_view = camera.get_projection_matrix().matrix() * camera.get_view_matrix().matrix();
+    const std::array<int, 4> &vp = camera.get_viewport();
+    const Vec3d eye = camera.get_position();
+    auto inside = [&](const Vec2d &q) {   // even-odd rule
+        bool in = false;
+        for (size_t i = 0, j = m_fx_lasso.size() - 1; i < m_fx_lasso.size(); j = i++) {
+            const Vec2d &a = m_fx_lasso[i], &b = m_fx_lasso[j];
+            if ((a.y() > q.y()) != (b.y() > q.y()) && q.x() < (b.x() - a.x()) * (q.y() - a.y()) / (b.y() - a.y()) + a.x())
+                in = !in;
+        }
+        return in;
+    };
+    indexed_triangle_set out;
+    double area = 0.;
+    size_t taken = 0;   // triangles that fell inside the shape (and are seen)
+    for (const auto &t : m_fx_mask.indices) {
+        const Vec3d p0 = tr * m_fx_mask.vertices[t[0]].cast<double>(), p1 = tr * m_fx_mask.vertices[t[1]].cast<double>(),
+                    p2 = tr * m_fx_mask.vertices[t[2]].cast<double>();
+        const bool facing = (p1 - p0).cross(p2 - p0).dot(eye - p0) > 0.;
+        const Vec2d ss = TransformHelper::world_to_ss((p0 + p1 + p2) / 3., proj_view, vp);
+        const bool hit = facing && inside(Vec2d(ss.x(), double(vp[3]) - ss.y()));
+        if (hit) ++taken;
+        if (hit != keep_inside) continue;
+        const int o = int(out.vertices.size());
+        for (int i = 0; i < 3; ++i) out.vertices.push_back(m_fx_mask.vertices[t[i]]);
+        out.indices.emplace_back(o, o + 1, o + 2);
+        area += 0.5 * (m_fx_mask.vertices[t[1]] - m_fx_mask.vertices[t[0]]).cross(m_fx_mask.vertices[t[2]] - m_fx_mask.vertices[t[0]]).norm();
+    }
+    if (taken == 0) {
+        m_fx_msg = _u8L("The shape does not touch the picked area (only what faces you counts).");
+        return;
+    }
+    if (out.indices.empty()) {
+        m_fx_msg = _u8L("That would leave nothing picked. Use Clear to start again.");
+        return;
+    }
+    m_fx_mask_prev      = m_fx_mask;
+    m_fx_mask_prev_area = m_fx_mask_area;
+    m_fx_has_prev       = true;
+    m_fx_mask           = std::move(out);
+    m_fx_mask_area      = area;
+    m_fx_msg.clear();
+    NeoDebug::write(NeoDebug::COLORSTITCH, std::string("[EFFECTS] shape ") + (keep_inside ? "keep" : "remove") + ": " +
+                                               std::to_string(m_fx_mask.indices.size()) + " sub-facets left, " + std::to_string(int(area)) + " mm2");
+}
+
+void GLGizmoMmuSegmentation::fx_lasso_undo()
+{
+    if (!m_fx_has_prev || m_fx_mask_prev.indices.empty()) return;
+    m_fx_mask      = std::move(m_fx_mask_prev);
+    m_fx_mask_area = m_fx_mask_prev_area;
+    m_fx_mask_prev = {};
+    m_fx_has_prev  = false;
+    m_fx_msg.clear();
+    m_parent.set_as_dirty();
+}
+
+// Keep only the painting whose centre falls inside the box on screen: of the picked patch, or (nothing picked yet) of
+// the selected filament on the part with the most of it inside.
+void GLGizmoMmuSegmentation::fx_trim_box(const Vec2d &a, const Vec2d &b)
+{
+    ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr || mo->instances.empty()) return;
+    const Camera &camera = wxGetApp().plater()->get_camera();
+    const Matrix4d proj_view = camera.get_projection_matrix().matrix() * camera.get_view_matrix().matrix();
+    const std::array<int, 4> &vp = camera.get_viewport();
+    const Vec2d lo = a.cwiseMin(b), hi = a.cwiseMax(b);
+    std::vector<Transform3d> trafos, notr;
+    model_part_trafos(trafos, notr);
+    auto keep_inside = [&](const indexed_triangle_set &src, const Transform3d &tr, double &area) {
+        indexed_triangle_set out;
+        area = 0.;
+        for (const auto &t : src.indices) {
+            const Vec3d c  = tr * ((src.vertices[t[0]] + src.vertices[t[1]] + src.vertices[t[2]]) / 3.f).cast<double>();
+            const Vec2d ss = TransformHelper::world_to_ss(c, proj_view, vp);
+            const Vec2d q(ss.x(), double(vp[3]) - ss.y());
+            if (q.x() < lo.x() || q.y() < lo.y() || q.x() > hi.x() || q.y() > hi.y()) continue;
+            const int o = int(out.vertices.size());
+            for (int i = 0; i < 3; ++i) out.vertices.push_back(src.vertices[t[i]]);
+            out.indices.emplace_back(o, o + 1, o + 2);
+            area += 0.5 * (src.vertices[t[1]] - src.vertices[t[0]]).cross(src.vertices[t[2]] - src.vertices[t[0]]).norm();
+        }
+        return out;
+    };
+    int mid = 0, best_mid = -1;
+    indexed_triangle_set best; double best_area = 0.;
+    const ModelVolume *best_vol = nullptr;
+    const EnforcerBlockerType state = get_left_button_state_type();
+    for (const ModelVolume *v : mo->volumes) {
+        if (!v->is_model_part()) continue;
+        const int i = mid++;
+        if (size_t(i) >= trafos.size() || size_t(i) >= m_triangle_selectors.size()) break;
+        if (fx_mask_valid() && !m_fx_mask.indices.empty() && v != m_fx_mask_vol) continue;
+        indexed_triangle_set src = (fx_mask_valid() && !m_fx_mask.indices.empty()) ? m_fx_mask : m_triangle_selectors[size_t(i)]->get_facets(state);
+        double ar = 0.;
+        indexed_triangle_set in = keep_inside(src, trafos[size_t(i)], ar);
+        if (ar > best_area) { best_area = ar; best = std::move(in); best_vol = v; best_mid = i; }
+    }
+    if (best_vol == nullptr || best.indices.empty()) {
+        m_fx_msg = _u8L("No paint of the selected filament inside the box.");
+        return;
+    }
+    m_fx_mask = std::move(best); m_fx_mask_vol = best_vol; m_fx_mask_state = int(state); m_fx_mask_area = best_area;
+    m_fx_msg.clear();
+    NeoDebug::write(NeoDebug::COLORSTITCH, "[EFFECTS] box: " + std::to_string(m_fx_mask.indices.size()) + " sub-facets, " +
+                                               std::to_string(int(best_area)) + " mm2 on part " + std::to_string(best_mid));
+}
+
+// The picked area drawn over the model (ImGui, faces turned to the camera only), and the box while dragging.
+void GLGizmoMmuSegmentation::fx_draw_mask()
+{
+    ImDrawList *fg = ImGui::GetForegroundDrawList();
+    if (m_fx_boxing) {
+        const ImVec2 a(float(m_fx_press.x()), float(m_fx_press.y())), b(float(m_fx_box_end.x()), float(m_fx_box_end.y()));
+        fg->AddRect(ImVec2(std::min(a.x, b.x), std::min(a.y, b.y)), ImVec2(std::max(a.x, b.x), std::max(a.y, b.y)), IM_COL32(0, 255, 120, 255), 0.f, 0, 1.5f);
+    }
+    if (m_fx_lasso.size() >= 2) {   // the temporary shape (green: keep inside, red: remove inside)
+        std::vector<ImVec2> pts;
+        pts.reserve(m_fx_lasso.size());
+        for (const Vec2d &p : m_fx_lasso) pts.emplace_back(float(p.x()), float(p.y()));
+        const ImU32 c = m_fx_lasso_mode == 2 ? IM_COL32(255, 70, 70, 255) : IM_COL32(0, 255, 120, 255);
+        fg->AddPolyline(pts.data(), int(pts.size()), c, ImDrawFlags_Closed, 1.5f);
+    }
+    if (m_fx_kind == 3 && m_fx_col_type == 1) {   // NEOTKO_COLORIZE_GRADIENT_TAG: the gradient's arrow, A -> B
+        const ModelObject *gmo = m_c->selection_info()->model_object();
+        Vec3d ga, gb;
+        const bool half = m_fx_grad_dir == 2 && m_fx_grad_picking == 2;
+        if (gmo != nullptr && !gmo->instances.empty() && (half || fx_grad_axis(ga, gb))) {
+            if (half) ga = gb = m_fx_grad_p0;
+            const Camera &cam = wxGetApp().plater()->get_camera();
+            const Matrix4d pv = cam.get_projection_matrix().matrix() * cam.get_view_matrix().matrix();
+            const std::array<int, 4> &gvp = cam.get_viewport();
+            const Transform3d inst = gmo->instances.front()->get_matrix();
+            auto scr = [&](const Vec3d &p) { const Vec2d v = TransformHelper::world_to_ss(inst * p, pv, gvp); return ImVec2(float(v.x()), float(gvp[3] - v.y())); };
+            const ImVec2 sa = scr(ga), sb = scr(gb);
+            auto col = [&](int f) { return f >= 1 && size_t(f) <= m_extruders_colors.size() ? ImGuiWrapper::to_ImU32(m_extruders_colors[size_t(f) - 1]) : IM_COL32_WHITE; };
+            fg->AddLine(sa, sb, IM_COL32(0, 0, 0, 200), 5.f);
+            fg->AddLine(sa, sb, IM_COL32(255, 255, 255, 255), 2.5f);
+            fg->AddCircleFilled(sa, 8.f, IM_COL32(0, 0, 0, 220)); fg->AddCircleFilled(sa, 6.f, col(m_fx_grad_a));
+            if (!half) { fg->AddCircleFilled(sb, 8.f, IM_COL32(0, 0, 0, 220)); fg->AddCircleFilled(sb, 6.f, col(m_fx_grad_b)); }
+        }
+    }
+    if (m_fx_mask.indices.empty() || !fx_mask_valid()) return;
+    if (m_fx_prev_model) return;   // Preview is on show: the overlay would cover it
+    const ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr || mo->instances.empty()) return;
+    const Transform3d tr = mo->instances.front()->get_matrix() * m_fx_mask_vol->get_matrix();
+    const Camera &camera = wxGetApp().plater()->get_camera();
+    const Matrix4d proj_view = camera.get_projection_matrix().matrix() * camera.get_view_matrix().matrix();
+    const std::array<int, 4> &vp = camera.get_viewport();
+    const Vec3d eye = camera.get_position();
+    if (m_fx_live && m_fx_kind == 1 && (m_fx_source == 0 || m_fx_image)) {
+        // Show on zone: the texture's grey on the zone (light = raised), corners blended
+        const std::string sig = fx_signature();
+        if (sig != m_fx_live_sig) { fx_build_live(); m_fx_live_sig = sig; }
+        const Transform3d   inst = mo->instances.front()->get_matrix();
+        const ImVec2        uv   = ImGui::GetFontTexUvWhitePixel();
+        for (size_t f = 0; f < m_fx_live_tris.size(); ++f) {
+            const auto &t = m_fx_live_tris[f];
+            const Vec3d p0 = inst * t[0].cast<double>(), p1 = inst * t[1].cast<double>(), p2 = inst * t[2].cast<double>();
+            if ((p1 - p0).cross(p2 - p0).dot(eye - p0) <= 0.) continue;
+            auto ss = [&](const Vec3d &p) { const Vec2d q = TransformHelper::world_to_ss(p, proj_view, vp); return ImVec2(float(q.x()), float(vp[3] - q.y())); };
+            auto col = [&](float g) {
+                if (g < 0.f) return IM_COL32(255, 140, 0, 50);
+                const int v = int(30.f + 215.f * std::clamp(g, 0.f, 1.f));
+                return IM_COL32(v, v, v, 200);
+            };
+            fg->PrimReserve(3, 3);
+            fg->PrimVtx(ss(p0), uv, col(m_fx_live_grey[f][0]));
+            fg->PrimVtx(ss(p1), uv, col(m_fx_live_grey[f][1]));
+            fg->PrimVtx(ss(p2), uv, col(m_fx_live_grey[f][2]));
+        }
+        return;
+    }
+    const size_t step = std::max<size_t>(1, m_fx_mask.indices.size() / 40000);   // a preview, not every sub-facet
+    for (size_t f = 0; f < m_fx_mask.indices.size(); f += step) {
+        const auto &t = m_fx_mask.indices[f];
+        const Vec3d p0 = tr * m_fx_mask.vertices[t[0]].cast<double>(), p1 = tr * m_fx_mask.vertices[t[1]].cast<double>(),
+                    p2 = tr * m_fx_mask.vertices[t[2]].cast<double>();
+        if ((p1 - p0).cross(p2 - p0).dot(eye - p0) <= 0.) continue;   // turned away
+        auto ss = [&](const Vec3d &p) { const Vec2d s = TransformHelper::world_to_ss(p, proj_view, vp); return ImVec2(float(s.x()), float(vp[3] - s.y())); };
+        fg->AddTriangleFilled(ss(p0), ss(p1), ss(p2), IM_COL32(255, 140, 0, 70));
+    }
+}
+
+bool GLGizmoMmuSegmentation::gizmo_event(SLAGizmoEventType action, const Vec2d &mouse_position, bool shift_down, bool alt_down, bool control_down)
+{
+    if (m_paint_mode == PaintMode::Effects && m_fx_zone == 1 && m_fx_lasso_mode != 0) {
+        if (action == SLAGizmoEventType::LeftDown) {
+            m_fx_lassoing = true;
+            m_fx_lasso.clear();
+            m_fx_lasso.push_back(mouse_position);
+            return true;
+        }
+        if (action == SLAGizmoEventType::Dragging && m_fx_lassoing) {
+            if ((mouse_position - m_fx_lasso.back()).norm() > 3.)
+                m_fx_lasso.push_back(mouse_position);
+            m_parent.set_as_dirty();
+            return true;
+        }
+        if (action == SLAGizmoEventType::LeftUp && m_fx_lassoing) {
+            m_fx_lassoing = false;
+            const size_t n = m_fx_lasso.size();
+            fx_lasso_apply(m_fx_lasso_mode == 1);
+            if (n >= 3) m_fx_lasso_mode = 0;   // done, like Pick area; a click without drawing leaves it on
+            m_fx_lasso.clear();
+            m_parent.set_as_dirty();
+            return true;
+        }
+        if (action == SLAGizmoEventType::RightDown) {   // cancel
+            m_fx_lasso_mode = 0; m_fx_lassoing = false; m_fx_lasso.clear();
+            m_parent.set_as_dirty();
+            return true;
+        }
+    }
+    if (m_paint_mode == PaintMode::Effects && m_fx_zone == 1 && m_fx_pick_armed) {
+        if (action == SLAGizmoEventType::LeftDown) {
+            m_fx_pressing = true; m_fx_boxing = false;
+            m_fx_press = m_fx_box_end = mouse_position;
+            return true;
+        }
+        if (action == SLAGizmoEventType::Dragging && m_fx_pressing) {
+            m_fx_box_end = mouse_position;
+            m_fx_boxing  = m_fx_boxing || (mouse_position - m_fx_press).norm() > 3.;
+            m_parent.set_as_dirty();
+            return true;
+        }
+        if (action == SLAGizmoEventType::LeftUp && m_fx_pressing) {
+            m_fx_pressing = false;
+            if (m_fx_boxing) fx_trim_box(m_fx_press, mouse_position);
+            else             fx_pick_patch(mouse_position);
+            m_fx_area_sel = -1;   // a new pick is not a saved Surface Area any more
+            m_fx_boxing = false;
+            if (!m_fx_mask.indices.empty())
+                m_fx_pick_armed = false;   // 20-nov (Neotko): done once it picked something; a miss leaves it on to try again
+            m_parent.set_as_dirty();
+            return true;
+        }
+        if (action == SLAGizmoEventType::RightDown) {
+            fx_clear_mask();
+            m_parent.set_as_dirty();
+            return true;
+        }
+    }
+    // 24-nov: Effects never paints. Like Vector: with nothing armed (Pick area / lasso) every mouse event goes to
+    // the canvas, so a drag orbits and the middle button pans also over the object (Neotko).
+    if (m_paint_mode == PaintMode::Effects && m_fx_grad_picking != 0) {   // NEOTKO_COLORIZE_GRADIENT_TAG: Two points
+        if (action == SLAGizmoEventType::RightDown) { m_fx_grad_picking = 0; m_parent.set_as_dirty(); return true; }
+        if (action == SLAGizmoEventType::LeftDown) {
+            Vec3d hit;
+            if (!mouse_on_object(mouse_position, hit)) return false;   // off the model: the view turns
+            if (m_fx_grad_picking == 1) { m_fx_grad_p0 = hit; m_fx_grad_has_pts = false; m_fx_grad_picking = 2; }
+            else { m_fx_grad_p1 = hit; m_fx_grad_has_pts = true; m_fx_grad_picking = 0; }
+            m_parent.set_as_dirty();
+            return true;
+        }
+        if (action == SLAGizmoEventType::LeftUp || action == SLAGizmoEventType::Dragging) return false;
+    }
+    if (m_paint_mode == PaintMode::Effects && !m_fx_pick_armed && m_fx_lasso_mode == 0)
+        return false;
+    return GLGizmoPainterBase::gizmo_event(action, mouse_position, shift_down, alt_down, control_down);
+}
+
+SurfaceEffects::Params GLGizmoMmuSegmentation::fx_params() const
+{
+    SurfaceEffects::Params p;
+    p.kind       = m_fx_kind == 0 ? SurfaceEffects::Kind::Smooth : m_fx_kind == 1 ? SurfaceEffects::Kind::Texture : SurfaceEffects::Kind::Rust;
+    p.detail     = m_fx_detail;
+    p.blend      = m_fx_blend;
+    p.strength   = m_fx_strength;
+    p.keep       = m_fx_keep;
+    p.round      = m_fx_round;
+    p.pattern    = m_fx_kind == 1 && m_fx_source == 0 ? m_fx_pattern : -1;
+    p.depth      = m_fx_depth;
+    p.size       = m_fx_size;
+    p.angle      = m_fx_angle;
+    p.tile       = m_fx_tile;
+    p.invert     = m_fx_invert;
+    p.triplanar  = m_fx_wrap == 1;
+    p.rust_depth = m_fx_rust_depth;
+    p.pit        = m_fx_pit;
+    p.amount     = m_fx_amount / 100.;
+    p.seed       = m_fx_seed;
+    return p;
+}
+
+std::string GLGizmoMmuSegmentation::fx_signature() const
+{
+    char b[512];
+    std::snprintf(b, sizeof(b), "%d %d %d %.4f %.4f %d %d %d %d %d %.4f %.4f %.2f %d %d %d %.4f %.4f %.4f %d %p %zu %zu %d %d %p %d",
+                  m_fx_zone, m_fx_decal, m_fx_kind, m_fx_detail, m_fx_blend, m_fx_strength, int(m_fx_keep), int(m_fx_round), m_fx_source,
+                  m_fx_pattern, m_fx_depth, m_fx_size, m_fx_angle, int(m_fx_tile), int(m_fx_invert), m_fx_wrap, m_fx_rust_depth, m_fx_pit, m_fx_amount,
+                  m_fx_seed, (const void *) m_fx_image.get(), m_fx_mask.indices.size(), m_fx_mask.vertices.size(), m_fx_mask_state,
+                  m_parent.get_selection().get_object_idx(), (const void *) m_fx_mask_vol, int(m_fx_mask_area * 100.));
+    return b;
+}
+
+// 20-nov: the picked zone cut into small triangles (a painted square can be 2 triangles) with the texture's grey at
+// each corner, for Show on zone. Rebuilt only when a setting or the zone changes.
+void GLGizmoMmuSegmentation::fx_build_live()
+{
+    m_fx_live_tris.clear();
+    m_fx_live_grey.clear();
+    if (m_fx_mask.indices.empty() || !fx_mask_valid()) return;
+    indexed_triangle_set mask = m_fx_mask;   // object frame, as Apply sees it
+    its_transform(mask, m_fx_mask_vol->get_matrix());
+    SurfaceEffects::Params p = fx_params();
+    SurfaceEffects::GreyImage img;
+    if (m_fx_source == 1) {
+        if (!m_fx_image) return;
+        img.w = m_fx_image_w; img.h = m_fx_image_h; img.g = *m_fx_image; p.image = &img;
+    }
+    if (!SurfaceEffects::mask_frame(mask, p)) return;
+    // pieces about Size / 14 (a pattern motif shows), but never more than ~80 000 of them
+    const size_t budget = 80000;
+    double L = std::max(0.05, m_fx_size / 14.);
+    auto pieces = [&](double l) {
+        size_t n = 0;
+        for (const auto &t : mask.indices) {
+            float e = 0.f;
+            for (int i = 0; i < 3; ++i) e = std::max(e, (mask.vertices[t[i]] - mask.vertices[t[(i + 1) % 3]]).norm());
+            const size_t k = std::min<size_t>(64, size_t(std::ceil(e / l)));
+            n += std::max<size_t>(1, k * k);
+        }
+        return n;
+    };
+    for (int it = 0; it < 8; ++it) {
+        const size_t n = pieces(L);
+        if (n <= budget) break;
+        L *= std::sqrt(double(n) / double(budget)) * 1.05;
+    }
+    // a mask of many tiny sub-facets: keep every k-th one instead
+    const size_t step = std::max<size_t>(1, mask.indices.size() / budget);
+    for (size_t f = 0; f < mask.indices.size(); f += step) {
+        const auto  &t = mask.indices[f];
+        const Vec3f  a = mask.vertices[t[0]], b = mask.vertices[t[1]], c = mask.vertices[t[2]];
+        const Vec3f  fn = (b - a).cross(c - a);
+        if (fn.squaredNorm() < 1e-20f) continue;
+        const Vec3d  n = fn.normalized().cast<double>();
+        float e = 0.f;
+        e = std::max({ (b - a).norm(), (c - b).norm(), (a - c).norm() });
+        const int k = std::max(1, std::min(64, int(std::ceil(e / L))));
+        auto P = [&](int i, int j) { return a + (b - a) * (float(i) / k) + (c - a) * (float(j) / k); };   // i + j <= k
+        auto G = [&](const Vec3f &q) { return float(SurfaceEffects::texture_value(p, q.cast<double>(), n)); };
+        for (int i = 0; i < k; ++i)
+            for (int j = 0; j + i < k; ++j) {
+                const Vec3f p0 = P(i, j), p1 = P(i + 1, j), p2 = P(i, j + 1);
+                m_fx_live_tris.push_back({ p0, p1, p2 });
+                m_fx_live_grey.push_back({ G(p0), G(p1), G(p2) });
+                if (i + j + 1 < k) {
+                    const Vec3f p3 = P(i + 1, j + 1);
+                    m_fx_live_tris.push_back({ p1, p3, p2 });
+                    m_fx_live_grey.push_back({ G(p1), G(p3), G(p2) });
+                }
+            }
+    }
+}
+
+// 20-nov: Preview, the coarse result of the zone drawn solid over the model. The zone's footprint first gets its depth
+// pushed to the back (so a texture that sinks in still shows), then the preview is drawn with normal depth.
+void GLGizmoMmuSegmentation::fx_render_preview()
+{
+    if (!m_fx_prev_model || m_paint_mode != PaintMode::Effects) return;
+    const ModelObject *mo = m_c->selection_info()->model_object();
+    if (mo == nullptr || mo->instances.empty()) return;
+    GLShaderProgram *shader = wxGetApp().get_shader("gouraud_light");
+    if (shader == nullptr) return;
+    shader->start_using();
+    shader->set_uniform("emission_factor", 0.1f);
+    const Camera      &camera = wxGetApp().plater()->get_camera();
+    const Transform3d &view   = camera.get_view_matrix();
+    const Transform3d  trafo  = mo->instances[std::max(0, m_parent.get_selection().get_instance_idx())]->get_matrix();
+    shader->set_uniform("view_model_matrix", view * trafo);
+    shader->set_uniform("projection_matrix", camera.get_projection_matrix());
+    const Matrix3d normal = view.matrix().block(0, 0, 3, 3) * trafo.matrix().block(0, 0, 3, 3).inverse().transpose();
+    shader->set_uniform("view_normal_matrix", normal);
+    m_fx_prev_model->set_color(ColorRGBA(0.95f, 0.55f, 0.15f, 1.f));
+    const GLboolean was_cull = ::glIsEnabled(GL_CULL_FACE), was_depth = ::glIsEnabled(GL_DEPTH_TEST);
+    glsafe(::glEnable(GL_DEPTH_TEST));
+    glsafe(::glEnable(GL_CULL_FACE));
+    glsafe(::glCullFace(GL_BACK));
+    // pass 1: no colour, depth forced to the far plane where the zone is
+    glsafe(::glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE));
+    glsafe(::glDepthFunc(GL_ALWAYS));
+    glsafe(::glDepthRange(1.0, 1.0));
+    m_fx_prev_model->render();
+    // pass 2: the preview itself
+    glsafe(::glDepthRange(0.0, 1.0));
+    glsafe(::glDepthFunc(GL_LESS));
+    glsafe(::glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE));
+    m_fx_prev_model->render();
+    if (was_depth) glsafe(::glEnable(GL_DEPTH_TEST)); else glsafe(::glDisable(GL_DEPTH_TEST));
+    if (was_cull) glsafe(::glEnable(GL_CULL_FACE)); else glsafe(::glDisable(GL_CULL_FACE));
+    shader->stop_using();
+}
+
+bool GLGizmoMmuSegmentation::effects_apply(bool preview)
+{
+    ModelObject *mo  = m_c->selection_info()->model_object();
+    const int    oid = m_parent.get_selection().get_object_idx();
+    m_fx_msg.clear();
+    if (mo == nullptr || oid < 0 || mo->instances.empty())
+        return false;
+    const bool painted = m_fx_zone == 1;
+    if (painted && (!fx_mask_valid() || m_fx_mask.indices.empty())) {
+        m_fx_msg = _u8L("Pick a painted area first (Pick area, then click a painted patch).");
+        return false;
+    }
+    if (!painted && (m_fx_decal < 0 || size_t(m_fx_decal) >= mo->paint_decals.size()))
+        return false;
+    static const PaintDecal no_decal;
+    const PaintDecal &d    = painted ? no_decal : mo->paint_decals[size_t(m_fx_decal)];
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<Vec3d> curve;
+    if (!painted) {
+        const AABBMesh *base = sf_mesh();
+        if (base == nullptr || !d.surface.closed)
+            return false;
+        for (const PaintSurfaceSample &s : paint_surface_curve(*base, d.surface))
+            curve.push_back(s.p);
+        if (curve.size() < 3) {
+            m_fx_msg = _u8L("The shape is not on the object any more. Draw it again.");
+            return false;
+        }
+    }
+    update_model_object();
+    // the part the shape is drawn on: the one holding most of its outline
+    const ModelVolume *src = painted ? m_fx_mask_vol : nullptr;
+    size_t best = painted ? 1 : 0;
+    for (const ModelVolume *v : mo->volumes) {
+        if (painted) break;
+        if (!v->is_model_part() || paint_clay_is_volume(*v))
+            continue;
+        TriangleMesh part = v->mesh();
+        part.transform(v->get_matrix());
+        const size_t n = SurfaceEffects::curve_points_on(part.its, curve);
+        if (n > best) { best = n; src = v; }
+    }
+    if (src == nullptr || (!painted && best < curve.size() / 2)) {
+        m_fx_msg = _u8L("The shape is not on one part: draw it inside a single part.");
+        return false;
+    }
+    TriangleMesh part = src->mesh();
+    part.transform(src->get_matrix());
+    SurfaceEffects::GreyImage img;
+    SurfaceEffects::Params    p = fx_params();
+    if (m_fx_image) { img.w = m_fx_image_w; img.h = m_fx_image_h; img.g = *m_fx_image; p.image = &img; }
+    p.centre = Vec3d(d.centre[0], d.centre[1], d.centre[2]);
+    p.dir    = Vec3d(d.dir[0], d.dir[1], d.dir[2]);
+    p.up     = Vec3d(d.up[0], d.up[1], d.up[2]);
+    if (preview) {   // coarse on purpose: seconds, not half a minute
+        p.detail     = std::max(0.25, 2.5 * p.detail);
+        p.round_tris = 300000;
+        p.max_tris   = 1500000;
+    }
+    auto job = std::make_shared<FxJob>();
+    job->src     = src;
+    job->oid     = oid;
+    job->t0      = t0;
+    job->preview = preview;
+    job->sig     = fx_signature();
+    {
+        std::ostringstream h;
+        h << "[EFFECTS] '" << (painted ? std::string("painted state ") + std::to_string(m_fx_mask_state) : d.name) << "' on '" << src->name << "' kind " << m_fx_kind << " round " << m_fx_round << " pattern " << (m_fx_source == 0 ? m_fx_pattern : -1) << " curve " << curve.size() << " (on part " << best << ")";
+        job->head = h.str();
+    }
+    job->img      = std::move(img);
+    job->p        = p;
+    job->p.image  = m_fx_image ? &job->img : nullptr;
+    FxJob *raw    = job.get();   // the thread holds the job alive while it runs
+    job->p.progress = [raw](int pct) { raw->pct = pct; return !raw->cancel.load(); };
+    indexed_triangle_set mask;
+    if (painted) {
+        mask = m_fx_mask;   // volume frame -> object frame, as `part`
+        its_transform(mask, src->get_matrix());
+        job->zone = mask;
+    }
+    std::thread([job, painted, mask = std::move(mask), part = std::move(part.its), curve = std::move(curve)]() {
+        try {
+            job->r = painted ? SurfaceEffects::apply_mask(part, mask, job->p) : SurfaceEffects::apply(part, curve, job->p);
+            if (job->r.error.empty() && !job->preview) {
+                job->out    = TriangleMesh(std::move(job->r.mesh));
+                job->self_x = MeshBoolean::cgal::does_self_intersect(job->out);
+            }
+        } catch (const std::exception &e) {
+            job->r.error = std::string("it failed (") + e.what() + ")";
+        } catch (...) {
+            job->r.error = "it failed";
+        }
+        job->done = true;
+    }).detach();
+    m_fx_job = job;
+    m_parent.schedule_animation_frame(100);
+    return true;
+}
+
+// 20-nov: the second half of Apply, back in the app once the thread is done.
+void GLGizmoMmuSegmentation::effects_finish()
+{
+    std::shared_ptr<FxJob> job = std::move(m_fx_job);
+    if (!job) return;
+    if (job->colorize) { fx_colorize_finish(*job); return; }
+    ModelObject *mo  = m_c->selection_info()->model_object();
+    const int    oid = m_parent.get_selection().get_object_idx();
+    SurfaceEffects::Result &r = job->r;
+    std::ostringstream log;
+    log << job->head << " tris " << r.tris_before << " -> " << r.tris_after << " zone " << r.zone_tris << " tris / " << r.zone_verts << " verts, open edges "
+        << r.open_edges << (r.detail_capped ? " DETAIL CAPPED" : "") << " |" << r.log;
+    if (!r.error.empty()) {
+        NeoDebug::write(NeoDebug::COLORSTITCH, log.str() + " ERROR " + r.error);
+        m_fx_msg = _u8L("Nothing was changed:") + " " + r.error + ".";
+        return;
+    }
+    const ModelVolume *src = job->src;
+    if (mo == nullptr || oid != job->oid || mo->instances.empty() || std::find(mo->volumes.begin(), mo->volumes.end(), src) == mo->volumes.end()) {
+        NeoDebug::write(NeoDebug::COLORSTITCH, log.str() + " DROPPED: the object changed while it worked");
+        m_fx_msg = _u8L("Nothing was changed: the object changed while it was working. Apply again.");
+        return;
+    }
+    if (job->preview) {   // only the zone, drawn over the model; nothing in the model changes
+        indexed_triangle_set z;
+        std::vector<int> remap(r.mesh.vertices.size(), -1);
+        for (int f : r.zone_faces) {
+            stl_triangle_vertex_indices t;
+            for (int i = 0; i < 3; ++i) {
+                int &m = remap[size_t(r.mesh.indices[size_t(f)][i])];
+                if (m < 0) { m = int(z.vertices.size()); z.vertices.push_back(r.mesh.vertices[size_t(r.mesh.indices[size_t(f)][i])]); }
+                t[i] = m;
+            }
+            z.indices.push_back(t);
+        }
+        m_fx_prev_model = std::make_unique<GLModel>();
+        m_fx_prev_model->init_from(z);
+        m_fx_prev_sig  = job->sig;
+        m_fx_prev_tris = z.indices.size();
+        NeoDebug::write(NeoDebug::COLORSTITCH, log.str() + " PREVIEW " + std::to_string(z.indices.size()) + " tris");
+        m_parent.set_as_dirty();
+        return;
+    }
+    TriangleMesh out = std::move(job->out);
+    // 24-nov: the new mesh's own zone faces (object frame), exact: the saved Surface Areas take these
+    indexed_triangle_set new_zone;
+    for (int f : r.zone_faces) {
+        if (f < 0 || size_t(f) >= out.its.indices.size()) continue;
+        const int o = int(new_zone.vertices.size());
+        for (int i = 0; i < 3; ++i) new_zone.vertices.push_back(out.its.vertices[size_t(out.its.indices[size_t(f)][i])]);
+        new_zone.indices.emplace_back(o, o + 1, o + 2);
+    }
+    const bool self_x = job->self_x;
+    const auto t0     = job->t0;
+    const Transform3d inst = mo->instances.front()->get_matrix();
+    out.transform(inst);   // neotko_add_mesh_part takes the mesh in world coordinates
+
+    Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Surface effect"), UndoRedo::SnapshotType::GizmoAction);
+    PaintTransfer::Source s;
+    s.volume   = src;
+    s.to_world = inst * src->get_matrix();
+    s.filament = PaintTransfer::effective_filament(*src);
+    const int    extruder = src->config.has("extruder") ? src->config.opt_int("extruder") : 0;
+    ModelVolume *res      = wxGetApp().obj_list()->neotko_add_mesh_part(oid, std::move(out), src->name, false, extruder > 0 ? extruder : -1);
+    if (res == nullptr) {
+        m_fx_msg = _u8L("Nothing was changed: the new part could not be added.");
+        return;
+    }
+    // 20-nov: reach = how far the effect moved the skin. At the default few microns a pit 0.3 mm deep found no
+    // painting under it and printed with the part's own filament (the dark holes in the hex texture).
+    PaintTransfer::transfer({ s }, *res, inst * res->get_matrix(), s.filament, float(r.max_move + 0.05));
+    mo = m_c->selection_info()->model_object();
+    fx_areas_follow_apply(*mo, *src, job->zone, new_zone);   // 24-nov: saved areas take the new surface
+    for (size_t i = 0; i < mo->volumes.size(); ++i)
+        if (mo->volumes[i] == src) {
+            wxGetApp().obj_list()->delete_from_model_and_list(ItemType::itVolume, oid, int(i));
+            break;
+        }
+    fx_clear_mask();   // its part was replaced; pick again on the new one
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    log << " self-intersections " << (self_x ? "YES" : "no") << " " << int(ms) << " ms";
+    NeoDebug::write(NeoDebug::COLORSTITCH, log.str());
+    if (r.detail_capped)
+        m_fx_msg = _u8L("Done, but Detail was too fine for this zone: it stopped early. Try a larger Detail.");
+    else if (self_x)
+        m_fx_msg = _u8L("Done, but the surface now crosses itself somewhere: try less Depth or more Edge blend.");
+    else if (r.open_edges > 0)
+        m_fx_msg = _u8L("Done, but the part has open edges (it had them before, or Repair it).");
+    m_schedule_update = true;
+    wxGetApp().obj_list()->update_info_items(size_t(oid));
+    wxGetApp().plater()->changed_object(oid);
+    m_parent.set_as_dirty();
+}
+
 int GLGizmoMmuSegmentation::clay_detach_parts(size_t idx)
 {
     ModelObject *mo  = m_c->selection_info()->model_object();
@@ -3751,6 +5575,9 @@ void GLGizmoMmuSegmentation::set_paint_mode(PaintMode mode)
 {
     if (m_paint_mode == mode)
         return;
+    m_fx_pick_armed = false;   // 20-nov: Pick area does not stay on in another mode
+    m_fx_lasso_mode = 0; m_fx_lassoing = false; m_fx_lasso.clear();
+    m_fx_pressing   = m_fx_boxing = false;
     if (m_sf_tool != 0) {   // NEOTKO_SURFACE_TAG — a line being drawn goes in, the tool is the mode's
         if (m_sf_path.clicks.size() >= 2)
             sf_finish();
@@ -5060,7 +6887,7 @@ void GLGizmoMmuSegmentation::remap_filament_assignments()
     bool updated = false;
     int idx = -1;
     ModelObject* mo = m_c->selection_info()->model_object();
-    if (!mo) return;
+    if (!mo || !painter_resync()) return;   // NEOTKO_CLAY_TAG
 
     for (ModelVolume* mv : mo->volumes) {
         if (!mv->is_model_part()) continue;

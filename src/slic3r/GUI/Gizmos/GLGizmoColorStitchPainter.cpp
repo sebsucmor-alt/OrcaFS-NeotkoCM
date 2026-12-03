@@ -51,6 +51,7 @@
 #include <boost/nowide/convert.hpp>
 #include <boost/filesystem/path.hpp> // NEOTKO_STICKER_TAG — stem() for the sticker's display name
 #include "libslic3r/ColorSci/DepthStack.hpp"
+#include "libslic3r/ColorSci/ColorPack.hpp"   // 15-nov-2026: aviso «sin pack» del Depth recipe
 
 namespace Slic3r::GUI {
 
@@ -3449,6 +3450,16 @@ using ColorStitchPaintPreview::pathblend_make_weave;
 // contar líneas es la separación (ancho − altura·(1−π/4)); ver weave_top_line_spacing().
 static double GLGizmoColorStitchPainter_top_line_width() { return ColorStitchPaintPreview::weave_top_line_spacing(); }
 static double GLGizmoColorStitchPainter_layer_height()   { return ColorStitchPaintPreview::weave_layer_height(); }
+// 15-nov-2026 — ¿la última receta del sticker usó color_pack.json para algún filamento? (aviso del panel)
+static bool s_depth_pack_used = true;
+// 15-nov-2026 — Depth + Multipass: la top y la penúltima en pases finos (0,04 mm). Ajuste de la app (no del 3mf):
+// lo que llega al G-code es la receta guardada, que ya lleva los mm de cada pase.
+static bool depth_fine_top()
+{
+    auto* ac = Slic3r::GUI::wxGetApp().app_config;
+    return ac && ac->get("neotko_sticker_depth_fine") == "1";
+}
+
 static void recompute_depth_recipes(ColorStitchSticker& st, const Slic3r::ColorSci::Material mats[4], int n_fil,
                                     const float bg[3], double layer_mm);
 std::vector<TriangleSelectorPatch::WeaveParams>
@@ -6682,12 +6693,30 @@ static void recompute_depth_recipes(ColorStitchSticker& st, const Slic3r::ColorS
     o.layer_mm     = float(layer_mm);
     o.max_depth_mm = st.depth_max_mm;
     o.fixed_order  = false;   // la torre no preocupa (Sebas, 22-oct-2026): gana el color
+    // 15-nov-2026 (Fable, medido contra el sticker impreso «circulo-spectro»): el sticker pasa al Layer model (antes
+    // «Lupa»). predict() fallaba ΔE 14,3 contra la foto (subestima la capa de arriba: magenta sobre amarillo salió
+    // ROSA y lo daba naranja); el Layer model, con los mismos filamentos, 7,7. Sin color_pack.json calcula con el
+    // color y el TD de los filamentos; con pack, manda el pack (un solo modelo).
+    o.lupa         = true;
+    o.lupa_force   = 1.f;
+    o.min_depth_mm = std::min(1.0f, st.depth_max_mm);   // 15-nov-2026: recetas con cuerpo (ver DepthStack.hpp)
+    o.fine_top_layers = depth_fine_top() ? 2 : 0;       // 15-nov-2026: Depth + Multipass
+    o.fine_step_mm    = 0.08f;   // 15-nov-2026 (Neotko): 0,08 mm, nítido con cualquier material y los modelos coinciden
+    {
+        Slic3r::ColorPack::Entry pe;
+        s_depth_pack_used = false;
+        for (const DR::Filament& f : colours) s_depth_pack_used |= Slic3r::ColorPack::lookup(f.rgb, pe);
+    }
     auto solve_into = [&](uint32_t rgb, std::vector<ColorStitchDepthBlock>& out, float* de, int* pred = nullptr) {
         const std::array<float, 3> t { ((rgb >> 16) & 0xFF) / 255.f, ((rgb >> 8) & 0xFF) / 255.f, (rgb & 0xFF) / 255.f };
         const DR::Result r = DR::solve(t, colours, base, o);
         out.clear();
         for (const DR::Block& b : r.blocks)
             out.push_back({ b.tool, float(b.layers) * o.layer_mm });
+        for (const DR::Result::Fine& f : r.fine) {   // 15-nov-2026: pases finos encima (juntar si repite herramienta)
+            if (!out.empty() && out.back().tool == f.tool) out.back().mm += f.mm;
+            else out.push_back({ f.tool, f.mm });
+        }
         if (de) *de = r.delta_e;
         if (pred) {   // 11-nov-2026 — el color que saldrá, para la vista previa
             auto b8 = [](float v) { return int(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
@@ -6695,6 +6724,7 @@ static void recompute_depth_recipes(ColorStitchSticker& st, const Slic3r::ColorS
         }
         std::ostringstream os;
         for (const DR::Block& b : r.blocks) os << " T" << b.tool << "x" << b.layers;
+        for (const DR::Result::Fine& f : r.fine) os << " T" << f.tool << "=" << f.mm << "mm";
         NEOTKO_LOG(PROFILE, "DEPTH_RECIPE sticker='" << st.name << "' rgb=" << std::hex << rgb << std::dec
             << " dE=" << r.delta_e << " mm=" << r.depth_mm << " base=T" << base.tool
             << " colours=" << colours.size() << (r.warning.empty() ? "" : " WARN=" + r.warning)
@@ -7284,6 +7314,19 @@ void GLGizmoColorStitchPainter::render_sticker_colours_body(ColorStitchSticker& 
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s", _u8L("Max depth: the deepest the recipe may go.\n"
                                              "Never deeper than the material behind the sticker.").c_str());
+            // 15-nov-2026 — Depth + Multipass
+            bool fine = depth_fine_top();
+            if (ImGui::Checkbox((_u8L("Fine top passes") + "##stk_depth_fine").c_str(), &fine)) {
+                if (auto* ac = wxGetApp().app_config) ac->set("neotko_sticker_depth_fine", fine ? "1" : "0");
+                snapshot(_u8L("Sticker fine top passes"));
+                recompute();
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", _u8L("Split the top layer and the one below it into thin passes\n"
+                                             "(0.08 mm steps) of two filaments, like Sandwich does.\n"
+                                             "Finer colour steps than whole layers.\n"
+                                             "Off: every pass is a whole layer.").c_str());
         }
         if (st.depth_mode && !st.colors.empty()) {
             // 11-nov-2026 — qué enseña la vista: lo que saldrá o lo que se busca.
@@ -7318,6 +7361,11 @@ void GLGizmoColorStitchPainter::render_sticker_colours_body(ColorStitchSticker& 
             ImGui::PushTextWrapPos(0.f);
             ImGui::TextDisabled("%s", os.str().c_str());
             ImGui::PopTextWrapPos();
+            if (!s_depth_pack_used) {   // 15-nov-2026 — sin color_pack.json: colores desde el color y el TD
+                ImGui::PushTextWrapPos(0.f);
+                ImGui::TextDisabled("%s", _u8L("Colours estimated from your filaments' TD. Calibrate your pack for better accuracy").c_str());
+                ImGui::PopTextWrapPos();
+            }
         }
     }
 

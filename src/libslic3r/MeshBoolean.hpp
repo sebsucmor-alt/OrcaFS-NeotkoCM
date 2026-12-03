@@ -88,14 +88,19 @@ TriangleMesh mcut_to_triangle_mesh(const McutMesh &mcutmesh);
 // return true if sucessful
 bool do_boolean_single(McutMesh& srcMesh, const McutMesh& cutMesh, const std::string& boolean_opts);
 // NEOTKO_CLAY_TAG: srcMesh minus cutMesh with CGAL (exact predicates) on the doubles, for when mcut fails.
-bool cgal_minus_doubles(McutMesh& srcMesh, const McutMesh& cutMesh);
+// NEOTKO_CLAY_TAG (19-nov): `mesh` rebuilt through voxels of `voxel_mm` (closed, manifold, no slivers);
+// empty on failure. Defined in OpenVDBUtils.cpp, declared here so the GUI does not pull OpenVDB headers.
+indexed_triangle_set voxel_rebuild_mesh(const indexed_triangle_set &mesh, double voxel_mm);
+// allow_empty: a tool that swallows the whole piece gives an empty srcMesh and true (Clay keeps it false).
+bool cgal_minus_doubles(McutMesh& srcMesh, const McutMesh& cutMesh, bool allow_empty = false);
 McutMeshPtr clone(const McutMesh& mesh);
 // Signed volume in doubles, about the bounding box centre (TriangleMesh::volume() sums in float: off by
 // hundreds of mm3 on a 800k-triangle part, 30-oct).
 double volume(const McutMesh& mesh);
 // do boolean of mesh with multiple volumes and save result to srcMesh
 // Both srcMesh and cutMesh may have multiple volumes.
-void do_boolean(McutMesh &srcMesh, const McutMesh &cutMesh, const std::string &boolean_opts);
+// NEOTKO_CLAY_TAG (19-nov): false when a cut could not be done.
+bool do_boolean(McutMesh &srcMesh, const McutMesh &cutMesh, const std::string &boolean_opts);
 
 
 // do boolean and convert result to TriangleMesh

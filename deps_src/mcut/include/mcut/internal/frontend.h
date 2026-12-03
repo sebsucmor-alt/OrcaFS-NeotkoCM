@@ -48,6 +48,14 @@
 
 #include "mcut/internal/kernel.h"
 
+// NEOTKO_CLAY_TAG (19-nov): every API task runs on the context's own thread, so a bad pointer inside mcut
+// cannot be caught by the caller (it waits on another thread). On Windows the task is run under SEH here: an
+// access violation becomes an error for the caller instead of closing the app. Elsewhere it just runs.
+extern "C" int mcut_neotko_seh_run(void (*fn)(void*), void* arg); // 1 = ran, 0 = hardware fault caught
+extern "C" unsigned int mcut_neotko_fault_count(void);            // faults caught since start
+template <class F>
+void mcut_neotko_invoke(void* p) { (*static_cast<const F*>(p))(); }
+
 /*
 std::invalid_argument: related to the input parameters
 std::runtime_error: system runtime error e.g. out of memory
@@ -733,7 +741,11 @@ public:
                         event->log_start_time();
 
                         try {
-                            api_fn(); // execute the API function.
+                            // execute the API function (NEOTKO_CLAY_TAG: under SEH on Windows, see top)
+                            if (!mcut_neotko_seh_run(&mcut_neotko_invoke<FunctionType>, (void*)&api_fn)) {
+                                per_thread_api_log_str = "hardware fault (access violation) inside mcut, caught";
+                                return_value = McResult::MC_INVALID_OPERATION;
+                            }
                         }
                         CATCH_POSSIBLE_EXCEPTIONS(per_thread_api_log_str); // exceptions may be thrown due to runtime errors, which must be reported back to user
 

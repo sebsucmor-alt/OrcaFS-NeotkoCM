@@ -113,6 +113,18 @@ struct MixedFilament
     // Computed display colour as "#RRGGBB".
     std::string display_color;
 
+    // NEOTKO 13-nov-2026 — MixedFilament+ (see MixedPatternPaint.hpp). All optional; empty/false = as before.
+    // plus:           pattern digits are ALWAYS physical filament ids (no "1"/"2" = component A/B aliasing),
+    //                 and the caps (top/bottom surfaces) default to the outer wall group.
+    // infill_group:   pattern group (e.g. "4" or "2223") for sparse + internal solid infill.
+    // cap_group:      pattern group for top and bottom surfaces.
+    // color_override: "#RRGGBB" shown in the list instead of the colour guessed from the pattern
+    //                 (set by our colour model, outside Orca).
+    bool        plus = false;
+    std::string infill_group;
+    std::string cap_group;
+    std::string color_override;
+
     bool operator==(const MixedFilament &rhs) const
     {
         constexpr float k_surface_offset_epsilon = 1e-6f;
@@ -138,7 +150,11 @@ struct MixedFilament
                deleted      == rhs.deleted &&
                custom       == rhs.custom &&
                origin_auto  == rhs.origin_auto &&
-               ui_mode      == rhs.ui_mode;
+               ui_mode      == rhs.ui_mode &&
+               plus         == rhs.plus &&
+               infill_group == rhs.infill_group &&
+               cap_group    == rhs.cap_group &&
+               color_override == rhs.color_override;
     }
     bool operator!=(const MixedFilament &rhs) const { return !(*this == rhs); }
 };
@@ -151,7 +167,7 @@ struct MixedFilamentPreviewSettings
     double preferred_a_height { 0.0 };
     double preferred_b_height { 0.0 };
     bool   local_z_mode { false };
-    bool   local_z_direct_multicolor { false };
+    bool   local_z_direct_multicolor { true };
     size_t wall_loops { 1 };
 };
 

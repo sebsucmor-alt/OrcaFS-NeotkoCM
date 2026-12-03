@@ -86,7 +86,10 @@ private:
     // dejando al arrastrar. Por dentro son lo mismo — todas producen `crop_shape()`, una lista de
     // ExPolygons en XY de mundo contra la que se recorta el parche — así que el pilar, el borde,
     // la huella y el aviso no se enteran de cuál está activa.
-    enum class FootShape : int { Patch = 0, Round = 1, Square = 2, Brush = 3 };
+    // s344 — `Choose`: una zona como VOLUMEN (esfera), no como superficie. Marca TODO lo que mira hacia
+    // abajo dentro de la esfera, aunque no esté unido por la superficie (puntas de pelo), y la cabeza
+    // sale en TERRAZAS de 1 mm para que cada punta tenga su propio techo a su altura.
+    enum class FootShape : int { Patch = 0, Round = 1, Square = 2, Brush = 3, Choose = 4 };
 
     // ------------------------------------------------------------------------
     // NEOTKO_SUPPORTZONES_TAG s301 — EL TOCÓN
@@ -157,6 +160,18 @@ private:
         // o sea idéntico a como se guardó.
         bool      overhang_only { false };
         float     overhang_cut_deg { 30.f };
+        // s344c — Choose: ancho de la punta (contacto) y del cuerpo (columna), como Simplify3D.
+        float     choose_tip_mm  { 1.6f };
+        float     choose_body_mm { 6.f };
+        float     roof_cap_mm    { 3.f };   // s344d — Square: tope del techo sobre el punto elegido
+        // s344e — v5: Choose guarda su elección EXACTA, el centroide de cada triángulo en espacio
+        // del objeto (auditoría §2.3). Al reabrir se reencuentra cada uno con `get_closest_facet`:
+        // un centroide está sobre su propia cara, así que vuelve el mismo triángulo. Sin índices,
+        // que no sobreviven a una reparación. Las esferas (`stamps`) ya no se repintan en Choose.
+        std::vector<Vec3f> picked;
+        // s344g — la ruta (pares de puntos = líneas), en espacio del objeto: cian llega, roja no.
+        std::vector<Vec3f> route_ok, route_bad;
+        std::vector<float> route_tubes;   // s344h — patas: (a, b, r) por tramo
     };
     static std::string gesture_to_json(const ZoneGesture &g);
     static bool        gesture_from_json(const std::string &text, ZoneGesture &out);
@@ -292,6 +307,7 @@ private:
     size_t    m_hover_model_stamps  = size_t(-1);
     size_t    m_target_model_stamps = size_t(-1);
     GLModel m_target_model;
+    GLModel m_hover_pillar_model;   // s344h — Square: el pilar a plomo bajo el cursor, en mundo
     int     m_target_model_facet = -1;
 
     // What can be PICKED: anything that is not effectively a wall. -0.10 is about 6 degrees off
@@ -425,7 +441,9 @@ private:
     //
     // ⛔ Por defecto RECORTAR: es lo que hacían las zonas que ya existen, y una zona guardada no
     // puede cambiar de forma al reabrirla.
-    bool      m_shape_covers = false;
+    // s344e — CUBRIR por defecto (auditoría §3.4): en pelo, «cut» se queda en la cara coplanar y
+    // no crece. Una zona guardada trae lo suyo en el gesto, así que esto sólo decide las nuevas.
+    bool      m_shape_covers = true;
 
     // ------------------------------------------------------------------------
     // NEOTKO_SUPPORTZONES_TAG s299 — LA HUELLA DEJA DE SER GEOMETRÍA 3D Y PASA A SER UNA MÁSCARA.
@@ -465,6 +483,11 @@ private:
         double z_low  { 0. };
         double z_high { 0. };
         bool   ok     { false };
+        // s344e — el TOPE de Square, dentro de la máscara (auditoría §3.1): `z_at()` nunca devuelve
+        // nada fuera de aquí, y `z_low/z_high` se miden ya acotados. Un solo número para el techo,
+        // el eje, la rodilla y el log. ±inf = sin tope (Choose y zonas viejas).
+        double z_cap_lo { - std::numeric_limits<double>::infinity() };
+        double z_cap_hi {   std::numeric_limits<double>::infinity() };
     };
 
     // --- el mapa de alturas del techo -----------------------------------------------------------
@@ -488,7 +511,8 @@ private:
     // s300c — la variante del pincel: sin rayos, desde los triángulos que ya están marcados.
     void   heightmap_from_painted(const BoundingBox &area_bb) const;
     // z de la superficie en un punto XY de mundo, bilineal, con respaldo al plano de la semilla.
-    double z_at(const ZoneMask &mk, const Vec2d &p) const;
+    double z_at(const ZoneMask &mk, const Vec2d &p) const;      // con el tope de Square
+    double z_at_raw(const ZoneMask &mk, const Vec2d &p) const;  // sin él
     // La normal en ese punto, para la corrección del techo por plano tangente.
     Vec3d  n_at(const ZoneMask &mk, const Vec2d &p) const;
     bool build_mask(int seed_facet, const Vec2d &centre_xy, ZoneMask &out) const;
@@ -505,6 +529,8 @@ private:
     mutable float       m_mask_cache_size  = -1.f;
     mutable Vec2d       m_mask_cache_centre { Vec2d(1e9, 1e9) };
     mutable size_t      m_mask_cache_stamp = size_t(-1);
+    mutable float       m_mask_cache_roof  = -1.f;     // s344e: el tope entra en la clave
+    mutable double      m_mask_cache_pz    = 1e18;
     mutable Transform3d m_mask_cache_trafo { Transform3d::Identity() };
     void                invalidate_patch();
 
@@ -589,6 +615,32 @@ private:
     // El sello sube con cada cambio de lo pintado y es lo que entra en la clave de la caché.
     size_t     m_stamp_stamp = 0;
     void       repaint_from_stamps();
+    // NEOTKO_SUPPORTZONES_TAG s344 — CHOOSE CON PINCEL DE PANTALLA.
+    // 🔑 Su queja (27-nov): «elegir una punta es luchar por un píxel, y luego sin aviso me marca un
+    // montón». El pincel es un CÍRCULO EN PANTALLA: entran los triángulos en voladizo cuya
+    // proyección cae dentro, aunque el cursor esté en el aire al lado de la punta. Para no coger el
+    // pelo de detrás, sólo lo que está a ≤ `zone` mm de profundidad de lo más cercano a la cámara.
+    // Y antes de pulsar se ILUMINA lo que se va a coger.
+    float              m_choose_px = 40.f;              // radio del pincel en píxeles
+    // s344c — «Tip width» / «Body width» de Simplify3D. La punta es el ancho mínimo del contacto
+    // bajo cada isla; el cuerpo es el disco al que se abre un cono corto bajo ella, y es lo que el
+    // motor arrastra hasta el tocón (la columna guiada tiene la forma de lo que hay encima).
+    float              m_choose_tip_mm  = 1.6f;
+    float              m_choose_body_mm = 6.f;
+    // s344d — SQUARE: el techo sigue la superficie, pero nunca más de esto POR ENCIMA del punto
+    // elegido. Sin tope, al agrandar trepaba por la punta y la corrección por plano tangente
+    // (`dz = -(n·Δ)/n.z`) se disparaba en caras casi verticales: el «crece a lo loco» del 27-nov.
+    float              m_roof_cap_mm = 3.f;
+    std::vector<int>   m_choose_hover;                  // lo que cogería un clic aquí
+    bool               m_choose_hover_dirty = true;
+    GLModel            m_choose_hover_model;
+    GLModel            m_choose_ring_model;
+    std::vector<int>   choose_pick(const Vec2d &mouse_pos) const;
+    // s344e — la caché del pincel de pantalla: centroide y normal.z de cada cara en mundo.
+    mutable std::vector<Vec3f> m_cp_centroid;
+    mutable std::vector<float> m_cp_nz;
+    mutable Transform3d        m_cp_trafo { Transform3d::Identity() };
+    void               render_choose_cursor();
     bool  m_painting     = false;   // botón abajo y pintando (no orbitando)
     bool  m_paint_erase  = false;   // con Shift: quita en vez de poner
     // Añade (o quita) una marca en la posición del cursor si cae sobre la superficie. Devuelve si
@@ -660,7 +712,7 @@ private:
     //
     // ⛔ Círculo, cuadrado y «parche entero» siguen dando el pilar lofteado de siempre. Funcionan,
     // son personalizables y no cuesta mantenerlos.
-    bool block_tree_mode() const { return m_foot_shape == FootShape::Brush; }
+    bool block_tree_mode() const { return m_foot_shape == FootShape::Brush || m_foot_shape == FootShape::Choose; }
     // La cabeza (prisma recto sobre lo pintado) más un prisma por tocón, en una sola malla con las
     // dos partes SEPARADAS: ese hueco es lo que el motor reconoce como árbol de bloques.
     bool build_block_tree_mesh(TriangleMesh &out_world) const;
@@ -673,6 +725,14 @@ private:
     // columna baja como un pilar corriente. Lo leen el log del constructor y el aviso del panel —
     // uno solo, para que no puedan discrepar.
     double block_tree_gap_mm() const;
+    // s344e — Choose: la cabeza en terrazas + el cono «tip→body» + el disco, solapados. Las tres
+    // constantes y las dos funciones son el ÚNICO sitio que sabe cuánto baja el cono por debajo de
+    // la cabeza; lo preguntan la malla, el hueco, el alcance y la ruta (auditoría §2.4).
+    static constexpr double CHOOSE_OVERLAP_MM   = 0.05;
+    static constexpr double CHOOSE_CONE_STEP_MM = 0.5;
+    static constexpr double CHOOSE_BODY_SLAB_MM = 1.0;
+    int    choose_cone_steps() const;
+    double choose_body_drop_mm() const;
     // La cota de la cabeza: de dónde a dónde va el prisma. La piden el constructor y el hueco de
     // aquí arriba, y por eso vive aparte — calcularla dos veces es cómo se separan dos números que
     // tenían que ser el mismo.
@@ -854,6 +914,24 @@ private:
     // No reintroducir sin resolver antes que cada copia siga tocando SU trozo de superficie.
     void duplicate_selected_zone();
 
+    // s344 — LA RUTA: por dónde va a bajar la columna en modo árbol (cabeza → tocón), dibujada con
+    // la MISMA regla que el motor (`corridor_d_max_mm`: avanza dz·tan(lean) por capa hacia el tocón
+    // de su celda y luego baja recta). Se rehace cada frame: son unas pocas líneas.
+    void render_route();
+    bool compute_route(std::vector<Vec3f> &ok_pts, std::vector<Vec3f> &bad_pts,
+                       std::vector<float> *tubes = nullptr) const;
+    static void draw_route_tubes(const std::vector<float> &tubes, const Transform3d &model, float alpha);
+    static void draw_route_lines(const std::vector<Vec3f> &ok_pts, const std::vector<Vec3f> &bad_pts,
+                                 const Transform3d &model, float alpha);
+public:
+    // s344g — las rutas de las zonas guardadas, dibujadas por el canvas con el gizmo cerrado (o
+    // abierto, salvo la que se edita). El interruptor vive en la tira de vistas del gizmo.
+    static void render_saved_routes(int skip_object_idx, int skip_volume_idx);
+    static bool s_show_saved_routes;
+    // Qué volumen se está editando ahora mismo (-1 si ninguno), para que el canvas no lo duplique.
+    int editing_object_idx() const { return m_editing_volume_idx >= 0 ? current_object_idx() : -1; }
+    int editing_volume_idx() const { return m_editing_volume_idx; }
+private:
     GLModel m_reach_model;         // the strip, drawn flat at the landing height (world coords)
     // 🔑 s286b, pedido por él: "cuesta clavar dónde caerá y toca girar la cama". La silueta del PIE
     // dibujada llena en el plano del aterrizaje, más densa que la franja, resuelve eso sin girar

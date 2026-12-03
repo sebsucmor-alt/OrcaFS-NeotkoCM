@@ -41,6 +41,7 @@
 #include <cstdint>
 
 #include "libslic3r/libslic3r.h"           // coordf_t
+#include "libslic3r/Point.hpp"              // Points, Vec3d (first_layer_corners)
 #include "libslic3r/GCode/WipeTower.hpp"   // WipeTower::ToolChangeResult, box_coordinates
 #include <memory>
 #include "libslic3r/GCode/NeoWipeTower.hpp"  // NEOTKO_NEOWIPETOWER_TAG s205-5a.1 — own copy of WipeTower2, isolates NeoTower from upstream WipeTower2
@@ -428,6 +429,13 @@ public:
     // box grows by (2·perimeter_width; 0 when NeoTower disabled). Every plate
     // footprint consumer in Print.cpp must add this to prime_tower_width.
     static float box_drawer_extra_width(const PrintConfig& config);
+
+    // NEOTKO_NEOTOWER_TAG — independencia de torres (18-nov-2026). Huella de la torre en la capa 1
+    // (esquinas + cono de estabilización) para NeoTower, con el cajón incluido. Era el cuerpo
+    // de Print::first_layer_wipe_tower_corners; vive aquí para que esa función de Snapmaker pueda
+    // cambiarse entera al portar (2.4.1 pasa a bbx/rib_offset). Usa el cono de NeoWipeTower.
+    static Points first_layer_corners(const PrintConfig& config, double tower_depth, double tower_height,
+                                      double brim_width, int plate_index, const Vec3d& plate_origin);
 
 private:
     // -----------------------------------------------------------------------

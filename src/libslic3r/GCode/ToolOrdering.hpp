@@ -10,6 +10,7 @@
 #include <set>      // NEOTKO_MULTIPASS_TAG — LayerTools::mp_tools_set
 
 #include <boost/container/small_vector.hpp>
+#include <boost/multiprecision/cpp_int.hpp>
 
 namespace Slic3r {
 
@@ -110,6 +111,9 @@ public:
     unsigned int wall_filament(const PrintRegion &region) const;
     unsigned int sparse_infill_filament(const PrintRegion &region) const;
     unsigned int solid_infill_filament(const PrintRegion &region) const;
+    // NEOTKO 13-nov-2026 — MixedFilament+: top / bottom surfaces (MixedPatternPaint.hpp). Same as solid infill unless
+    // the region's grouped-pattern mix says otherwise.
+    unsigned int cap_filament(const PrintRegion &region) const;
 	// Returns a zero based extruder this eec should be printed with, according to PrintRegion config or extruder_override if overriden.
 	unsigned int extruder(const ExtrusionEntityCollection &extrusions, const PrintRegion &region) const;
 
@@ -118,7 +122,24 @@ public:
     bool						has_support = false;
     // Zero based extruder IDs, ordered to minimize tool switches.
     std::vector<unsigned int> 	extruders;
+    // Optional private Local-Z extension (LocalZPrivateHooks.hpp): 1-BASED tools added by regions that
+    // are printed entirely in sub-layer passes, and by every other region. Empty without it.
+    std::vector<unsigned int>   pass_region_extruders_1b;
+    std::vector<unsigned int>   nominal_region_extruders_1b;
+    // Where the object being collected starts in the three lists above (collect_extruders runs once per object
+    // and de-duplicates `extruders` at the end of each one, so the nominal/pass count must be done per object).
+    size_t                      private_obj_ext_start     = 0;
+    size_t                      private_obj_pass_start    = 0;
+    size_t                      private_obj_nominal_start = 0;
+    // Zero based: true when this tool only prints inside the sub-layer passes (nothing at the nominal z).
+    bool only_in_passes(unsigned int extruder) const {
+        const unsigned int e1 = extruder + 1;
+        return std::find(pass_region_extruders_1b.begin(), pass_region_extruders_1b.end(), e1) != pass_region_extruders_1b.end()
+            && std::find(nominal_region_extruders_1b.begin(), nominal_region_extruders_1b.end(), e1) == nominal_region_extruders_1b.end();
+    }
     bool                        preserve_extruder_order = false;
+    // Purge overrides disable Local-Z emission for the entire shared print layer.
+    bool                        has_local_z_subdivision = false;
     // If per layer extruder switches are inserted by the G-code preview slider, this value contains the new (1 based) extruder, with which the whole object layer is being printed with.
     // If not overriden, it is set to 0.
     unsigned int 				extruder_override = 0;
@@ -192,8 +213,9 @@ public:
     // (print->config().print_sequence == PrintSequence::ByObject is false).
     ToolOrdering(const Print& print, unsigned int first_extruder, bool prime_multi_material = false);
 
-    void 				clear() {
-        m_layer_tools.clear(); m_tool_order_cache.clear(); 
+    void clear() {
+        m_layer_tools.clear();
+        m_tool_order_cache.clear();
     }
 
     // Only valid for non-sequential print:
@@ -253,6 +275,8 @@ private:
                                float        layer_height  = 0.f,
                                const PrintObject* current_object = nullptr) const;
 
+    void collect_local_z_layers(const PrintObject &object);
+
     std::vector<LayerTools>    m_layer_tools;
     // First printing extruder, including the multi-material priming sequence.
     unsigned int               m_first_printing_extruder = (unsigned int)-1;
@@ -266,7 +290,8 @@ private:
     // initialized before the sublayer handler calls set_extruder() / retract() / travel().
     // Populated in collect_extruders(); consumed in collect_extruder_statistics().
     std::vector<unsigned int>  m_mp_sublayer_extruders;
-    std::unordered_map<uint32_t, std::vector<uint8_t>> m_tool_order_cache;
+    using uint128_t = boost::multiprecision::uint128_t;
+    std::unordered_map<uint128_t, std::vector<uint8_t>> m_tool_order_cache;
     const DynamicPrintConfig*  m_print_full_config = nullptr;
     const PrintConfig*         m_print_config_ptr = nullptr;
     const PrintObject*         m_print_object_ptr = nullptr;

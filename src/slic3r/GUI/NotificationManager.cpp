@@ -1965,6 +1965,31 @@ void NotificationManager::close_plater_warning_notification(const std::string& t
 		}
 	}
 }
+void NotificationManager::push_pla_petg_mix_warning(const std::string& text)
+{
+    for (std::unique_ptr<PopNotification> &notification : m_pop_notifications) {
+        if (notification->get_type() == NotificationType::SlicingWarning &&
+            notification->compare_text(_u8L("Warning:") + "\n" + text)) {
+            return;
+        }
+    }
+    NotificationData data{ NotificationType::SlicingWarning,
+                           NotificationLevel::WarningNotificationLevel,
+                           0,
+                           _u8L("Warning:") + "\n" + text };
+    push_notification_data(data, 0);
+}
+
+void NotificationManager::close_pla_petg_mix_warning(const std::string& text)
+{
+    for (std::unique_ptr<PopNotification> &notification : m_pop_notifications) {
+        if (notification->get_type() == NotificationType::SlicingWarning &&
+            notification->compare_text(_u8L("Warning:") + "\n" + text)) {
+            notification->close();
+        }
+    }
+}
+
 void NotificationManager::set_all_slicing_errors_gray(bool g)
 {
 	for (std::unique_ptr<PopNotification> &notification : m_pop_notifications) {
@@ -2930,8 +2955,6 @@ void NotificationManager::set_in_preview(bool preview)
             notification->hide(!preview);
         if (notification->get_type() == NotificationType::BBLObjectInfo)
             notification->hide(preview);
-        if (notification->get_type() == NotificationType::BBLSeqPrintInfo)
-            notification->hide(preview);
 		if (m_in_preview && notification->get_type() == NotificationType::DidYouKnowHint)
 			notification->close();
         if (notification->get_type() == NotificationType::ValidateWarning) 
@@ -3095,7 +3118,7 @@ void NotificationManager::bbl_close_objectsinfo_notification()
 
 void NotificationManager::bbl_show_seqprintinfo_notification(const std::string &text)
 {
-    NotificationData data{NotificationType::BBLSeqPrintInfo, NotificationLevel::PrintInfoNotificationLevel, BBL_NOTICE_MAX_INTERVAL, text};
+    NotificationData data{NotificationType::BBLSeqPrintInfo, NotificationLevel::WarningNotificationLevel, 0, text};
 
     for (std::unique_ptr<PopNotification> &notification : m_pop_notifications) {
         if (notification->get_type() == NotificationType::BBLSeqPrintInfo) {

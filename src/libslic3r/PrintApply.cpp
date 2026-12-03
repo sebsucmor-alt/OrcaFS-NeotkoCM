@@ -1,5 +1,6 @@
 #include <set>
 #include "MixedFilament.hpp"
+#include "MixedPatternPaint.hpp"         // NEOTKO 13-nov-2026: painting with grouped-pattern mixes
 #include "Model.hpp"
 #include "Print.hpp"
 #include "SurfaceEffectProfile.hpp"      // NEOTKO_MIXEDFIL_SANDWICH_TAG
@@ -1011,7 +1012,8 @@ static PrintObjectRegions* generate_print_object_regions(
     // Per-color overrides (indexed by 1-based paint slot id, 0/absent = use the scalar).
     const int                                    mmu_segmented_region_extra_walls,
     const std::vector<int>                      &mmu_segmented_region_extra_walls_per_color,
-    const std::vector<NeotkoMixWalls>           &mix_walls)
+    const std::vector<NeotkoMixWalls>           &mix_walls,
+    const std::vector<unsigned int>             &pattern_mixes)
 {
     // Reuse the old object or generate a new one.
     auto out = print_object_regions_old ? std::unique_ptr<PrintObjectRegions>(print_object_regions_old) : std::make_unique<PrintObjectRegions>();
@@ -1190,6 +1192,29 @@ static PrintObjectRegions* generate_print_object_regions(
                            << " wall_loops=" << painted_region->config().wall_loops.value;
                         NeoDebug::write(NeoDebug::GRAVITY, os.str());
                     }
+        // NEOTKO 13-nov-2026 — a painted region per (grouped-pattern mix, parent) whose filament IS the mix id, like a
+        // whole object printed with that mix: ToolOrdering and GCode then pick a filament per wall from the pattern.
+        for (unsigned int state : pattern_mixes)
+            for (int parent_region_id = 0; parent_region_id < int(layer_range.volume_regions.size()); ++ parent_region_id)
+                if (const PrintObjectRegions::VolumeRegion &parent_region = layer_range.volume_regions[parent_region_id];
+                    (parent_region.model_volume->is_model_part() || parent_region.model_volume->is_modifier()) &&
+                    mm_paint_applies_to_parent_region(layer_range, parent_region_id)) {
+                    PrintRegionConfig cfg = parent_region.region->config();
+                    cfg.wall_filament.value          = int(state);
+                    cfg.solid_infill_filament.value  = int(state);
+                    cfg.sparse_infill_filament.value = int(state);
+                    const int extra = mixed_pattern_paint::extra_walls_for_state(state, mmu_segmented_region_extra_walls,
+                                                                                 mmu_segmented_region_extra_walls_per_color);
+                    if (extra > 0)
+                        cfg.wall_loops.value = std::max(0, cfg.wall_loops.value) + extra;
+                    PrintRegion *painted_region = get_create_region(std::move(cfg));
+                    layer_range.painted_regions.push_back({ state, parent_region_id, painted_region, 0u, extra });
+                    std::ostringstream os;   // sonda SIEMPRE activa (gravity.log)
+                    os << "PATTERN_PAINT_REGION state=" << state << " parent=" << parent_region_id
+                       << " region=" << painted_region->print_object_region_id()
+                       << " wall_loops=" << painted_region->config().wall_loops.value << " extra=" << extra;
+                    NeoDebug::write(NeoDebug::GRAVITY, os.str());
+                }
         // Sort the regions by parent region::print_object_region_id() and extruder_id to help the slicing algorithm when applying MM segmentation.
         std::sort(layer_range.painted_regions.begin(), layer_range.painted_regions.end(), [&layer_range](auto &l, auto &r) {
             int lid = layer_range.volume_regions[l.parent].region->print_object_region_id();
@@ -1280,7 +1305,8 @@ static void append_mixed_component_extruders(const MixedFilamentManager &mixed_m
 
 static bool painted_region_targets_match(const PrintObjectRegions           &print_object_regions,
                                          const std::vector<unsigned int>    &painting_extruders,
-                                         const std::vector<NeotkoMixWalls>  &mix_walls)
+                                         const std::vector<NeotkoMixWalls>  &mix_walls,
+                                         const std::vector<unsigned int>    &pattern_mixes)
 {
     std::vector<unsigned int> expected_extruders = painting_extruders;
     std::sort(expected_extruders.begin(), expected_extruders.end());
@@ -1300,6 +1326,8 @@ static bool painted_region_targets_match(const PrintObjectRegions           &pri
                 for (const NeotkoMixWalls &mw : mix_walls)
                     for (unsigned int phys : mw.physical)
                         expected_targets.emplace_back(parent_region_id, phys, mw.state, mw.walls);
+                for (unsigned int state : pattern_mixes)   // NEOTKO 13-nov-2026 — grouped-pattern mixes
+                    expected_targets.emplace_back(parent_region_id, state, 0u, 0);
             }
         }
 
@@ -2059,6 +2087,7 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
         }
         std::vector<unsigned int> painting_extruders;
         std::vector<NeotkoMixWalls> mix_walls;   // NEOTKO 12-nov-2026 — mixes with their own walls (Pro Mode › Per color)
+        std::vector<unsigned int>   pattern_mixes;   // NEOTKO 13-nov-2026 — painted mixes with per-wall groups (MixedPatternPaint.hpp)
         const bool same_layer_mode_active = same_layer_pointillism_enabled(m_mixed_filament_mgr);
         if (const auto &volumes = print_object.model_object()->volumes;
             num_extruders > 1 &&
@@ -2094,7 +2123,15 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
                                                      static_cast<unsigned int>(state_idx),
                                                      num_extruders,
                                                      painting_extruders);
-                    if (const std::vector<int> &pc = print_object.config().mmu_segmented_region_extra_walls_per_color.values;
+                    // NEOTKO 13-nov-2026 — a grouped-pattern mix keeps its own id: it gets ONE painted region whose
+                    // filament is the mix (its extra walls go there too), not the per-physical mix-walls regions.
+                    if (state_idx > num_extruders &&
+                        mixed_pattern_paint::is_grouped_pattern_state(m_mixed_filament_mgr, unsigned(state_idx), num_extruders)) {
+                        pattern_mixes.emplace_back(unsigned(state_idx));
+                        std::ostringstream os;   // sonda SIEMPRE activa (gravity.log)
+                        os << "PATTERN_PAINT state=" << state_idx << " gets its own painted region (per-wall groups)";
+                        NeoDebug::write(NeoDebug::GRAVITY, os.str());
+                    } else if (const std::vector<int> &pc = print_object.config().mmu_segmented_region_extra_walls_per_color.values;
                         state_idx > num_extruders && state_idx < pc.size() && pc[state_idx] > 0) {
                         NeotkoMixWalls mw;
                         mw.state = unsigned(state_idx);
@@ -2180,7 +2217,7 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
                 print_object_regions->clear();
                 model_object_status.print_object_regions_status = ModelObjectStatus::PrintObjectRegionsStatus::Invalid;
                 print_regions_reshuffled = true;
-            } else if (print_object_regions && !painted_region_targets_match(*print_object_regions, painting_extruders, mix_walls)) {
+            } else if (print_object_regions && !painted_region_targets_match(*print_object_regions, painting_extruders, mix_walls, pattern_mixes)) {
                 invalidate();
                 model_object_status.print_object_regions_status = ModelObjectStatus::PrintObjectRegionsStatus::PartiallyValid;
                 print_regions_reshuffled = true;
@@ -2219,7 +2256,8 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
                 print_object.is_fuzzy_skin_painted(),
                 print_object.config().mmu_segmented_region_extra_walls.value,
                 print_object.config().mmu_segmented_region_extra_walls_per_color.values,
-                mix_walls);
+                mix_walls,
+                pattern_mixes);
         }
         for (auto it = it_print_object; it != it_print_object_end; ++it)
             if ((*it)->m_shared_regions) {

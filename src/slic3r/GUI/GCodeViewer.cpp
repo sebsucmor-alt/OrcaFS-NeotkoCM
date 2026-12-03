@@ -1,4 +1,5 @@
 #include "libslic3r/ColorSci/DepthStack.hpp"   // 10-nov-2026: km_medium, el material único
+#include "libslic3r/ColorSci/ColorPack.hpp"    // 15-nov-2026: un solo modelo (la Lupa usa el material del maestro)
 #include "libslic3r/libslic3r.h"
 #include "GCodeViewer.hpp"
 

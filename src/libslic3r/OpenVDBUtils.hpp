@@ -53,6 +53,8 @@ indexed_triangle_set grid_to_mesh(const openvdb::FloatGrid &grid,
                                   double                    adaptivity = 0.0,
                                   bool relaxDisorientedTriangles = true);
 
+indexed_triangle_set voxel_rebuild(const indexed_triangle_set &mesh, double voxel_mm);   // NEOTKO_CLAY_TAG
+
 openvdb::FloatGrid::Ptr redistance_grid(const openvdb::FloatGrid &grid,
                                         double                    iso,
                                         double ext_range = 3.,

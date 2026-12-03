@@ -315,6 +315,7 @@ enum class Glyph {
     Patch,      // huella: el parche entero
     Round,      // huella: recorte redondo
     Square,     // huella: recorte cuadrado
+    Choose,     // huella: zona elegida (esfera) — s344
     Brush,      // huella: pintada a mano (s289)
     Trash,
     Copy,
@@ -417,6 +418,17 @@ inline void draw_glyph(ImDrawList *dl, const ImVec2 &p0, float s, Glyph g, ImU32
         dl->AddRectFilled(P(0.22f, 0.22f), P(0.78f, 0.78f), (col & ~IM_COL32_A_MASK) | (70u << IM_COL32_A_SHIFT), s * 0.06f);
         dl->AddRect      (P(0.22f, 0.22f), P(0.78f, 0.78f), col, s * 0.06f, 0, th);
         break;
+    case Glyph::Choose: {
+        // s344 — una mira: el círculo de la zona y el punto que la centra.
+        dl->AddCircleFilled(P(0.5f, 0.5f), s * 0.32f, (col & ~IM_COL32_A_MASK) | (50u << IM_COL32_A_SHIFT), 24);
+        dl->AddCircle      (P(0.5f, 0.5f), s * 0.32f, col, 24, th);
+        dl->AddLine(P(0.5f, 0.08f), P(0.5f, 0.28f), col, th);
+        dl->AddLine(P(0.5f, 0.72f), P(0.5f, 0.92f), col, th);
+        dl->AddLine(P(0.08f, 0.5f), P(0.28f, 0.5f), col, th);
+        dl->AddLine(P(0.72f, 0.5f), P(0.92f, 0.5f), col, th);
+        dl->AddCircleFilled(P(0.5f, 0.5f), s * 0.07f, col, 12);
+        break;
+    }
     case Glyph::Brush: {
         // Un rastro de marcas solapadas y el pincel encima: es exactamente lo que hace el modo.
         dl->AddCircleFilled(P(0.30f, 0.66f), s * 0.20f, (col & ~IM_COL32_A_MASK) | (70u << IM_COL32_A_SHIFT), 20);

@@ -1,5 +1,8 @@
 #include "ImGuiWrapper.hpp"
 
+#include <algorithm>
+#include <chrono>
+
 #include <cstdio>
 #include <vector>
 #include <cmath>
@@ -483,6 +486,14 @@ bool ImGuiWrapper::update_mouse_data(wxMouseEvent& evt)
     }
     unsigned buttons = (evt.LeftIsDown() ? 1 : 0) | (evt.RightIsDown() ? 2 : 0) | (evt.MiddleIsDown() ? 4 : 0);
     m_mouse_buttons = buttons;
+    // NEOTKO_IMGUI_TAG 20-nov: the modifier keys were only read from key events. When a key-up never reached the
+    // canvas (Cmd+Tab, a menu shortcut, a dialog), ImGui kept Cmd/Ctrl "held": every click on a slider then
+    // opened its text box (CTRL+click), until another Cmd press (a screenshot shortcut) cleared it. Every mouse
+    // event carries the real state, so take it from there too.
+    io.KeyShift = evt.ShiftDown();
+    io.KeyCtrl  = evt.ControlDown();
+    io.KeyAlt   = evt.AltDown();
+    io.KeySuper = evt.MetaDown();
 
     if (want_mouse())
         new_frame();
@@ -530,6 +541,15 @@ void ImGuiWrapper::new_frame()
         init_font(true);
     }
 
+    // NEOTKO_IMGUI_TAG 20-nov: real time between frames. ImGui assumed 1/60 s per frame, but frames here only run
+    // on events, so double clicks (timed against MouseDoubleClickTime) and tooltip delays went by frame count.
+    {
+        static auto last = std::chrono::steady_clock::now();
+        const auto  now  = std::chrono::steady_clock::now();
+        const float dt   = std::chrono::duration<float>(now - last).count();
+        last = now;
+        ImGui::GetIO().DeltaTime = std::clamp(dt, 1e-4f, 0.5f);
+    }
     ImGui::NewFrame();
     m_new_frame_open = true;
 }

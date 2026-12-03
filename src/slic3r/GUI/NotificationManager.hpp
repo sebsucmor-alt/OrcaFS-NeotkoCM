@@ -239,6 +239,10 @@ public:
 	// Closes error or warning of the same text
 	void close_plater_error_notification(const std::string& text);
 	void close_plater_warning_notification(const std::string& text);
+	// PLA/PETG mix warning: uses SlicingWarning type to stay visible
+	// in Preview mode without blocking slicing.
+	void push_pla_petg_mix_warning(const std::string& text);
+	void close_pla_petg_mix_warning(const std::string& text);
 	// Object warning with ObjectID, closes when object is deleted. ID used is of object not print like in slicing warning.
 	void push_simplify_suggestion_notification(const std::string& text, ObjectID object_id, const std::string& hypertext = "",
 		std::function<bool(wxEvtHandler*)> callback = std::function<bool(wxEvtHandler*)>());
@@ -336,7 +340,8 @@ public:
 	void bbl_show_objectsinfo_notification(const std::string &text, bool is_warning, bool is_hidden);
     void bbl_close_objectsinfo_notification();
 
-    void bbl_show_seqprintinfo_notification(const std::string &text);
+	//BBS--Seq Print Info
+	void bbl_show_seqprintinfo_notification(const std::string &text);
     void bbl_close_seqprintinfo_notification();
 
 	//BBS--EmptyLayer

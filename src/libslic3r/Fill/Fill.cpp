@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "AABBTreeLines.hpp"
 #include <stdio.h>
 #include <memory>
 #include <cmath>   // NEOTKO_PATHBLEND_TAG — s280e: atan2/cos/sin del eje medido del degradado
@@ -1325,6 +1326,16 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
         f->z 		= this->print_z;
         f->angle 	= surface_fill.params.angle;
         f->is_using_template_angle = surface_fill.params.is_using_template_angle;
+        // Whether the layer above (same region) carries top surfaces, so that
+        // internal solid infill of this layer sits directly below a top surface.
+        if (this->id() + 1 < this->object()->layers().size()) {
+            LayerRegion *layerm_above = this->object()->layers()[this->id() + 1]->regions()[surface_fill.region_id];
+            for (const Surface &s : layerm_above->fill_surfaces.surfaces)
+                if (s.surface_type == stTop) {
+                    f->solid_under_top = true;
+                    break;
+                }
+        }
         f->adapt_fill_octree   = (surface_fill.params.pattern == ipSupportCubic) ? support_fill_octree : adaptive_fill_octree;
         f->print_config        = &this->object()->print()->config();
         f->print_object_config = &this->object()->config();
@@ -1932,6 +1943,8 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
 			if(surface_fill.params.bridge && surface_fill.surface.is_external() && surface_fill.params.density > 99.0){
 				params.density = layerm->region().config().bridge_density.get_abs_value(1.0);
 				params.dont_adjust = true;
+				// Snapmaker: >= 100% bridges switch to per-surface edge anchoring (only set site).
+				params.bridge_edge_anchor = params.density >= 0.999f;
 			}
             if(surface_fill.surface.is_internal_bridge()){
                 params.density = f->print_object_config->internal_bridge_density.get_abs_value(1.0);
@@ -2145,6 +2158,31 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                             // herramienta de esa profundidad, en vez de la receta plana del perfil.
                             // 22-oct-2026 — también en el bottom (stickers que miran abajo, capa 0 incluida).
                             const int _dtool = optional_depth_tool_at(*this->object(), _stk, _fp_sticker_c, this->print_z, this->height);
+                            // 15-nov-2026 — Depth + Multipass: si la receta parte ESTA capa en pases finos, la pila
+                            // lleva un pase Solid por trozo (abajo → arriba), como un Sandwich. Antes salía la capa
+                            // entera con la herramienta del centro (los rojos con 0,08 de magenta salían amarillos).
+                            const std::vector<std::pair<int, double>> _dparts =
+                                optional_depth_passes_at(*this->object(), _stk, _fp_sticker_c, this->print_z, this->height);
+                            if (_dparts.size() >= 2) {
+                                double _tot = 0.;
+                                for (const auto& _p : _dparts) _tot += _p.second;
+                                SurfacePassStack _dst;
+                                std::ostringstream _dos;
+                                for (const auto& [_t, _mm] : _dparts) {
+                                    SurfacePass _dp;
+                                    _dp.kind       = SurfacePassKind::Solid;
+                                    _dp.ratio      = _tot > 1e-9 ? _mm / _tot : 1.0;
+                                    _dp.solid_tool = _t;
+                                    _dst.passes.push_back(_dp);
+                                    _dos << " T" << _t << "=" << _dp.ratio;
+                                }
+                                mp_stack          = std::move(_dst);
+                                is_mp_fill        = true;
+                                _sticker_resolved = true;
+                                NEOTKO_LOG(PROFILE, "STICKER_DEPTH_FINE layer=" << f->layer_id
+                                    << " z=" << this->print_z << " role=" << (int)_mp_role
+                                    << " sticker='" << _stk.name << "' color=" << _fp_sticker_c << _dos.str());
+                            } else
                             if (_dtool >= 0) {
                                 SurfacePass _dp;
                                 _dp.kind       = SurfacePassKind::Solid;

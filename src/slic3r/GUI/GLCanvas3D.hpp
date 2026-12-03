@@ -387,7 +387,8 @@ class GLCanvas3D
         GCodeConflict,
         ToolHeightOutside,
         SpiralLiftNearBoundary,  // Snapmaker: 螺旋抬升靠近边界警告
-        SterileSupportZone       // NEOTKO_SUPPORTZONES_TAG s284 F1 — a support zone that catches nothing
+        SterileSupportZone,      // NEOTKO_SUPPORTZONES_TAG s284 F1 — a support zone that catches nothing
+        MixUsePLAAndPETG
     };
 
     // NEOTKO_SUPPORTZONES_TAG s284 F1 — what each support zone is actually going to catch.
@@ -990,6 +991,7 @@ public:
     void _update_select_plate_toolbar_stats_item(bool force_selected = false);
     void reset_select_plate_toolbar_selection();
     void enable_select_plate_toolbar(bool enable);
+    void invalidate_select_plate_toolbar();
     void enable_assemble_view_toolbar(bool enable);
     void enable_return_toolbar(bool enable);
     void enable_separator_toolbar(bool enable);
@@ -1519,6 +1521,9 @@ private:
 
     // generates a warning notification containing the given message
     void _set_warning_notification(EWarning warning, bool state);
+
+    // per-frame PLA/PETG mix check without the full_config() merge (see render())
+    void _update_pla_petg_mix_warning();
 
     bool _is_any_volume_outside() const;
     // Snapmaker: 检查是否有任何 volume 靠近边界（螺旋抬升风险）

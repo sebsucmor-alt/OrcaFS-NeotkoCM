@@ -134,9 +134,9 @@ int hmesh_t::number_of_faces() const
 
 vertex_descriptor_t hmesh_t::source(const halfedge_descriptor_t& h) const
 {
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*h != null_halfedge()*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*h != null_halfedge()*/);
     const halfedge_data_t& hd = m_halfedges[h];
-    MCUT_ASSERT((size_t)hd.o < m_halfedges.size() /*hd.o != null_halfedge()*/);
+    MCUT_CHECK((size_t)hd.o < m_halfedges.size() /*hd.o != null_halfedge()*/);
     const halfedge_data_t& ohd = m_halfedges[hd.o]; // opposite
     return ohd.t;
 }
@@ -144,7 +144,7 @@ vertex_descriptor_t hmesh_t::source(const halfedge_descriptor_t& h) const
 vertex_descriptor_t hmesh_t::target(const halfedge_descriptor_t& h) const
 {
     MCUT_ASSERT(h != null_halfedge());
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
     const halfedge_data_t& hd = m_halfedges[h];
     return hd.t;
 }
@@ -152,7 +152,7 @@ vertex_descriptor_t hmesh_t::target(const halfedge_descriptor_t& h) const
 halfedge_descriptor_t hmesh_t::opposite(const halfedge_descriptor_t& h) const
 {
     MCUT_ASSERT(h != null_halfedge());
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
 #if ENABLE_EDGE_DESCRIPTOR_TRICK
     return halfedge_descriptor_t((h % 2 == 0) ? h + 1 : h - 1);
 #else
@@ -164,7 +164,7 @@ halfedge_descriptor_t hmesh_t::opposite(const halfedge_descriptor_t& h) const
 halfedge_descriptor_t hmesh_t::prev(const halfedge_descriptor_t& h) const
 {
     MCUT_ASSERT(h != null_halfedge());
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
     const halfedge_data_t& hd = m_halfedges[h];
     return hd.p;
 }
@@ -172,7 +172,7 @@ halfedge_descriptor_t hmesh_t::prev(const halfedge_descriptor_t& h) const
 halfedge_descriptor_t hmesh_t::next(const halfedge_descriptor_t& h) const
 {
     MCUT_ASSERT(h != null_halfedge());
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
     const halfedge_data_t& hd = m_halfedges[h];
     return hd.n;
 }
@@ -181,7 +181,7 @@ void hmesh_t::set_next(const halfedge_descriptor_t& h, const halfedge_descriptor
 {
     MCUT_ASSERT(h != null_halfedge());
     MCUT_ASSERT(nxt != null_halfedge());
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
     halfedge_data_t& hd = m_halfedges[h];
     hd.n = nxt;
     set_previous(nxt, h);
@@ -191,7 +191,7 @@ void hmesh_t::set_previous(const halfedge_descriptor_t& h, const halfedge_descri
 {
     MCUT_ASSERT(h != null_halfedge());
     MCUT_ASSERT(prev != null_halfedge());
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
     halfedge_data_t& hd = m_halfedges[h];
     hd.p = prev;
 }
@@ -199,7 +199,7 @@ void hmesh_t::set_previous(const halfedge_descriptor_t& h, const halfedge_descri
 edge_descriptor_t hmesh_t::edge(const halfedge_descriptor_t& h) const
 {
     MCUT_ASSERT(h != null_halfedge());
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
 #if ENABLE_EDGE_DESCRIPTOR_TRICK
     return edge_descriptor_t(h / 2);
 #else
@@ -211,7 +211,7 @@ edge_descriptor_t hmesh_t::edge(const halfedge_descriptor_t& h) const
 face_descriptor_t hmesh_t::face(const halfedge_descriptor_t& h) const
 {
     MCUT_ASSERT(h != null_halfedge());
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
     const halfedge_data_t& hd = m_halfedges[h];
     return hd.f;
 }
@@ -220,19 +220,19 @@ vertex_descriptor_t hmesh_t::vertex(const edge_descriptor_t e, const int v) cons
 {
     MCUT_ASSERT(e != null_edge());
     MCUT_ASSERT(v == 0 || v == 1);
-    MCUT_ASSERT((size_t)e < m_edges.size() /*m_edges.count(e) == 1*/);
+    MCUT_CHECK((size_t)e < m_edges.size() /*m_edges.count(e) == 1*/);
 #if ENABLE_EDGE_DESCRIPTOR_TRICK
     return target(halfedge_descriptor_t((e * 2) + v));
 #else
     const edge_data_t& ed = m_edges[e];
     const halfedge_descriptor_t h = ed.h;
-    MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+    MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
     const halfedge_data_t& hd = m_halfedges[h];
     vertex_descriptor_t v_out = hd.t; // assuming v ==0
 
     if (v == 1) {
         const halfedge_descriptor_t opp = hd.o;
-        MCUT_ASSERT((size_t)opp < m_halfedges.size() /*m_halfedges.count(opp) == 1*/);
+        MCUT_CHECK((size_t)opp < m_halfedges.size() /*m_halfedges.count(opp) == 1*/);
         const halfedge_data_t& ohd = m_halfedges[opp];
         v_out = ohd.t;
     }
@@ -262,7 +262,7 @@ halfedge_descriptor_t hmesh_t::halfedge(const edge_descriptor_t e, const int i) 
 {
     MCUT_ASSERT(i == 0 || i == 1);
     MCUT_ASSERT(e != null_edge());
-    MCUT_ASSERT((size_t)e < m_edges.size() /*m_edges.count(e) == 1*/);
+    MCUT_CHECK((size_t)e < m_edges.size() /*m_edges.count(e) == 1*/);
 #if ENABLE_EDGE_DESCRIPTOR_TRICK
     return halfedge_descriptor_t(e * 2 + i);
 #else
@@ -272,7 +272,7 @@ halfedge_descriptor_t hmesh_t::halfedge(const edge_descriptor_t e, const int i) 
     MCUT_ASSERT(h != null_halfedge());
 
     if (i == 1) {
-        MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+        MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
 
         const halfedge_data_t& hd = m_halfedges[h];
         h = hd.o;
@@ -288,10 +288,10 @@ halfedge_descriptor_t hmesh_t::halfedge(const edge_descriptor_t e, const int i) 
 // But this cache need to be invalidated if we delete and edge
 halfedge_descriptor_t hmesh_t::halfedge(const vertex_descriptor_t s, const vertex_descriptor_t t, bool strict_check) const
 {
-    MCUT_ASSERT((size_t)s < m_vertices.size()); // MCUT_ASSERT(m_vertices.count(s) == 1);
+    MCUT_CHECK((size_t)s < m_vertices.size()); // MCUT_ASSERT(m_vertices.count(s) == 1);
     const vertex_data_t& svd = m_vertices[s];
     const std::vector<halfedge_descriptor_t>& s_halfedges = svd.m_halfedges;
-    MCUT_ASSERT((size_t)t < m_vertices.size()); // MCUT_ASSERT(m_vertices.count(t) == 1);
+    MCUT_CHECK((size_t)t < m_vertices.size()); // MCUT_ASSERT(m_vertices.count(t) == 1);
     const vertex_data_t& tvd = m_vertices[t];
     const std::vector<halfedge_descriptor_t>& t_halfedges = tvd.m_halfedges;
 
@@ -364,7 +364,7 @@ vertex_descriptor_t hmesh_t::add_vertex(const double& x, const double& y, const 
         std::vector<vertex_descriptor_t>::iterator it = m_vertices_removed.begin(); // take the oldest unused slot (NOTE: important for user data mapping)
         vd = *it;
         m_vertices_removed.erase(it);
-        MCUT_ASSERT((size_t)vd < m_vertices.size()); // MCUT_ASSERT(m_vertices.find(vd) != m_vertices.cend());
+        MCUT_CHECK((size_t)vd < m_vertices.size()); // MCUT_ASSERT(m_vertices.find(vd) != m_vertices.cend());
         data_ptr = &m_vertices[vd];
     } else {
         vd = static_cast<vertex_descriptor_t>(number_of_vertices());
@@ -373,7 +373,7 @@ vertex_descriptor_t hmesh_t::add_vertex(const double& x, const double& y, const 
         // MCUT_ASSERT(ret.second == true);
         m_vertices.emplace_back(vertex_data_t());
 
-        MCUT_ASSERT((size_t)vd <= (m_vertices.size() - 1));
+        MCUT_CHECK((size_t)vd <= (m_vertices.size() - 1));
 
         data_ptr = &m_vertices[vd]; // &ret.first->second;
     }
@@ -401,7 +401,7 @@ halfedge_descriptor_t hmesh_t::add_edge(const vertex_descriptor_t v0, const vert
         std::vector<halfedge_descriptor_t>::iterator hIter = m_halfedges_removed.begin(); // take the oldest unused slot (NOTE: important for user data mapping)
         h0_idx = *hIter;
         m_halfedges_removed.erase(hIter);
-        MCUT_ASSERT((size_t)h0_idx < m_halfedges.size() /*m_halfedges.find(h0_idx) != m_halfedges.cend()*/);
+        MCUT_CHECK((size_t)h0_idx < m_halfedges.size() /*m_halfedges.find(h0_idx) != m_halfedges.cend()*/);
     }
 
     halfedge_data_t* halfedge0_data_ptr = nullptr;
@@ -424,7 +424,7 @@ halfedge_descriptor_t hmesh_t::add_edge(const vertex_descriptor_t v0, const vert
         std::vector<halfedge_descriptor_t>::iterator hIter = m_halfedges_removed.begin() /*+ (m_halfedges_removed.size() - 1)*/; // take the most recently removed
         h1_idx = *hIter;
         m_halfedges_removed.erase(hIter);
-        MCUT_ASSERT((size_t)h1_idx < m_halfedges.size() /*m_halfedges.find(h1_idx) != m_halfedges.cend()*/);
+        MCUT_CHECK((size_t)h1_idx < m_halfedges.size() /*m_halfedges.find(h1_idx) != m_halfedges.cend()*/);
     }
 
     halfedge_data_t* halfedge1_data_ptr = nullptr;
@@ -452,7 +452,7 @@ halfedge_descriptor_t hmesh_t::add_edge(const vertex_descriptor_t v0, const vert
         std::vector<edge_descriptor_t>::iterator eIter = m_edges_removed.begin(); // take the oldest unused slot (NOTE: important for user data mapping)
         e_idx = *eIter;
         m_edges_removed.erase(eIter);
-        MCUT_ASSERT((size_t)e_idx < m_edges.size() /*m_edges.find(e_idx) != m_edges.cend()*/);
+        MCUT_CHECK((size_t)e_idx < m_edges.size() /*m_edges.find(e_idx) != m_edges.cend()*/);
     }
 
     edge_data_t* edge_data_ptr = nullptr;
@@ -487,14 +487,14 @@ halfedge_descriptor_t hmesh_t::add_edge(const vertex_descriptor_t v0, const vert
     // update vertex incidence
 
     // v0
-    MCUT_ASSERT((size_t)v0 < m_vertices.size()); // MCUT_ASSERT(m_vertices.count(v0) == 1);
+    MCUT_CHECK((size_t)v0 < m_vertices.size()); // MCUT_ASSERT(m_vertices.count(v0) == 1);
     vertex_data_t& v0_data = m_vertices[v0];
     // MCUT_ASSERT();
     if (std::find(v0_data.m_halfedges.cbegin(), v0_data.m_halfedges.cend(), h1_idx) == v0_data.m_halfedges.cend()) {
         v0_data.m_halfedges.emplace_back(h1_idx); // halfedge whose target is v0
     }
     // v1
-    MCUT_ASSERT((size_t)v1 < m_vertices.size()); // MCUT_ASSERT(m_vertices.count(v1) == 1);
+    MCUT_CHECK((size_t)v1 < m_vertices.size()); // MCUT_ASSERT(m_vertices.count(v1) == 1);
     vertex_data_t& v1_data = m_vertices[v1];
     // MCUT_ASSERT();
     if (std::find(v1_data.m_halfedges.cbegin(), v1_data.m_halfedges.cend(), h0_idx) == v1_data.m_halfedges.cend()) {
@@ -520,7 +520,7 @@ face_descriptor_t hmesh_t::add_face(const std::vector<vertex_descriptor_t>& vi)
         new_face_idx = *fIter;
         m_faces_removed.erase(fIter); // slot is going to be used again
 
-        MCUT_ASSERT((size_t)new_face_idx < m_faces.size() /*m_faces.find(new_face_idx) != m_faces.cend()*/);
+        MCUT_CHECK((size_t)new_face_idx < m_faces.size() /*m_faces.find(new_face_idx) != m_faces.cend()*/);
     }
 
     face_data_t* face_data_ptr = reusing_removed_face_descr ? &m_faces[new_face_idx] : &new_face_data;
@@ -530,11 +530,11 @@ face_descriptor_t hmesh_t::add_face(const std::vector<vertex_descriptor_t>& vi)
     for (int i = 0; i < face_vertex_count; ++i) {
         const vertex_descriptor_t v0 = vi[i]; // i.e. src
 
-        MCUT_ASSERT(v0 != null_vertex());
+        MCUT_CHECK((size_t)v0 < m_vertices.size()); // NEOTKO_CLAY_TAG: also catches null_vertex()
 
         const vertex_descriptor_t v1 = vi[(i + 1) % face_vertex_count]; // i.e. tgt
 
-        MCUT_ASSERT(v1 != null_vertex());
+        MCUT_CHECK((size_t)v1 < m_vertices.size());
 
         // check if edge exists between v0 and v1 (using halfedges incident to either v0 or v1)
         // TODO: use the halfedge(..., true) function
@@ -581,12 +581,12 @@ face_descriptor_t hmesh_t::add_face(const std::vector<vertex_descriptor_t>& vi)
 
         if (connecting_edge_exists) // edge connecting v0 and v1
         {
-            MCUT_ASSERT((size_t)v1_h < m_halfedges.size() /*m_halfedges.count(v1_h) == 1*/);
+            MCUT_CHECK((size_t)v1_h < m_halfedges.size() /*m_halfedges.count(v1_h) == 1*/);
 
             v1_hd_ptr = &m_halfedges[v1_h];
         } else { // there exists no edge between v0 and v1, so we create it
             v1_h = add_edge(v0, v1);
-            MCUT_ASSERT((size_t)v1_h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+            MCUT_CHECK((size_t)v1_h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
             v1_hd_ptr = &m_halfedges[v1_h]; // add to vertex list since v1 is the target of h
         }
 
@@ -610,7 +610,7 @@ face_descriptor_t hmesh_t::add_face(const std::vector<vertex_descriptor_t>& vi)
     }
 
     if (!reusing_removed_face_descr) {
-        MCUT_ASSERT((size_t)new_face_idx == m_faces.size() /*m_faces.count(new_face_idx) == 0*/);
+        MCUT_CHECK((size_t)new_face_idx == m_faces.size() /*m_faces.count(new_face_idx) == 0*/);
         // m_faces.insert(std::make_pair(new_face_idx, *face_data_ptr));
         m_faces.emplace_back(*face_data_ptr);
     }
@@ -650,7 +650,7 @@ bool hmesh_t::is_insertable(const std::vector<vertex_descriptor_t>& vi) const
 
         if (connecting_edge_exists) // edge connecting v0 and v1
         {
-            MCUT_ASSERT((size_t)v1_h < m_halfedges.size() /*m_halfedges.count(v1_h) == 1*/);
+            MCUT_CHECK((size_t)v1_h < m_halfedges.size() /*m_halfedges.count(v1_h) == 1*/);
 
             const halfedge_data_t* const v1_hd_ptr = &m_halfedges[v1_h];
 
@@ -666,7 +666,7 @@ bool hmesh_t::is_insertable(const std::vector<vertex_descriptor_t>& vi) const
 const vec3& hmesh_t::vertex(const vertex_descriptor_t& vd) const
 {
     MCUT_ASSERT(vd != null_vertex());
-    MCUT_ASSERT((size_t)vd < m_vertices.size());
+    MCUT_CHECK((size_t)vd < m_vertices.size());
     const vertex_data_t& vdata = m_vertices[vd];
     return vdata.p;
 }
@@ -690,7 +690,7 @@ std::vector<vertex_descriptor_t> hmesh_t::get_vertices_around_face(const face_de
 
     for (int i = 0; i < (int)halfedges_on_face.size(); ++i) {
         const halfedge_descriptor_t h = halfedges_on_face[i];
-        // MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+        // MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
         // const halfedge_data_t& hd = m_halfedges[h];
         vertex_descriptors[i] = vertex_descriptor_t(prepend_offset + target(h) /*hd.t*/);
     }
@@ -741,7 +741,7 @@ void hmesh_t::get_vertices_around_vertex(std::vector<vertex_descriptor_t>& verti
 const std::vector<halfedge_descriptor_t>& hmesh_t::get_halfedges_around_face(const face_descriptor_t f) const
 {
     MCUT_ASSERT(f != null_face());
-    MCUT_ASSERT((size_t)f < m_faces.size() /*m_faces.count(f) == 1*/);
+    MCUT_CHECK((size_t)f < m_faces.size() /*m_faces.count(f) == 1*/);
     return m_faces[f].m_halfedges;
 }
 
@@ -756,11 +756,11 @@ const std::vector<face_descriptor_t> hmesh_t::get_faces_around_face(const face_d
     for (int i = 0; i < (int)halfedges_on_face.size(); ++i) {
 
         const halfedge_descriptor_t h = halfedges_on_face[i];
-        MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+        MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
         const halfedge_data_t& hd = m_halfedges[h];
 
         if (hd.o != null_halfedge()) {
-            MCUT_ASSERT((size_t)hd.o < m_halfedges.size() /*m_halfedges.count(hd.o) == 1*/);
+            MCUT_CHECK((size_t)hd.o < m_halfedges.size() /*m_halfedges.count(hd.o) == 1*/);
             const halfedge_data_t& ohd = m_halfedges[hd.o];
 
             if (ohd.f != null_face()) {
@@ -782,11 +782,11 @@ void hmesh_t::get_faces_around_face(std::vector<face_descriptor_t>& faces_around
     for (int i = 0; i < (int)halfedges_on_face.size(); ++i) {
 
         const halfedge_descriptor_t h = halfedges_on_face[i];
-        MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+        MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
         const halfedge_data_t& hd = m_halfedges[h];
 
         if (hd.o != null_halfedge()) {
-            MCUT_ASSERT((size_t)hd.o < m_halfedges.size() /*m_halfedges.count(hd.o) == 1*/);
+            MCUT_CHECK((size_t)hd.o < m_halfedges.size() /*m_halfedges.count(hd.o) == 1*/);
             const halfedge_data_t& ohd = m_halfedges[hd.o];
 
             if (ohd.f != null_face()) {
@@ -808,13 +808,13 @@ uint32_t hmesh_t::get_num_faces_around_face(const face_descriptor_t f, const std
 
         const halfedge_descriptor_t h = halfedges_on_face[i];
         
-        MCUT_ASSERT((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
+        MCUT_CHECK((size_t)h < m_halfedges.size() /*m_halfedges.count(h) == 1*/);
         
         const halfedge_data_t& hd = m_halfedges[h];
 
         if (hd.o != null_halfedge()) {
             
-            MCUT_ASSERT((size_t)hd.o < m_halfedges.size() /*m_halfedges.count(hd.o) == 1*/);
+            MCUT_CHECK((size_t)hd.o < m_halfedges.size() /*m_halfedges.count(hd.o) == 1*/);
             
             const halfedge_data_t& ohd = m_halfedges[hd.o];
 
@@ -829,7 +829,7 @@ uint32_t hmesh_t::get_num_faces_around_face(const face_descriptor_t f, const std
 const std::vector<halfedge_descriptor_t>& hmesh_t::get_halfedges_around_vertex(const vertex_descriptor_t v) const
 {
     MCUT_ASSERT(v != hmesh_t::null_vertex());
-    MCUT_ASSERT((size_t)v < m_vertices.size());
+    MCUT_CHECK((size_t)v < m_vertices.size());
     const vertex_data_t& vd = m_vertices[v];
     const std::vector<halfedge_descriptor_t>& incoming_halfedges = vd.m_halfedges;
     return incoming_halfedges;
@@ -909,6 +909,8 @@ void hmesh_t::remove_face(const face_descriptor_t f)
     MCUT_ASSERT(f != null_face());
     MCUT_ASSERT(std::find(m_faces_removed.cbegin(), m_faces_removed.cend(), f) == m_faces_removed.cend());
 
+    MCUT_CHECK((size_t)f < m_faces.size()); // NEOTKO_CLAY_TAG
+
     face_data_t& fd = m_faces[f];
 
     static thread_local std::vector<vertex_descriptor_t> face_vertices; // ... that are used by face
@@ -968,6 +970,7 @@ void hmesh_t::remove_halfedge(halfedge_descriptor_t h)
     MCUT_ASSERT(h != null_halfedge());
     MCUT_ASSERT(std::find(m_halfedges_removed.cbegin(), m_halfedges_removed.cend(), h) == m_halfedges_removed.cend());
 
+    MCUT_CHECK((size_t)h < m_halfedges.size()); // NEOTKO_CLAY_TAG
     halfedge_data_t& hd = m_halfedges[h];
 
     MCUT_ASSERT(hd.e == null_edge()); // there must not be an edge dependent on h if we are to remove h
@@ -1006,7 +1009,7 @@ void hmesh_t::remove_halfedge(halfedge_descriptor_t h)
     vertex_data_t& htd = m_vertices[hd.t];
     std::vector<halfedge_descriptor_t>::iterator hIter = std::find(htd.m_halfedges.begin(), htd.m_halfedges.end(), h);
 
-    MCUT_ASSERT(hIter != htd.m_halfedges.end()); // because not yet removed h
+    MCUT_CHECK(hIter != htd.m_halfedges.end()); // NEOTKO_CLAY_TAG: erase(end()) damages the heap
 
     htd.m_halfedges.erase(hIter); // remove association
 
@@ -1019,6 +1022,7 @@ void hmesh_t::remove_edge(const edge_descriptor_t e, bool remove_halfedges)
     MCUT_ASSERT(e != null_edge());
     MCUT_ASSERT(std::find(m_edges_removed.cbegin(), m_edges_removed.cend(), e) == m_edges_removed.cend());
 
+    MCUT_CHECK((size_t)e < m_edges.size()); // NEOTKO_CLAY_TAG
     edge_data_t& ed = m_edges[e];
     std::vector<halfedge_descriptor_t> halfedges = { ed.h, opposite(ed.h) }; // both halfedges incident to edge must be disassociated
 
@@ -1043,7 +1047,7 @@ void hmesh_t::remove_edge(const edge_descriptor_t e, bool remove_halfedges)
 void hmesh_t::remove_vertex(const vertex_descriptor_t v)
 {
     MCUT_ASSERT(v != null_vertex());
-    MCUT_ASSERT((size_t)v < m_vertices.size());
+    MCUT_CHECK((size_t)v < m_vertices.size());
     MCUT_ASSERT(std::find(m_vertices_removed.cbegin(), m_vertices_removed.cend(), v) == m_vertices_removed.cend());
     //MCUT_ASSERT(m_vertices[v].m_faces.empty());
     MCUT_ASSERT(m_vertices[v].m_halfedges.empty());

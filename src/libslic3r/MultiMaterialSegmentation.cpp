@@ -534,12 +534,27 @@ struct PaintedLineVisitor
 
     bool operator()(coord_t iy, coord_t ix)
     {
+        if (iy < 0 || ix < 0 ||
+            static_cast<size_t>(iy) >= grid.rows() ||
+            static_cast<size_t>(ix) >= grid.cols()) {
+                return false;
+        }
+
         // Called with a row and column of the grid cell, which is intersected by a line.
         auto         cell_data_range        = grid.cell_data_range(iy, ix);
+        const auto& contours = grid.contours();
         const Vec2d  v1                     = line_to_test.vector().cast<double>();
         const double v1_sqr_norm            = v1.squaredNorm();
         const double heuristic_thr_part     = line_to_test.length() + append_threshold;
         for (auto it_contour_and_segment = cell_data_range.first; it_contour_and_segment != cell_data_range.second; ++it_contour_and_segment) {
+            const size_t contour_idx = it_contour_and_segment->first;
+            const size_t segment_idx = it_contour_and_segment->second;
+
+            if (contour_idx >= contours.size())
+                continue;
+            if (segment_idx >= contours[contour_idx].num_segments())
+                continue;
+
             Line        grid_line         = grid.line(*it_contour_and_segment);
             const Vec2d v2                = grid_line.vector().cast<double>();
             double      heuristic_thr_sqr = Slic3r::sqr(heuristic_thr_part + grid_line.length());
@@ -1218,9 +1233,13 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
     int granularity = 1;
     for (size_t i = 0; i < print_object.num_printing_regions(); ++ i) {
         const PrintRegionConfig &config = print_object.printing_region(i).config();
-        max_top_layers    = std::max(max_top_layers, config.top_shell_layers.value);
-        max_bottom_layers = std::max(max_bottom_layers, config.bottom_shell_layers.value);
-        granularity       = std::max(granularity, std::max(config.top_shell_layers.value, config.bottom_shell_layers.value) - 1);
+        // Upstream Snapmaker 2.4.2: the color reaches top/bottom_color_penetration_layers into the object
+        // (no longer the shell count). Clamp to >= 1: 0 means "surface layer only".
+        const int top_penetration    = std::max(1, config.top_color_penetration_layers.value);
+        const int bottom_penetration = std::max(1, config.bottom_color_penetration_layers.value);
+        max_top_layers    = std::max(max_top_layers, top_penetration);
+        max_bottom_layers = std::max(max_bottom_layers, bottom_penetration);
+        granularity       = std::max(granularity, std::max(top_penetration, bottom_penetration) - 1);
     }
 
     // NEOTKO_PAINTERPRO_TAG (Idea A, s223) — painted-surface depth: the color projection loop below
@@ -1230,18 +1249,31 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
     // Per-color overrides (indexed by 1-based paint slot id, 0 = use global) take precedence.
     // See docs/FUTURE/SURFACE_ANCHOR_AND_CONTACT_DETECTION_RESEARCH.md §1.
     const int surface_depth_global = std::max(0, print_object.config().mmu_segmented_region_surface_depth.value);
+    // NEOTKO_PAINTERPRO_TAG 2_51 — the per-color table has a Top and a Bottom column. An empty
+    // Bottom list (files from before 2_51) makes the bottom follow the Top list, as it did then.
+    // A color at 0 falls back to the global surface depth (and, if that is 0 too, to the plain
+    // Snapmaker paint penetration of the region).
     const std::vector<int> &surface_depth_per_color = print_object.config().mmu_segmented_region_surface_depth_per_color.values;
-    auto surface_depth_for = [&surface_depth_per_color, surface_depth_global](size_t color_idx) -> int {
-        if (color_idx < surface_depth_per_color.size() && surface_depth_per_color[color_idx] > 0)
-            return std::min(surface_depth_per_color[color_idx], 20);
+    const std::vector<int> &bottom_depth_list       = print_object.config().mmu_segmented_region_bottom_depth_per_color.values;
+    const std::vector<int> &bottom_depth_per_color  = bottom_depth_list.empty() ? surface_depth_per_color : bottom_depth_list;
+    auto depth_from = [surface_depth_global](const std::vector<int> &list, size_t color_idx) -> int {
+        if (color_idx < list.size() && list[color_idx] > 0)
+            return std::min(list[color_idx], 20);
         return surface_depth_global;
     };
-    int max_surface_depth = surface_depth_global;
+    auto surface_depth_top_for = [&surface_depth_per_color, &depth_from](size_t color_idx) { return depth_from(surface_depth_per_color, color_idx); };
+    auto surface_depth_bottom_for = [&bottom_depth_per_color, &depth_from](size_t color_idx) { return depth_from(bottom_depth_per_color, color_idx); };
+    int max_top_depth = surface_depth_global, max_bottom_depth = surface_depth_global;
     for (int v : surface_depth_per_color)
-        max_surface_depth = std::max(max_surface_depth, std::min(v, 20));
+        max_top_depth = std::max(max_top_depth, std::min(v, 20));
+    for (int v : bottom_depth_per_color)
+        max_bottom_depth = std::max(max_bottom_depth, std::min(v, 20));
+    const int max_surface_depth = std::max(max_top_depth, max_bottom_depth);
     if (max_surface_depth > 0) {
-        max_top_layers    = std::max(max_top_layers, max_surface_depth + 1);
-        max_bottom_layers = std::max(max_bottom_layers, max_surface_depth + 1);
+        if (max_top_depth > 0)
+            max_top_layers    = std::max(max_top_layers, max_top_depth + 1);
+        if (max_bottom_depth > 0)
+            max_bottom_layers = std::max(max_bottom_layers, max_bottom_depth + 1);
         granularity       = std::max(granularity, max_surface_depth);
         if (NeoDebug::enabled(NeoDebug::PROFILE))
             NeoDebug::write(NeoDebug::PROFILE, "surface_depth active global=" + std::to_string(surface_depth_global) +
@@ -1410,8 +1442,9 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
                 if (outer_wall_line_width <= 0.)
                     outer_wall_line_width = Flow::auto_extrusion_width(frExternalPerimeter, float(nozzle_diameter));
                 out.extrusion_width     = std::max<float>(out.extrusion_width, outer_wall_line_width);
-                out.top_shell_layers    = std::max<int>(out.top_shell_layers, config.top_shell_layers);
-                out.bottom_shell_layers = std::max<int>(out.bottom_shell_layers, config.bottom_shell_layers);
+                // Upstream Snapmaker 2.4.2: paint penetration instead of the shell count.
+                out.top_shell_layers    = std::max<int>(out.top_shell_layers, std::max(1, config.top_color_penetration_layers.value));
+                out.bottom_shell_layers = std::max<int>(out.bottom_shell_layers, std::max(1, config.bottom_color_penetration_layers.value));
                 out.small_region_threshold = config.gap_infill_speed.values.front() > 0 ?
                                              // Gap fill enabled. Enable a single line of 1/2 extrusion width.
                                              0.5f * outer_wall_line_width :
@@ -1438,7 +1471,7 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
     tbb::parallel_for(tbb::blocked_range<size_t>(0, num_layers, granularity), [&granularity, &num_layers, &num_facets_states, &layer_color_stat, &top_raw, &triangles_by_color_top,
                                                                                &throw_on_cancel_callback, &input_expolygons, &bottom_raw, &triangles_by_color_bottom,
                                                                                &shell_triangles_by_color_top, &shell_triangles_by_color_bottom,
-                                                                               &depth_mask, &surface_depth_for](const tbb::blocked_range<size_t> &range) {
+                                                                               &depth_mask, &surface_depth_top_for, &surface_depth_bottom_for](const tbb::blocked_range<size_t> &range) {
         size_t group_idx   = range.begin() / granularity;
         size_t layer_idx_offset = (group_idx & 1) * num_layers;
         for (size_t layer_idx = range.begin(); layer_idx < range.end(); ++ layer_idx) {
@@ -1449,9 +1482,10 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
                 // can drill surface_depth layers deep even past the material's shell count. The loop
                 // with bound B covers distances 1..B-1 from the painted layer, hence depth + 1.
                 // Per-color: each paint slot resolves its own depth (0 = global fallback).
-                const int color_depth             = surface_depth_for(color_idx);
-                const int effective_top_shells    = color_depth > 0 ? std::max(stat.top_shell_layers, color_depth + 1) : stat.top_shell_layers;
-                const int effective_bottom_shells = color_depth > 0 ? std::max(stat.bottom_shell_layers, color_depth + 1) : stat.bottom_shell_layers;
+                const int top_depth               = surface_depth_top_for(color_idx);
+                const int bottom_depth            = surface_depth_bottom_for(color_idx);
+                const int effective_top_shells    = top_depth > 0 ? std::max(stat.top_shell_layers, top_depth + 1) : stat.top_shell_layers;
+                const int effective_bottom_shells = bottom_depth > 0 ? std::max(stat.bottom_shell_layers, bottom_depth + 1) : stat.bottom_shell_layers;
                 if (std::vector<Polygons> &top = top_raw[color_idx]; ! top.empty() && ! top[layer_idx].empty())
                     if (ExPolygons top_ex = union_ex(top[layer_idx]); ! top_ex.empty()) {
                         top_ex = neotko_tame_dense(std::move(top_ex), layer_idx, color_idx, "top");   // 12-nov-2026
@@ -1470,7 +1504,7 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
                                 // of the stock accumulated erode, which shrinks the shape one step per layer and
                                 // turns a deep projection into a pyramid. Stock behavior untouched when depth=0
                                 // and beyond the depth zone.
-                                const float used_offset = (color_depth > 0 && int(layer_idx) - last_idx <= color_depth)
+                                const float used_offset = (top_depth > 0 && int(layer_idx) - last_idx <= top_depth)
                                     ? -(stat.extrusion_spacing + stat.extrusion_width) : offset;
                                 layer_slices_trimmed = intersection_ex(layer_slices_trimmed, input_expolygons[last_idx]);
                                 ExPolygons last = opening_ex(intersection_ex(top_ex, offset_ex(layer_slices_trimmed, used_offset)), stat.small_region_threshold);
@@ -1478,7 +1512,7 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
                                     break;
                                 // NEOTKO_PAINTERPRO_TAG (Idea A) — capture the projected silhouette for
                                 // the solid-forcing pass (color_idx 0 is the "unknown"/base state, skip it).
-                                if (! depth_mask.empty() && color_idx > 0 && int(layer_idx) - last_idx <= color_depth)
+                                if (! depth_mask.empty() && color_idx > 0 && int(layer_idx) - last_idx <= top_depth)
                                     append(depth_mask[last_idx + layer_idx_offset], last);
                                 append(shell_triangles_by_color_top[color_idx][last_idx + layer_idx_offset], std::move(last));
                             }
@@ -1499,14 +1533,14 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
                                 offset -= (stat.extrusion_spacing + stat.extrusion_width);
                                 // NEOTKO_PAINTERPRO_TAG (Idea A) — straight projection within the depth zone,
                                 // mirror of the top loop above.
-                                const float used_offset = (color_depth > 0 && int(last_idx) - int(layer_idx) <= color_depth)
+                                const float used_offset = (bottom_depth > 0 && int(last_idx) - int(layer_idx) <= bottom_depth)
                                     ? -(stat.extrusion_spacing + stat.extrusion_width) : offset;
                                 layer_slices_trimmed = intersection_ex(layer_slices_trimmed, input_expolygons[last_idx]);
                                 ExPolygons last = opening_ex(intersection_ex(bottom_ex, offset_ex(layer_slices_trimmed, used_offset)), stat.small_region_threshold);
                                 if (last.empty())
                                     break;
                                 // NEOTKO_PAINTERPRO_TAG (Idea A) — mirror capture for bottom surfaces.
-                                if (! depth_mask.empty() && color_idx > 0 && int(last_idx) - int(layer_idx) <= color_depth)
+                                if (! depth_mask.empty() && color_idx > 0 && int(last_idx) - int(layer_idx) <= bottom_depth)
                                     append(depth_mask[last_idx + layer_idx_offset], last);
                                 append(shell_triangles_by_color_bottom[color_idx][last_idx + layer_idx_offset], std::move(last));
                             }

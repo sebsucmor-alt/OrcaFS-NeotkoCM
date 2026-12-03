@@ -240,6 +240,12 @@ public:
     GLGizmoPainterBase(GLCanvas3D& parent, const std::string& icon_filename, unsigned int sprite_id);
     ~GLGizmoPainterBase() override;
     void data_changed(bool is_serializing) override;
+    // NEOTKO_CLAY_TAG (19-nov): m_triangle_selectors holds one entry per MODEL PART, looked up by its
+    // position. Clay adds and removes parts with the painter open; until it is rebuilt, an index can point
+    // past the end (quiet on the Mac, a crash on Windows, "works again after reopening the painter").
+    // painter_in_sync() says whether the list still matches the object; painter_resync() rebuilds it now.
+    bool painter_in_sync() const;
+    bool painter_resync();
     virtual bool gizmo_event(SLAGizmoEventType action, const Vec2d& mouse_position, bool shift_down, bool alt_down, bool control_down);
     // 3-nov: Ctrl+Z on what is still on screen and not saved: the last Vector Brush stroke, or the
     // last point of a shape being drawn (same as Undo stroke / Undo point), not the project's last
@@ -589,6 +595,7 @@ protected:
     bool         sf_on() const { return (m_sf_tool == 1 && m_svg_zones.empty() && m_shape_nodes.empty() && !m_shape_draw_armed) ||
                                         (m_sf_tool == 2 && vector_brush_on() && !m_vb_eraser); }
     const AABBMesh *sf_mesh();
+    void sf_move_clicks(PaintDecal &d, const Eigen::Matrix3d &R, const Vec3d &pivot, double scale);   // NEOTKO_SURFACE_TAG
     bool         sf_ray(const Vec2d &mouse, Vec3d &a, Vec3d &dir) const;   // the mouse ray, object frame
     bool         sf_pick(const Vec2d &mouse, Vec3d &p, Vec3d &n);
     bool         sf_screen(const Vec3d &p, Vec2d &px) const;               // object point -> mouse coords

@@ -345,9 +345,9 @@ void GLGizmoMeshBoolean::on_render_input_window(float x, float y, float bottom_l
     {
         if (operate_button(_L("Union") + "##btn", enable_button)) {
             TriangleMesh temp_src_mesh = m_src.mv->mesh();
-            temp_src_mesh.transform(m_src.trafo);
+            temp_src_mesh.transform(m_src.trafo, true);
             TriangleMesh temp_tool_mesh = m_tool.mv->mesh();
-            temp_tool_mesh.transform(m_tool.trafo);
+            temp_tool_mesh.transform(m_tool.trafo, true);
             std::vector<TriangleMesh> temp_mesh_resuls;
             { const auto t_bool = std::chrono::steady_clock::now(); // NEOTKO_PAINTCARRY_TAG
             Slic3r::MeshBoolean::mcut::make_boolean(temp_src_mesh, temp_tool_mesh, temp_mesh_resuls, "UNION");
@@ -365,9 +365,9 @@ void GLGizmoMeshBoolean::on_render_input_window(float x, float y, float bottom_l
         m_imgui->bbl_checkbox(_L("Delete input"), m_diff_delete_input);
         if (operate_button(_L("Difference") + "##btn", enable_button)) {
             TriangleMesh temp_src_mesh = m_src.mv->mesh();
-            temp_src_mesh.transform(m_src.trafo);
+            temp_src_mesh.transform(m_src.trafo, true);
             TriangleMesh temp_tool_mesh = m_tool.mv->mesh();
-            temp_tool_mesh.transform(m_tool.trafo);
+            temp_tool_mesh.transform(m_tool.trafo, true);
             std::vector<TriangleMesh> temp_mesh_resuls;
             { const auto t_bool = std::chrono::steady_clock::now(); // NEOTKO_PAINTCARRY_TAG
             Slic3r::MeshBoolean::mcut::make_boolean(temp_src_mesh, temp_tool_mesh, temp_mesh_resuls, "A_NOT_B");
@@ -385,9 +385,9 @@ void GLGizmoMeshBoolean::on_render_input_window(float x, float y, float bottom_l
         m_imgui->bbl_checkbox(_L("Delete input"), m_inter_delete_input);
         if (operate_button(_L("Intersection") + "##btn", enable_button)) {
             TriangleMesh temp_src_mesh = m_src.mv->mesh();
-            temp_src_mesh.transform(m_src.trafo);
+            temp_src_mesh.transform(m_src.trafo, true);
             TriangleMesh temp_tool_mesh = m_tool.mv->mesh();
-            temp_tool_mesh.transform(m_tool.trafo);
+            temp_tool_mesh.transform(m_tool.trafo, true);
             std::vector<TriangleMesh> temp_mesh_resuls;
             { const auto t_bool = std::chrono::steady_clock::now(); // NEOTKO_PAINTCARRY_TAG
             Slic3r::MeshBoolean::mcut::make_boolean(temp_src_mesh, temp_tool_mesh, temp_mesh_resuls, "INTERSECTION");

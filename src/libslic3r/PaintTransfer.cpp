@@ -496,7 +496,7 @@ bool copy_painting(const ModelVolume &source, ModelVolume &target, const std::ve
     return true;
 }
 
-void set_mesh_keep_painting(ModelVolume &volume, TriangleMesh &&mesh)
+void set_mesh_keep_painting(ModelVolume &volume, TriangleMesh &&mesh, float reach)
 {
     if (! has_painting(volume)) {
         volume.set_mesh(std::move(mesh));
@@ -514,7 +514,7 @@ void set_mesh_keep_painting(ModelVolume &volume, TriangleMesh &&mesh)
     volume.set_mesh(std::move(mesh));
 
     const std::vector<int> facet_map = FacetMatcher(old->mesh().its).match(volume.mesh().its);
-    Transfer(std::vector<Source>{ src }).to(volume, volume.get_matrix(), src.filament, &facet_map);
+    Transfer(std::vector<Source>{ src }).to(volume, volume.get_matrix(), src.filament, &facet_map, reach);
 }
 
 } // namespace PaintTransfer

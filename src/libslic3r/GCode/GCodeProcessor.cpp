@@ -966,6 +966,10 @@ void GCodeProcessor::apply_config(const DynamicPrintConfig& config)
     }
 
     // BBS
+    // Resize to the extruder count before copying, so per-slot colours from
+    // the G-code config block have slots to land in.
+    m_result.extruder_colors.resize(m_result.extruders_count);
+
     const ConfigOptionStrings* filament_colour = config.option<ConfigOptionStrings>("filament_colour");
     // NEOTKO 20-oct-2026: al abrir un G-code desde fichero extruder_colors llega VACÍO aquí, así que la
     // comparación de tamaños de abajo nunca casaba y todo salía #FF8000 (Cube_PLA de Discord: 4 colores
@@ -976,12 +980,6 @@ void GCodeProcessor::apply_config(const DynamicPrintConfig& config)
         for (size_t i = 0; i < m_result.extruder_colors.size(); ++i) {
             if (m_result.extruder_colors[i].empty())
                 m_result.extruder_colors[i] = filament_colour->values[i];
-        }
-    }
-
-    if (m_result.extruder_colors.size() < m_result.extruders_count) {
-        for (size_t i = m_result.extruder_colors.size(); i < m_result.extruders_count; ++i) {
-            m_result.extruder_colors.emplace_back(std::string());
         }
     }
 

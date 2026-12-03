@@ -53,6 +53,45 @@ GLGizmoPainterBase::~GLGizmoPainterBase()
         s_sphere.reset();
 }
 
+static size_t painter_model_parts(const ModelObject *mo)
+{
+    size_t n = 0;
+    if (mo != nullptr)
+        for (const ModelVolume *mv : mo->volumes)
+            if (mv->is_model_part())
+                ++n;
+    return n;
+}
+
+bool GLGizmoPainterBase::painter_in_sync() const
+{
+    const ModelObject *mo = m_c->selection_info() ? m_c->selection_info()->model_object() : nullptr;
+    if (mo == nullptr)
+        return false;
+    if (painter_model_parts(mo) != m_triangle_selectors.size())
+        return false;
+    for (const auto &ts : m_triangle_selectors)
+        if (!ts)
+            return false;
+    return true;
+}
+
+bool GLGizmoPainterBase::painter_resync()
+{
+    if (painter_in_sync())
+        return true;
+    const ModelObject *mo = m_c->selection_info() ? m_c->selection_info()->model_object() : nullptr;
+    if (mo == nullptr || m_state != On)
+        return false;
+    NeoDebug::write(NeoDebug::COLORSTITCH, "[PAINTER] parts list out of date (" + std::to_string(painter_model_parts(mo)) + " parts, " +
+                                               std::to_string(m_triangle_selectors.size()) + " in the painter): rebuilt");
+    update_from_model_object(false);
+    m_old_mo_id        = mo->id();
+    m_old_volumes_size = mo->volumes.size();
+    m_schedule_update  = false;
+    return painter_in_sync();
+}
+
 void GLGizmoPainterBase::data_changed(bool is_serializing)
 {
     if (m_state != On)
@@ -60,8 +99,10 @@ void GLGizmoPainterBase::data_changed(bool is_serializing)
 
     const ModelObject* mo = m_c->selection_info() ? m_c->selection_info()->model_object() : nullptr;
     const Selection &  selection = m_parent.get_selection();
+    // NEOTKO_CLAY_TAG: also when the number of MODEL parts changed (Clay can swap a negative for a raised
+    // part and keep the total), and whenever the list does not match the object.
     if (mo && selection.is_from_single_instance()
-     && (m_schedule_update || mo->id() != m_old_mo_id || mo->volumes.size() != m_old_volumes_size))
+     && (m_schedule_update || mo->id() != m_old_mo_id || mo->volumes.size() != m_old_volumes_size || !painter_in_sync()))
     {
         //BBS: add logic to distinguish the first_time_update and later_update
         update_from_model_object(!m_schedule_update);
@@ -108,6 +149,9 @@ void GLGizmoPainterBase::render_triangles(const Selection& selection) const
     // BBS: to improve the random white pixel issue
     glsafe(::glDisable(GL_CULL_FACE));
 
+    // NEOTKO_CLAY_TAG: never index the parts list past its end (see painter_in_sync).
+    if (!const_cast<GLGizmoPainterBase *>(this)->painter_resync())
+        return;
     const ModelObject* mo = m_c->selection_info()->model_object();
     int                mesh_id = -1;
     for (const ModelVolume* mv : mo->volumes) {
@@ -503,7 +547,37 @@ void GLGizmoPainterBase::decal_turn_scale(size_t idx, const PaintDecal &start, d
     PaintDecal d = start;
     d.lin = { A2(0, 0), A2(0, 1), A2(1, 0), A2(1, 1) };
     d.off = { off2.x(), off2.y() };
+    if (!start.surface.empty()) {   // NEOTKO_SURFACE_TAG — turn / size the drawn line too, about its own middle
+        Vec3d mid = Vec3d::Zero();
+        for (const PaintSurfaceClick &k : start.surface.clicks)
+            mid += Vec3d(k.p[0], k.p[1], k.p[2]);
+        mid /= double(start.surface.clicks.size());
+        const Vec3d axis = Vec3d(start.dir[0], start.dir[1], start.dir[2]).normalized();
+        sf_move_clicks(d, Eigen::AngleAxisd(rad, axis).toRotationMatrix(), mid, factor);
+    }
     mo->paint_decals[idx] = d;
+}
+
+// NEOTKO_SURFACE_TAG (19-nov, Pikachu): moving, turning or sizing a decal changed its centre / frame but not the
+// clicks of a line drawn On surface, and Clay / Surface Effects build from the clicks: the shape came back where it
+// was drawn. The clicks now follow (R about `pivot`, then `scale`) and are pasted on the surface again.
+void GLGizmoPainterBase::sf_move_clicks(PaintDecal &d, const Eigen::Matrix3d &R, const Vec3d &pivot, double scale)
+{
+    if (d.surface.empty())
+        return;
+    const AABBMesh *aabb = sf_mesh();
+    auto v3 = [](const std::array<double, 3> &a) { return Vec3d(a[0], a[1], a[2]); };
+    auto ar = [](const Vec3d &v) { return std::array<double, 3>{ v.x(), v.y(), v.z() }; };
+    for (PaintSurfaceClick &k : d.surface.clicks) {
+        Vec3d p = pivot + scale * (R * (v3(k.p) - pivot));
+        Vec3d n = R * v3(k.n);
+        if (aabb != nullptr)
+            paint_surface_paste(*aabb, p, n, 10.);
+        k.p   = ar(p);
+        k.n   = ar(n);
+        k.out = ar(scale * (R * v3(k.out)));
+        k.in  = ar(scale * (R * v3(k.in)));
+    }
 }
 
 bool GLGizmoPainterBase::mouse_on_object(const Vec2d &mouse, Vec3d &obj_pt)
@@ -3284,6 +3358,8 @@ bool GLGizmoPainterBase::vb_save()
 
 bool GLGizmoPainterBase::gizmo_event(SLAGizmoEventType action, const Vec2d& mouse_position, bool shift_down, bool alt_down, bool control_down)
 {
+    if (!painter_resync())   // NEOTKO_CLAY_TAG: a stroke on a stale parts list writes past its end
+        return false;
     if (sf_on()) {   // NEOTKO_SURFACE_TAG — Line On surface: off the object the camera stays free
         auto v3 = [](const std::array<double, 3> &a) { return Vec3d(a[0], a[1], a[2]); };
         auto put = [](std::array<double, 3> &a, const Vec3d &v) { a = { v.x(), v.y(), v.z() }; };
@@ -3666,6 +3742,7 @@ bool GLGizmoPainterBase::gizmo_event(SLAGizmoEventType action, const Vec2d& mous
                     d.centre = { c.x(), c.y(), c.z() };
                     d.dir    = { dn.x(), dn.y(), dn.z() };
                     d.up     = { up.x(), up.y(), up.z() };
+                    sf_move_clicks(d, R, pivot, 1.);   // NEOTKO_SURFACE_TAG — the line goes with it (19-nov)
                     mo->paint_decals[size_t(m_decal_drag)] = d;
                 }
             }

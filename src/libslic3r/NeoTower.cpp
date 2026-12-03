@@ -7,6 +7,7 @@
 #include "NeoTowerPure.hpp"  // NEOTKO_NEOTOWER_TAG s205 (Fase 2) — pure helpers (testable scope)
 
 #include "libslic3r/Print.hpp"             // Print, PrintObject, MultiPassSubLayer
+#include "libslic3r/Geometry.hpp"          // deg2rad (first_layer_corners)
 #include "libslic3r/SurfacePassKind.hpp"   // NEOTKO_SANDWICH_TAG — SurfacePassKind enum (== PathBlend)
 #include "libslic3r/PathBlendRuntime.hpp"  // NEOTKO_PATHBLEND_TAG — PathBlendSchedulerRuntime
 #include "libslic3r/PrintConfig.hpp"       // PrintConfig, PrintRegionConfig
@@ -208,6 +209,40 @@ float NeoTower::box_drawer_extra_width(const PrintConfig& config)
                              ? 0.4f
                              : static_cast<float>(config.nozzle_diameter.values.front());
     return 2.f * nozzle * 1.25f;
+}
+
+// NEOTKO_NEOTOWER_TAG — independencia de torres (18-nov-2026). Cuerpo movido LITERAL desde
+// Print::first_layer_wipe_tower_corners (Print.cpp), con el cono de NeoWipeTower (misma fórmula
+// que WipeTower2::get_wipe_tower_cone_base, comprobado 15-nov). Mismo resultado que antes.
+Points NeoTower::first_layer_corners(const PrintConfig& m_config, double tower_depth, double tower_height,
+                                     double brim_width, int m_plate_index, const Vec3d& m_origin)
+{
+    Points corners;
+    double width = m_config.prime_tower_width + NeoTower::box_drawer_extra_width(m_config) + 2*brim_width;
+    double depth = tower_depth + 2*brim_width;
+    Vec2d pt0(-brim_width, -brim_width);
+
+    // First the corners.
+    std::vector<Vec2d> pts = { pt0,
+                               Vec2d(pt0.x()+width, pt0.y()),
+                               Vec2d(pt0.x()+width, pt0.y()+depth),
+                               Vec2d(pt0.x(),pt0.y()+depth)
+                             };
+
+    // Now the stabilization cone.
+    Vec2d center = (pts[0] + pts[2])/2.;
+    const auto [cone_R, cone_x_scale] = NeoWipeTower::get_wipe_tower_cone_base(m_config.prime_tower_width + NeoTower::box_drawer_extra_width(m_config), tower_height, tower_depth, m_config.wipe_tower_cone_angle);
+    double r = cone_R + brim_width;
+    for (double alpha = 0.; alpha<2*M_PI; alpha += M_PI/20.)
+        pts.emplace_back(center + r*Vec2d(std::cos(alpha)/cone_x_scale, std::sin(alpha)));
+
+    for (Vec2d& pt : pts) {
+        pt = Eigen::Rotation2Dd(Geometry::deg2rad(m_config.wipe_tower_rotation_angle.value)) * pt;
+        //Orca: offset the wipe tower to the plate origin
+        pt += Vec2d(m_config.wipe_tower_x.get_at(m_plate_index) + m_origin(0), m_config.wipe_tower_y.get_at(m_plate_index) + m_origin(1));
+        corners.emplace_back(Point(scale_(pt.x()), scale_(pt.y())));
+    }
+    return corners;
 }
 
 // ---------------------------------------------------------------------------
@@ -747,6 +782,13 @@ void NeoTower::collect_all_events(const Print& print)
                 if (rot_it != rotated_ext.end())
                     std::rotate(rotated_ext.begin(), rot_it, rotated_ext.end());
             }
+            // 25-nov-2026 — same filter as the Classic tower (Print.cpp) and the emission (GCode.cpp):
+            // tools that only print in sub-layer passes on this layer are not nominal tool changes.
+            // Without it the private tower planned changes the emission never does, the sequence
+            // drifted and the emission fell back to direct, unpurged switches.
+            rotated_ext.erase(std::remove_if(rotated_ext.begin(), rotated_ext.end(),
+                                             [&](unsigned int e) { return int(e) != current_tool && lt.only_in_passes(e); }),
+                              rotated_ext.end());
             // NEOTKO_NEOTOWER_TAG — s78 diag (perimeter-color bug): log the rotated
             // order + the free-first current_tool so we can confirm whether a real
             // wall TC is being skipped because its tool collides with the preceding

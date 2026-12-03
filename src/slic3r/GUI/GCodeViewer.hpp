@@ -1791,7 +1791,7 @@ private:
     float        m_lupa_side    = 220.f;   // medio lado del cuadro del centro, en puntos de pantalla
     // 7-nov-2026 — escenas de luz, zona marcada a mano y pausa de RealColor (petición de Neotko).
     bool         m_lupa_pigment = true;    // 10-nov-2026: el pigmento absorbe por canal (Input::pigment)
-    float        m_lupa_td_scale = 0.33f;  // 7-nov-2026: TD × para la Lupa (0,33 = ÷3: el amarillo 9,5 casó con la foto así)
+    float        m_lupa_td_scale = 1.0f;   // 15-nov-2026: 1 = TD tal cual (el antiguo 0,33 era el apaño de la unión entre capas)
     int          m_lupa_light   = 0;       // 0 U1 right · 1 U1 left · 2 U1 both · 3 Studio · 4 Lightbox · 5 Daylight · 6 Backlight
     bool         m_lupa_marking = false;   // arrastrando para marcar la zona
     bool         m_lupa_drag    = false;

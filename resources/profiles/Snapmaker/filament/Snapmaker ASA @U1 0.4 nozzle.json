@@ -51,10 +51,7 @@
     "3"
   ],
   "filament_max_volumetric_speed": ["15", "22"],
-  "filament_minimal_purge_on_wipe_tower": [
-    "50",
-    "15"
-  ],
+  "filament_minimal_purge_on_wipe_tower": ["15", "15"],
   "filament_multitool_ramming": [
     "1"
   ],
@@ -131,9 +128,7 @@
   "filament_wipe_distance": [
     "nil"
   ],
-  "hot_plate_temp": [
-    "110"
-  ],
+  "hot_plate_temp": ["100"],
   "pellet_flow_coefficient": [
     "0.4157"
   ],

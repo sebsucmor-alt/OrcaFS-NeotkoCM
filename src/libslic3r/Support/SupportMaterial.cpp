@@ -543,6 +543,7 @@ void PrintObjectSupportMaterial::generate(PrintObject &object)
 	SupportGeneratorLayersPtr empty_layers;
     auto [interface_layers, base_interface_layers] = generate_interface_layers(*m_object_config, m_support_params, bottom_contacts, top_contacts, empty_layers, empty_layers, intermediate_layers, layer_storage);
 
+
     BOOST_LOG_TRIVIAL(info) << "Support generator - Creating raft";
 
     // If raft is to be generated, the 1st top_contact layer will contain the 1st object layer silhouette with holes filled.
@@ -3065,7 +3066,7 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
     // sigue siendo de cada zona porque el reparto sólo toca el área IMPRESA, nunca el acumulador.
     static const std::set<std::string> zone_editor_keys {
         "neotko_support_zone_gesture", "neotko_zone_lean_deg", "neotko_zone_roof_only",
-        "neotko_zone_solid", "neotko_zone_land_only" };
+        "neotko_zone_solid", "neotko_zone_land_only", "neotko_zone_legs" };
     auto same_recipe = [](const ModelVolume *a, const ModelVolume *b) {
         if (a == nullptr || b == nullptr)
             return false;
@@ -3153,6 +3154,10 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
     std::vector<char>                   zone_guided(zones.size(), char(0));
     std::vector<int>                    zone_top_layer(zones.size(), -1);
     std::vector<int>                    zone_stump_top(zones.size(), -1);
+    // NEOTKO_SUPPORTZONES_TAG s344f — LAS PATAS (Choose, `zones[zi].legs`). Una por tocón, cada una
+    // con su PROPIO acarreo: si se guardaran unidas, al bajar se solaparían y el reparto por
+    // cercanía las volvería a cortar por la mitad. Vacío hasta la primera capa guiada.
+    std::vector<std::vector<Polygons>>  zone_legs(zones.size());
     for (size_t zi = 0; zi < zones.size(); ++ zi) {
         const std::vector<Polygons> &zs = zones[zi].slices;
         for (int i = int(zs.size()) - 1; i >= 0; -- i)
@@ -3243,11 +3248,24 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
         if (ro != nullptr && ro->value)
             zone_roof_only[zi] = char(1);
     }
-    auto zone_seeds_section = [&zones, &zone_roof_only](size_t zi, size_t layer_id) -> bool {
+    // NEOTKO_SUPPORTZONES_TAG s344e — P1 DE LA AUDITORÍA (docs/WIP/SUPPORT_ZONES_AUDITORIA_27NOV.md §1).
+    // 🔑 `roof_only` hacía DOS cosas: (a) sembrar la sección del bloque en sus capas de techo, y (b)
+    // cambiar el contacto clásico por «sólo en el techo» (`SupportAnnotations`). En s301b se apagó
+    // la clave entera por culpa de (b) —techos dentro del muro— y con ella se fue (a), que era lo
+    // que hacía que la zona imprimiera LO DIBUJADO y no sólo el contacto. Toda zona hecha por el
+    // gizmo (lleva gesto) recupera (a); (b) sigue apagada. La siembra resta `lslices + gap_xy`
+    // más abajo, así que no puede entrar en la pieza.
+    std::vector<char> zone_gizmo(zones.size(), char(0));
+    for (size_t zi = 0; zi < zones.size(); ++ zi)
+        if (zones[zi].model_volume != nullptr
+            && (zones[zi].model_volume->config.has("neotko_support_zone_gesture")
+                || zones[zi].model_volume->config.has("neotko_zone_lean_deg")))   // desbloqueada: sin gesto, con ángulo
+            zone_gizmo[zi] = char(1);
+    auto zone_seeds_section = [&zones, &zone_roof_only, &zone_gizmo](size_t zi, size_t layer_id) -> bool {
         if (layer_id >= zones[zi].slices.size() || zones[zi].slices[layer_id].empty())
             return false;
         return zones[zi].solid
-            || (zone_roof_only[zi] != 0 && layer_id < zones[zi].roof_layer.size()
+            || ((zone_roof_only[zi] != 0 || zone_gizmo[zi] != 0) && layer_id < zones[zi].roof_layer.size()
                 && zones[zi].roof_layer[layer_id] != 0);
     };
     // NEOTKO_SUPPORTZONES_TAG s299 — EL FRENO SE INVIERTE, y con él se cae el §3 del plan.
@@ -3402,6 +3420,8 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
                     continue;
                 }
 
+                // s344e — aquí estuvo «HEREDA LA SECCIÓN DIBUJADA» (27-nov). Lo sustituye la siembra
+                // en el techo de `zone_seeds_section` (P1), que además resta el objeto con su hueco.
                 // El reparto: cada tocón se lleva los puntos que le caen más cerca (su celda de
                 // Voronoi), y ESE trozo es el que se mueve hacia él. El porqué de repartir el plano
                 // en vez de la lista de islas está con `support_stump_cell()`: el interior del
@@ -3422,7 +3442,15 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
                 size_t   n_clamped  = 0;
                 size_t   n_parts    = 0;
                 for (size_t si = 0; si < centres.size(); ++ si) {
-                    Polygons part = (centres.size() == 1)
+                    // s344f — en modo patas, la primera capa guiada COPIA la columna para cada
+                    // tocón (el trípode que él pidió: «patas que crecen hasta el cambio de
+                    // ángulo»), y a partir de ahí cada pata baja con lo suyo. Sin patas, el reparto
+                    // de siempre: cada tocón se lleva lo que le cae más cerca.
+                    const bool legs = zones[zi].legs && centres.size() > 1;
+                    if (legs && zone_legs[zi].size() != centres.size())
+                        zone_legs[zi].assign(centres.size(), projection);
+                    Polygons part = legs ? zone_legs[zi][si]
+                        : (centres.size() == 1)
                         ? projection
                         : intersection(projection, support_stump_cell(centres, si, bb));
                     if (part.empty())
@@ -3474,8 +3502,14 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
                         //
                         // ⛔ Y sólo cuando YA lo pisa. Unir el tocón antes sería hacer aparecer un
                         // trozo de columna en el aire, a un lado y sin nada encima.
+                        // NEOTKO_SUPPORTZONES_TAG s344c — Y SE ABRE AL RITMO DE LA INCLINACIÓN.
+                        // 🔑 Antes se le daba el tocón ENTERO en la primera capa que lo pisaba: la
+                        // rama pasaba de su ancho al del tocón de golpe (el «corte muy seco» del
+                        // 27-nov). Ahora dentro del tocón crece `d_max` por capa, el mismo
+                        // presupuesto que la inclinación: un pie acampanado a ese ángulo, tipo
+                        // árbol, que converge igual al tocón y ahí se queda.
                         if (! intersection(part, stump).empty())
-                            s = union_(s, stump);
+                            s = union_(s, intersection(stump, offset(part, float(corridor_d_max))));
                         // Y nunca por debajo de dos extrusiones de ancho: un área que no puede
                         // converger en un tocón —un anillo alrededor de un agujero, por ejemplo—
                         // se estrecharía si no hasta desaparecer, que es la muerte por hambre de
@@ -3486,6 +3520,8 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
                             shrink_max = std::max(shrink_max, d_shrink);
                         }
                     }
+                    if (legs)
+                        zone_legs[zi][si] = part;
                     polygons_append(moved, std::move(part));
                 }
                 // ⚠️ NO hay `intersection` en este tramo, a diferencia de las dos ramas de abajo:
@@ -3661,6 +3697,17 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
                 // translating would empty the column as soon as the block leans; dilating and
                 // clipping would instead fatten it until it fills the whole corridor.
                 projection = intersection(projection, corridor_here);
+                // NEOTKO_SUPPORTZONES_TAG s344f — Y CRECE HACIA LO DIBUJADO, al ritmo de la inclinación.
+                // 🔑 Visto por él en Square: el pilar dibujado se abre hacia abajo y el impreso bajaba
+                // del mismo ancho, porque aquí sólo se recortaba —nunca crecía—. Ahora, en las zonas
+                // del gizmo, la columna gana como mucho `d_max` por capa hacia la sección dibujada
+                // (restada la pieza con su hueco): un cono al ángulo de la zona, como el pie del tocón.
+                if (zone_gizmo[zi] != 0 && ! projection.empty()) {
+                    const Polygons drawn = diff(corridor_here,
+                                                offset(layer.lslices, float(scale_(m_support_params.gap_xy))));
+                    if (! drawn.empty())
+                        projection = union_(projection, intersection(drawn, expand(projection, float(corridor_d_max))));
+                }
                 const double area_after = area(projection);
                 CORRIDOR_LOG("[CORRIDOR] layer=" << layer_id << " z=" << layer.print_z
                     << " zona=" << zones[zi].priority << " islas=1"
@@ -4705,6 +4752,15 @@ void PrintObjectSupportMaterial::trim_support_layers_by_object(
                     const Layer &object_layer = *object.layers()[i];
                     if (object_layer.bottom_z() > support_layer.print_z + gap_extra_above - EPSILON)
                         break;
+
+                    // Skip the object layer directly supported by this top contact layer: its lslices
+                    // cover the overhang itself, so trimming by it would cut away the contact area.
+                    // With variable layer heights the synchronised gap is shorter than the configured
+                    // gap, so this layer used to fall inside the trimming window and removed ~80% of
+                    // the contact surface.
+                    if (support_layer.layer_type == SupporLayerType::TopContact &&
+                        i == support_layer.idx_object_layer_above)
+                        continue;
 
                     bool is_overlap = is_layers_overlap(support_layer, object_layer);
                     for (const ExPolygon& expoly : object_layer.lslices) {

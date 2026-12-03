@@ -34,9 +34,7 @@
     "3"
   ],
   "filament_max_volumetric_speed": ["16", "18"],
-  "filament_minimal_purge_on_wipe_tower": [
-    "30"
-  ],
+  "filament_minimal_purge_on_wipe_tower": ["15", "15"],
   "filament_multitool_ramming": [
     "1"
   ],
@@ -67,12 +65,8 @@
   "filament_z_hop_types": [
     "Slope Lift"
   ],
-  "graphic_effect_plate_temp": [
-    "65"
-  ],
-  "graphic_effect_plate_temp_initial_layer": [
-    "65"
-  ],
+  "graphic_effect_plate_temp": ["70"],
+  "graphic_effect_plate_temp_initial_layer": ["70"],
   "hot_plate_temp_initial_layer": [
     "65"
   ],

@@ -1074,6 +1074,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     // unused). Entry 0/absent = fall back to the scalar (global) key above.
     ((ConfigOptionInts,                mmu_segmented_region_extra_walls_per_color))
     ((ConfigOptionInts,                mmu_segmented_region_surface_depth_per_color))
+    ((ConfigOptionInts,                mmu_segmented_region_bottom_depth_per_color))   // NEOTKO_PAINTERPRO_TAG 2_51
     ((ConfigOptionFloat,               raft_contact_distance))
     ((ConfigOptionFloat,               raft_expansion))
     ((ConfigOptionPercent,             raft_first_layer_density))
@@ -1103,6 +1104,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionInt,                 support_interface_bottom_layers))
     // Spacing between interface lines (the hatching distance). Set zero to get a solid interface.
     ((ConfigOptionFloat,               support_interface_spacing))
+    ((ConfigOptionFloat,                support_interface_min_area))   // Upstream Snapmaker 2.4.2
     ((ConfigOptionFloats,              support_interface_speed))
     ((ConfigOptionEnum<SupportMaterialPattern>, support_base_pattern))
     ((ConfigOptionEnum<SupportMaterialInterfacePattern>, support_interface_pattern))
@@ -1183,6 +1185,11 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionPercent,            tree_support_top_rate))
     ((ConfigOptionFloat,              tree_support_branch_diameter_organic))
     ((ConfigOptionFloat,              tree_support_branch_angle_organic))
+    // Snapmaker: Support transition layer parameters (Upstream Snapmaker 2.4.2)
+    ((ConfigOptionInt,                tree_support_transition_layers))
+    ((ConfigOptionBool,               support_transition_perimeter))
+    ((ConfigOptionFloats,             support_transition_speed))
+    ((ConfigOptionFloatOrPercent,     support_transition_flow_ratio))
     ((ConfigOptionEnum<GapFillTarget>,gap_fill_target))
     ((ConfigOptionFloat,              min_length_factor))
 
@@ -1194,6 +1201,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionFloats,             initial_layer_acceleration))
     ((ConfigOptionFloatsOrPercents,   bridge_acceleration))
     ((ConfigOptionFloats,             travel_acceleration))
+    ((ConfigOptionFloatOrPercent,     first_layer_travel_acceleration))
     ((ConfigOptionFloatsOrPercents,   sparse_infill_acceleration))
     ((ConfigOptionFloatsOrPercents,   internal_solid_infill_acceleration))
 
@@ -1204,6 +1212,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionFloats,             top_surface_jerk))
     ((ConfigOptionFloats,             initial_layer_jerk))
     ((ConfigOptionFloats,             travel_jerk))
+    ((ConfigOptionFloatOrPercent,     first_layer_travel_jerk))
     ((ConfigOptionBool,               precise_z_height))
     ((ConfigOptionFloats,             default_junction_deviation))
         
@@ -1315,6 +1324,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     PrintRegionConfigBase,
 
     ((ConfigOptionInt,                  bottom_shell_layers))
+    ((ConfigOptionInt,                  bottom_color_penetration_layers))   // Upstream Snapmaker 2.4.2
     ((ConfigOptionFloat,                bottom_shell_thickness))
     ((ConfigOptionFloat,                bridge_angle))
     ((ConfigOptionFloat,                internal_bridge_angle)) // ORCA: Internal bridge angle override
@@ -1360,6 +1370,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionFloatOrPercent,       sparse_infill_line_width))
     ((ConfigOptionPercent,              infill_wall_overlap))
     ((ConfigOptionPercent,              top_bottom_infill_wall_overlap))
+    ((ConfigOptionFloatOrPercent,       external_infill_margin))   // Upstream Snapmaker 2.4.2
     ((ConfigOptionFloats,               sparse_infill_speed))
     ((ConfigOptionPercent, skeleton_infill_density))
     ((ConfigOptionPercent, skin_infill_density))
@@ -1396,6 +1407,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionBool, detect_thin_wall))
     ((ConfigOptionFloatOrPercent, top_surface_line_width))
     ((ConfigOptionInt, top_shell_layers))
+    ((ConfigOptionInt, top_color_penetration_layers))   // Upstream Snapmaker 2.4.2
     ((ConfigOptionFloat, top_shell_thickness))
     ((ConfigOptionFloats, top_surface_speed))
     //BBS
@@ -1707,6 +1719,7 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
     ((ConfigOptionBool,    neotko_zone_roof_only))         // NEOTKO_SUPPORTZONES_TAG s299c
     ((ConfigOptionBool,    neotko_zone_solid))             // NEOTKO_SUPPORTZONES_TAG s299c
     ((ConfigOptionBool,    neotko_zone_land_only))         // NEOTKO_SUPPORTZONES_TAG s299d
+    ((ConfigOptionBool,    neotko_zone_legs))              // NEOTKO_SUPPORTZONES_TAG s344f
     ((ConfigOptionBool,    neotko_support_cut))            // NEOTKO_SUPPORTZONES_TAG s343e — bloqueador que corta columnas
     ((ConfigOptionString,  neotko_surface_passes_top))
     ((ConfigOptionString,  neotko_surface_passes_penu))
@@ -1929,6 +1942,9 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionFloats,              filament_multitool_ramming_flow))
     ((ConfigOptionFloats,              filament_stamping_loading_speed))
     ((ConfigOptionFloats,              filament_stamping_distance))
+    ((ConfigOptionFloats, filament_tower_interface_pre_extrusion_dist))
+    ((ConfigOptionFloats, filament_tower_interface_pre_extrusion_length))
+    ((ConfigOptionInts, filament_tower_interface_print_temp))
     ((ConfigOptionBool,                purge_in_prime_tower))
     ((ConfigOptionBool,                enable_filament_ramming))
     ((ConfigOptionFloat,                ramming_line_width_ratio))
@@ -2098,6 +2114,8 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
     ((ConfigOptionInts,               nozzle_temperature_range_high))
     ((ConfigOptionFloats,             wipe_distance))
     ((ConfigOptionBool,               enable_prime_tower))
+    ((ConfigOptionBool,               enable_tower_interface_features))
+    ((ConfigOptionBool,               enable_tower_interface_cooldown_during_tower))
     // BBS: change wipe_tower_x and wipe_tower_y data type to floats to add partplate logic
     ((ConfigOptionFloats,             wipe_tower_x))
     ((ConfigOptionFloats,             wipe_tower_y))
@@ -2122,6 +2140,7 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
     ((ConfigOptionFloat,              wipe_tower_rib_width))
     ((ConfigOptionBool,               wipe_tower_fillet_wall))
     ((ConfigOptionBool,               wipe_tower_wall_gap))
+    ((ConfigOptionBool,               prime_tower_enable_framework))
     ((ConfigOptionInt,                wipe_tower_filament))
     ((ConfigOptionFloats,             wiping_volumes_extruders))
     ((ConfigOptionInts,       idle_temperature))
@@ -2144,6 +2163,7 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
     // Material[4] for the "MixedFilament Object" auto-sandwich without reaching
     // into app_config. 4 values, default 1.0 (opaque) each.
     ((ConfigOptionFloats,             neotko_td_mirror))
+    ((ConfigOptionInts, filament_adhesiveness_category))
 
     // BBS: wipe tower is only used for priming
     ((ConfigOptionFloat,              prime_volume))
@@ -2182,6 +2202,9 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
     ((ConfigOptionPoint,               bed_mesh_max))
     ((ConfigOptionPoint,               bed_mesh_probe_distance))
     ((ConfigOptionFloat,               adaptive_bed_mesh_margin))
+
+    // SoftFever: developer switch for cross-region overlap carving (2.4.1 per-layer area rule)
+    ((ConfigOptionBool,                enable_overlap_area_carving))
 
 
 )

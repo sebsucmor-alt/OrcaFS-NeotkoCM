@@ -372,6 +372,8 @@ void GLGizmoSupportZones::ensure_raycaster()
     m_painted_list.clear();
     m_painted_count = 0;
     m_visit_stamp.clear();
+    m_cp_centroid.clear();   // s344e: la caché del pincel de pantalla es de la malla anterior
+    m_cp_nz.clear();
     ++ m_stamp_stamp;
     m_hover_model_facet = m_target_model_facet = -1; // force the overlays to rebuild
     m_overhang_model_dirty = true;
@@ -498,7 +500,7 @@ void GLGizmoSupportZones::update_candidates(const Vec2d &mouse_pos)
         //
         // This decides a DESTINATION and nothing else. Whether support is needed there is
         // detect_overhangs()'s call, in the backend, and it must stay that way (§8).
-        Vec3d world_n = (m_world_trafo.linear() * m_face_normals[f].cast<double>());
+        Vec3d world_n = (m_world_trafo.linear().inverse().transpose() * m_face_normals[f].cast<double>());
         const double nl = world_n.norm();
         if (nl < 1e-9)
             continue;
@@ -663,7 +665,7 @@ void GLGizmoSupportZones::build_face_model(GLModel &model, int facet_idx, const 
     // Es la diferencia que se ve en la mano: lo que marcas está SOBRE la superficie, así que
     // enseñarlo proyectado y vuelto a triangular era enseñar otra cosa —y en un arco que rodea un
     // agujero, algo que no se parecía en nada. Aquí se dibuja lo que de verdad está marcado.
-    if (m_foot_shape == FootShape::Brush && ! m_painted_list.empty()) {
+    if (block_tree_mode() && ! m_painted_list.empty()) {
         const float lift = 0.10f;   // por la normal de cada cara, contra el z-fighting
         indexed_triangle_set its;
         its.vertices.reserve(m_painted_list.size() * 3);
@@ -730,6 +732,33 @@ void GLGizmoSupportZones::build_face_model(GLModel &model, int facet_idx, const 
     model.set_color(col);
 }
 
+static void zone_extrude_prism(const ExPolygons &area, double z_bot, double z_top, indexed_triangle_set &its);
+
+// s344h — un tubo entre dos puntos, de sección circular HORIZONTAL (como sale una columna capa a
+// capa, no perpendicular al eje). Para la vista previa de las patas de Choose.
+static void zone_tube(const Vec3f &a, const Vec3f &b, float r, indexed_triangle_set &its)
+{
+    constexpr int seg = 24;
+    const int base = int(its.vertices.size());
+    for (int k = 0; k < 2; ++ k) {
+        const Vec3f c = k == 0 ? a : b;
+        for (int j = 0; j < seg; ++ j) {
+            const double t = 2. * 3.14159265358979323846 * j / seg;
+            its.vertices.emplace_back(c + Vec3f(float(r * std::cos(t)), float(r * std::sin(t)), 0.f));
+        }
+    }
+    its.vertices.emplace_back(a);
+    its.vertices.emplace_back(b);
+    const int ca = base + 2 * seg, cb = ca + 1;
+    for (int j = 0; j < seg; ++ j) {
+        const int j1 = (j + 1) % seg;
+        its.indices.emplace_back(base + j, base + seg + j, base + seg + j1);
+        its.indices.emplace_back(base + j, base + seg + j1, base + j1);
+        its.indices.emplace_back(ca, base + j1, base + j);
+        its.indices.emplace_back(cb, base + seg + j, base + seg + j1);
+    }
+}
+
 void GLGizmoSupportZones::render_pick_overlays()
 {
     // 🚨 The overhang map is drawn whenever the gizmo is open, not only while picking: it is the
@@ -769,7 +798,21 @@ void GLGizmoSupportZones::render_pick_overlays()
             m_hover_model.reset();
         m_hover_model_facet = hover_face;
         m_hover_model_past  = hover_past;
+        // s344h — Square: el PILAR a plomo que saldría de aquí, no sólo el cuadrado plano (idea suya:
+        // «que según voy pasando me muestre lo que va a crear»). Del techo más bajo a la cama: es lo
+        // que da el aterrizaje a plomo que se siembra al hacer clic.
+        m_hover_pillar_model.reset();
+        if (hover_face >= 0 && m_foot_shape == FootShape::Square) {
+            if (const ZoneMask *mk = mask(hover_face, hover_c); mk != nullptr && ! mk->area.empty() && mk->z_low > 0.2) {
+                indexed_triangle_set its;
+                zone_extrude_prism(mk->area, 0., mk->z_low, its);
+                if (! its.indices.empty())
+                    m_hover_pillar_model.init_from(its);
+            }
+        }
     }
+    if (! m_target_pick_mode)
+        m_hover_pillar_model.reset();
     if (m_target_facet_idx != m_target_model_facet ||
         m_foot_shape != m_target_model_shape || m_foot_size_mm != m_target_model_size ||
         m_stamps.size() != m_target_model_stamps) {
@@ -796,6 +839,27 @@ void GLGizmoSupportZones::render_pick_overlays()
 
     if (m_overhang_model_dirty)
         build_overhang_model();
+
+    if (m_hover_pillar_model.is_initialized()) {
+        if (GLShaderProgram *sh = wxGetApp().get_shader("flat"); sh != nullptr) {
+            sh->start_using();
+            const Camera &cam = wxGetApp().plater()->get_camera();
+            sh->set_uniform("view_model_matrix", cam.get_view_matrix());   // en mundo
+            sh->set_uniform("projection_matrix", cam.get_projection_matrix());
+            glsafe(::glDisable(GL_CULL_FACE));
+            glsafe(::glEnable(GL_BLEND));
+            glsafe(::glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+            glsafe(::glDepthMask(GL_FALSE));
+            ColorRGBA c = m_hover_model_past ? kHoverCol : kHoverBelowCol;
+            c[3] = 0.22f;
+            m_hover_pillar_model.set_color(c);
+            m_hover_pillar_model.render();
+            glsafe(::glDepthMask(GL_TRUE));
+            glsafe(::glDisable(GL_BLEND));
+            glsafe(::glEnable(GL_CULL_FACE));
+            sh->stop_using();
+        }
+    }
 
     if (! m_hover_model.is_initialized() && ! m_target_model.is_initialized()
         && ! m_overhang_model.is_initialized())
@@ -878,6 +942,8 @@ void GLGizmoSupportZones::on_render()
     render_pick_overlays();
     render_reach();
     render_preview();
+    render_route();
+    render_choose_cursor();
     render_cut_polygon();   // s343e — va en pantalla, encima de todo
 
     // NEOTKO_SUPPORTZONES_TAG s299f — LA TAPA DEL CORTE.
@@ -917,7 +983,7 @@ bool GLGizmoSupportZones::resolve_landing(const Vec2d &mouse_pos, Vec3d &out_pos
             const int f = h.face();
             if (f < 0 || f >= n_facets || f >= int(m_face_normals.size()))
                 continue;
-            Vec3d wn = m_world_trafo.linear() * m_face_normals[f].cast<double>();
+            Vec3d wn = m_world_trafo.linear().inverse().transpose() * m_face_normals[f].cast<double>();
             const double nl = wn.norm();
             if (nl < 1e-9)
                 continue;
@@ -1013,7 +1079,7 @@ bool GLGizmoSupportZones::resolve_landing_plumb(Vec3d &out_pos, bool &out_on_bed
             const int f = h.face();
             if (f < 0 || f >= n_facets || f >= int(m_face_normals.size()))
                 continue;
-            Vec3d wn = m_world_trafo.linear() * m_face_normals[f].cast<double>();
+            Vec3d wn = m_world_trafo.linear().inverse().transpose() * m_face_normals[f].cast<double>();
             const double nl = wn.norm();
             if (nl < 1e-9)
                 continue;
@@ -1109,7 +1175,7 @@ bool GLGizmoSupportZones::on_mouse(const wxMouseEvent &mouse_event)
         // s289 — el pincel es la ÚNICA excepción a la regla de arriba, y sólo cuando el arrastre
         // empieza SOBRE la superficie. Empezado en el vacío sigue siendo una órbita de cámara, que
         // es lo mismo que hacen los pintores de Orca y por eso no descoloca a nadie.
-        if (m_target_pick_mode && m_foot_shape == FootShape::Brush) {
+        if (m_target_pick_mode && block_tree_mode()) {
             m_paint_erase = mouse_event.ShiftDown();
             // Cada botón abajo abre un trazo nuevo: lo que se une con cápsulas es lo de DENTRO de
             // un trazo, nunca el salto de un sitio a otro con el botón levantado.
@@ -1165,6 +1231,11 @@ bool GLGizmoSupportZones::on_mouse(const wxMouseEvent &mouse_event)
     if (mouse_event.Moving() || mouse_event.Dragging()) {
         m_hover_mouse_pos = mpos;
         m_have_hover_pos  = true;
+        // s344 — Choose: lo que cogería un clic aquí, iluminado antes de pulsar.
+        if (m_target_pick_mode && m_foot_shape == FootShape::Choose && ! mouse_event.Dragging()) {
+            m_choose_hover       = choose_pick(mpos);
+            m_choose_hover_dirty = true;
+        }
         // Live landing: the pillar follows the cursor until the click latches it, so where it will
         // fall is something you SEE before you commit, not something you find out afterwards.
         if (m_landing_pick_mode && m_has_target && ! m_landing_locked && ! mouse_event.Dragging()) {
@@ -1647,8 +1718,9 @@ size_t GLGizmoSupportZones::paint_facets(int seed, const Vec3d &hit_world, doubl
     // NEOTKO_SUPPORTZONES_TAG s343 M1 — el filtro de voladizo. Mismo número que el mapa rojo
     // (`overhang_normal_z_cut()`), pero con el umbral CONGELADO del gesto. La goma no filtra: lo que
     // hay que poder quitar es lo que esté marcado, sea lo que sea.
-    const bool     filter  = ! erase && m_paint_overhang_only;
-    const double   cut     = - std::cos(Geometry::deg2rad(double(m_paint_cut_deg)));
+    const bool     choose  = m_foot_shape == FootShape::Choose;
+    const bool     filter  = ! erase && (m_paint_overhang_only || choose);
+    const double   cut     = choose ? - 0.05 : - std::cos(Geometry::deg2rad(double(m_paint_cut_deg)));
     const Matrix3d nrm_mat = m_world_trafo.linear().inverse().transpose();
     auto leans_enough = [&](int f) -> bool {
         if (f >= int(m_face_normals.size()))
@@ -1659,6 +1731,40 @@ size_t GLGizmoSupportZones::paint_facets(int seed, const Vec3d &hit_world, doubl
     };
 
     size_t changed = 0;
+    // NEOTKO_SUPPORTZONES_TAG s344 — CHOOSE: la zona es la ESFERA, no la superficie. Se recorre la
+    // malla entera (es un clic, no un frame) y entra todo lo que mira abajo dentro del radio, esté o
+    // no unido por la superficie al toque. Es lo que el flood-fill no podía: dos puntas de pelo
+    // separadas por un tramo que queda FUERA de la esfera.
+    if (choose) {
+        size_t visits_c = 0;
+        for (int f = 0; f < n_facets; ++ f) {
+            ++ visits_c;
+            if ((centroid(f) - hit_world).squaredNorm() > r2)
+                continue;
+            if (m_painted[f] != want && (! filter || leans_enough(f))) {
+                m_painted[f] = want;
+                if (want)
+                    m_painted_list.push_back(f);
+                ++ changed;
+            }
+        }
+        if (NeoDebug::enabled(NeoDebug::SUPPORTZONES)) {
+            char b[192];
+            std::snprintf(b, sizeof(b), "choose    esfera ø%.1f mm  en (%.1f, %.1f, %.1f)  cambiados=%d  pintados=%d  (de %d)",
+                          2. * radius, hit_world.x(), hit_world.y(), hit_world.z(),
+                          int(changed), int(m_painted_list.size()), int(visits_c));
+            NeoDebug::write(NeoDebug::SUPPORTZONES, b);
+        }
+        if (changed > 0) {
+            if (erase)
+                m_painted_list.erase(std::remove_if(m_painted_list.begin(), m_painted_list.end(),
+                                                    [this](int f) { return ! m_painted[f]; }),
+                                     m_painted_list.end());
+            m_painted_count = m_painted_list.size();
+            ++ m_stamp_stamp;
+        }
+        return changed;
+    }
     std::vector<int> stack { seed };
     m_visit_stamp[seed] = m_visit_epoch;
     // Tope de cordura para un pincel enorme sobre una malla densa.
@@ -1785,6 +1891,12 @@ void GLGizmoSupportZones::repaint_from_stamps()
 // --------------------------------------------------------------------------------------------
 double GLGizmoSupportZones::z_at(const ZoneMask &mk, const Vec2d &p) const
 {
+    // s344e — el tope de Square se aplica a TODO lo que sale de aquí.
+    return std::clamp(z_at_raw(mk, p), mk.z_cap_lo, mk.z_cap_hi);
+}
+
+double GLGizmoSupportZones::z_at_raw(const ZoneMask &mk, const Vec2d &p) const
+{
     auto on_plane = [&]() {
         if (std::abs(mk.seed_n.z()) < 1e-6)
             return mk.seed_p.z();
@@ -1862,6 +1974,16 @@ bool GLGizmoSupportZones::build_mask(int seed_facet, const Vec2d &centre_xy, Zon
         }
     }
 
+    // s344e — el tope de Square (auditoría §3.1/§3.2): «roof» por encima del punto elegido, y el
+    // doble por debajo para que el tramo que envuelve no baje a otro mechón.
+    if (m_foot_shape == FootShape::Square) {
+        // s344h — desde la cara SEMILLA (la que tienes bajo el cursor, o la elegida), no desde el
+        // último clic: antes del primer clic ése valía 0 y la vista previa salía aplastada en la cama.
+        const double pz = out.seed_p.z();
+        out.z_cap_hi = pz + double(m_roof_cap_mm);
+        out.z_cap_lo = pz - 2. * double(m_roof_cap_mm);
+    }
+
     // ---- el área ------------------------------------------------------------------------------
     //
     // 🚨 s299b — EL PINCEL NO TIENE REGIÓN, Y ÉSTE ERA EL ERROR QUE SE VEÍA EN LA MANO.
@@ -1905,6 +2027,7 @@ bool GLGizmoSupportZones::build_mask(int seed_facet, const Vec2d &centre_xy, Zon
         break;
     }
     case FootShape::Brush:
+    case FootShape::Choose:
         // s300 — la proyección de los TRIÁNGULOS pintados. Ni flood-fill ni recorte: lo que has
         // marcado sobre la superficie es la huella, y ya viene de la malla, así que no puede
         // contener nada que no hayas tocado.
@@ -1943,7 +2066,7 @@ bool GLGizmoSupportZones::build_mask(int seed_facet, const Vec2d &centre_xy, Zon
     //
     // Las formas de clic (círculo, cara entera) siguen con los rayos: ahí no hay lista de triángulos
     // pintados, y su área está acotada por el tamaño del mando.
-    if (m_foot_shape == FootShape::Brush && ! m_painted_list.empty())
+    if (block_tree_mode() && ! m_painted_list.empty())
         heightmap_from_painted(abb);
     else
         ensure_heightmap(abb, out.seed_p.z());
@@ -1966,9 +2089,10 @@ bool GLGizmoSupportZones::build_mask(int seed_facet, const Vec2d &centre_xy, Zon
     }
     for (int j = j0; j <= j1; ++ j)
         for (int i = i0; i <= i1; ++ i) {
-            const float z = m_hm_z[size_t(j) * size_t(m_hm_nx + 1) + size_t(i)];
-            if (std::isnan(z))
+            const float zr = m_hm_z[size_t(j) * size_t(m_hm_nx + 1) + size_t(i)];
+            if (std::isnan(zr))
                 continue;
+            const double z = std::clamp(double(zr), out.z_cap_lo, out.z_cap_hi);
             const Vec2d p(m_hm_origin.x() + m_hm_step * i, m_hm_origin.y() + m_hm_step * j);
             const Point q(scaled<coord_t>(p.x()), scaled<coord_t>(p.y()));
             bool inside = false;
@@ -1988,7 +2112,7 @@ bool GLGizmoSupportZones::build_mask(int seed_facet, const Vec2d &centre_xy, Zon
     if (out.z_low > out.z_high) {
         // Ni un nodo ni un punto de contorno: el área está entera fuera de la pieza. El plano de la
         // semilla es entonces todo lo que hay, y sigue siendo una respuesta válida.
-        out.z_low = out.z_high = out.seed_p.z();
+        out.z_low = out.z_high = std::clamp(out.seed_p.z(), out.z_cap_lo, out.z_cap_hi);
     }
 
     out.ok = true;
@@ -2006,7 +2130,7 @@ const GLGizmoSupportZones::ZoneMask *GLGizmoSupportZones::mask(int facet_idx, Ve
     // 🔑 s289 — con el pincel la semilla NO es la cara bajo el cursor: es la primera que se pintó.
     // Así el lienzo sigue siendo el flood-fill desde ella y pintar nunca se salta una esquina hacia
     // otra cara; y de paso todos los sitios que ya llamaban con la cara del cursor siguen valiendo.
-    if (m_foot_shape == FootShape::Brush && m_brush_seed_facet >= 0 && ! m_stamps.empty()) {
+    if (block_tree_mode() && m_brush_seed_facet >= 0 && ! m_stamps.empty()) {
         facet_idx = m_brush_seed_facet;
         centre_xy = Vec2d(m_stamps.front().p.x(), m_stamps.front().p.y());
     }
@@ -2016,6 +2140,7 @@ const GLGizmoSupportZones::ZoneMask *GLGizmoSupportZones::mask(int facet_idx, Ve
     if (m_mask_cache_facet == facet_idx && m_mask_cache_shape == shape_key
         && m_mask_cache_size == m_foot_size_mm && m_mask_cache_centre == centre_xy
         && m_mask_cache_stamp == m_stamp_stamp
+        && m_mask_cache_roof == m_roof_cap_mm
         && m_mask_cache_trafo.isApprox(m_world_trafo))
         return m_mask_cache.ok ? &m_mask_cache : nullptr;
 
@@ -2025,6 +2150,7 @@ const GLGizmoSupportZones::ZoneMask *GLGizmoSupportZones::mask(int facet_idx, Ve
     m_mask_cache_size   = m_foot_size_mm;
     m_mask_cache_centre = centre_xy;
     m_mask_cache_stamp  = m_stamp_stamp;
+    m_mask_cache_roof   = m_roof_cap_mm;
     m_mask_cache_trafo  = m_world_trafo;
     return m_mask_cache.ok ? &m_mask_cache : nullptr;
 }
@@ -2233,6 +2359,100 @@ double GLGizmoSupportZones::max_outset_mm() const
 // Las marcas que caen fuera de la región simplemente no recortan nada.
 bool GLGizmoSupportZones::paint_at(const Vec2d &mouse_pos, bool erase)
 {
+    // NEOTKO_SUPPORTZONES_TAG s344 — CHOOSE: el pincel es un círculo de pantalla (ver `choose_pick`).
+    if (m_foot_shape == FootShape::Choose) {
+        const std::vector<int> picked = choose_pick(mouse_pos);
+        m_choose_hover       = picked;
+        m_choose_hover_dirty = true;
+        if (picked.empty())
+            return false;
+        const int n_facets = int(m_mesh.its.indices.size());
+        if (int(m_painted.size()) != n_facets) {
+            m_painted.assign(n_facets, 0);
+            m_painted_list.clear();
+            m_painted_count = 0;
+        }
+        auto centroid = [&](int f) -> Vec3d {
+            const Vec3i32 t = m_mesh.its.indices[f];
+            return (m_world_trafo * m_mesh.its.vertices[t[0]].cast<double>()
+                  + m_world_trafo * m_mesh.its.vertices[t[1]].cast<double>()
+                  + m_world_trafo * m_mesh.its.vertices[t[2]].cast<double>()) / 3.;
+        };
+        // La esfera que envuelve lo cogido: es lo que se GUARDA en el gesto (los toques), y lo que
+        // `repaint_from_stamps()` vuelve a pintar al reabrir la zona.
+        Vec3d c = Vec3d::Zero();
+        for (int f : picked)
+            c += centroid(f);
+        c /= double(picked.size());
+        double r = 0.2;
+        for (int f : picked)
+            r = std::max(r, (centroid(f) - c).norm() + 0.2);
+
+        size_t changed = 0;
+        if (erase) {
+            for (int f : picked)
+                if (m_painted[f]) { m_painted[f] = 0; ++ changed; }
+            if (changed == 0)
+                return false;
+            m_painted_list.erase(std::remove_if(m_painted_list.begin(), m_painted_list.end(),
+                                                [this](int f) { return ! m_painted[f]; }),
+                                 m_painted_list.end());
+            m_stamps.erase(std::remove_if(m_stamps.begin(), m_stamps.end(),
+                                          [&](const Stamp &st) { return (st.p - c).norm() <= r; }),
+                           m_stamps.end());
+            if (m_painted_list.empty()) {
+                m_stamps.clear();
+                m_brush_seed_facet = -1;
+                m_has_target       = false;
+            }
+        } else {
+            const bool first = m_painted_list.empty();
+            for (int f : picked)
+                if (! m_painted[f]) { m_painted[f] = 1; m_painted_list.push_back(f); ++ changed; }
+            if (changed == 0)
+                return false;
+            if (first) {
+                if (m_editing_volume_idx < 0)
+                    m_paint_cut_deg = m_overhang_threshold_deg;
+                const int f0 = picked.front();
+                m_brush_seed_facet    = f0;
+                m_target_facet_idx    = f0;
+                m_target_world_pos    = centroid(f0);
+                const Matrix3d nrm_mat = m_world_trafo.linear().inverse().transpose();
+                m_target_world_normal = (f0 < int(m_face_normals.size()))
+                    ? Vec3d((nrm_mat * m_face_normals[f0].cast<double>()).normalized()) : Vec3d(-Vec3d::UnitZ());
+                m_has_target = true;
+                if (! m_lean_angle_seeded) {
+                    m_lean_angle_deg    = float(SupportZones::SUPPORT_ZONE_DEFAULT_LEAN_DEG);
+                    m_lean_angle_seeded = true;
+                }
+                Vec3d plumb_pos;
+                bool  plumb_on_bed = true;
+                if (! m_landing_locked && resolve_landing_plumb(plumb_pos, plumb_on_bed)) {
+                    m_landing_world_pos = plumb_pos;
+                    m_landing_on_bed    = plumb_on_bed;
+                    m_has_landing       = true;
+                }
+            }
+            m_stamps.push_back({ c, r });
+        }
+        m_painted_count = m_painted_list.size();
+        ++ m_stamp_stamp;
+        if (NeoDebug::enabled(NeoDebug::SUPPORTZONES)) {
+            char b[200];
+            std::snprintf(b, sizeof(b), "choose    pincel %.0f px  %s %d  pintados=%d  esfera guardada ø%.1f mm",
+                          double(m_choose_px), erase ? "quitados" : "puestos", int(changed),
+                          int(m_painted_list.size()), 2. * r);
+            NeoDebug::write(NeoDebug::SUPPORTZONES, b);
+        }
+        invalidate_patch();
+        m_preview_dirty         = true;
+        m_footprint_model_dirty = true;
+        m_hover_model_facet     = -1;
+        m_target_model_facet    = -1;
+        return true;
+    }
+
     update_candidates(mouse_pos);
     const Candidate *live = live_candidate();
     if (live == nullptr)
@@ -2544,7 +2764,10 @@ const GLGizmoSupportZones::HeadFoot &GLGizmoSupportZones::head_foot() const
         }
     }
     // El mismo micro-offset que cierra las costuras en `painted_area_world`.
-    auto to_area = [](const Polygons &tris) {
+    // s344 — en Choose una punta de pelo vista desde arriba es MENOS de 1 mm²: el filtro de migas
+    // del pincel se la comía entera («Nothing to build there»). Ahí se baja a 0.05 mm².
+    const double min_island_mm = (m_foot_shape == FootShape::Choose) ? 0.01 : 1.0;
+    auto to_area = [min_island_mm](const Polygons &tris) {
         ExPolygons out;
         if (tris.empty())
             return out;
@@ -2553,7 +2776,7 @@ const GLGizmoSupportZones::HeadFoot &GLGizmoSupportZones::head_foot() const
         // tabla: 4-12 islas de menos de 1 mm²). Un prisma por miga no sujeta nada y ensucia el
         // corte: fuera.
         out.erase(std::remove_if(out.begin(), out.end(),
-                                 [](const ExPolygon &e) { return e.area() < scaled<double>(1.0) * scaled<double>(1.0); }),
+                                 [min_island_mm](const ExPolygon &e) { return e.area() < scaled<double>(min_island_mm) * scaled<double>(min_island_mm); }),
                   out.end());
         return out;
     };
@@ -2575,11 +2798,31 @@ const GLGizmoSupportZones::HeadFoot &GLGizmoSupportZones::head_foot() const
     return m_hf_cache;
 }
 
+int GLGizmoSupportZones::choose_cone_steps() const
+{
+    const double r_tip  = 0.5 * std::max(0.2, double(m_choose_tip_mm));
+    const double r_body = 0.5 * std::max(double(m_choose_body_mm), double(m_choose_tip_mm));
+    return std::max(1, int(std::ceil((r_body - r_tip) / CHOOSE_CONE_STEP_MM)));   // 45°
+}
+
+double GLGizmoSupportZones::choose_body_drop_mm() const
+{
+    if (m_foot_shape != FootShape::Choose)
+        return 0.;
+    const double r_tip  = 0.5 * std::max(0.2, double(m_choose_tip_mm));
+    const double r_body = 0.5 * std::max(double(m_choose_body_mm), double(m_choose_tip_mm));
+    if (r_body <= r_tip + 0.05)
+        return 0.;
+    // lo mismo que construye `build_block_tree_mesh`: n escalones que solapan y el disco del cuerpo
+    return choose_cone_steps() * (CHOOSE_CONE_STEP_MM - CHOOSE_OVERLAP_MM) + CHOOSE_BODY_SLAB_MM;
+}
+
 double GLGizmoSupportZones::block_tree_gap_mm() const
 {
     double z_bot = 0., z_top = 0.;
     if (! block_tree_head_z(z_bot, z_top))
         return 0.;
+    z_bot -= choose_body_drop_mm();   // s344e: el cono de Choose baja por debajo de la cabeza
     const std::vector<StumpSpot> stumps = all_stumps();
     if (stumps.empty())
         return 0.;
@@ -2622,7 +2865,8 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
     const ExPolygons raw = (std::abs(e) < 1e-6)
         ? hf.head
         : offset_ex(hf.head, scaled<float>(- e), ClipperLib::jtRound);
-    if (! hf.head.empty() && raw.empty())
+    const bool choose_mode = (m_foot_shape == FootShape::Choose);   // s344b: las terrazas no usan `raw`/`head`
+    if (! choose_mode && ! hf.head.empty() && raw.empty())
         return false;
 
     // 🚨 s301b — Y SE SIMPLIFICA, QUE NO ES COSMÉTICA. Medido en el primer build: la cabeza salía
@@ -2636,11 +2880,124 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
     // `ring_outline_world()` dibuja el contorno del panel: por debajo de la extrusión, o sea
     // invisible en la pieza y en el preview.
     const ExPolygons head = expolygons_simplify(raw, scaled<double>(0.05));
-    if (! hf.head.empty() && head.empty())
+    if (! choose_mode && ! hf.head.empty() && head.empty())
         return false;
 
     indexed_triangle_set its;
-    if (! head.empty())
+    double roof_lo = 1e9, roof_hi = -1e9;
+    int    n_terraces = 0;
+    if (m_foot_shape == FootShape::Choose && ! hf.head.empty()) {
+        // NEOTKO_SUPPORTZONES_TAG s344 — CHOOSE: LA CABEZA EN TERRAZAS.
+        //
+        // 🔑 El fallo del pincel grande (log del 27-nov: `desnivel 0.00`, techo único a 131 mm)
+        // era el prisma recto: con puntas de pelo a alturas distintas, un techo plano deja unas al
+        // aire y atraviesa otras. Aquí la cabeza se corta en franjas de TERRACE_MM y cada franja
+        // lleva sólo la huella de los triángulos que pasan por ella. Así cada punta tiene su techo
+        // a su altura, y el motor ve, capa a capa, lo que de verdad hay que sujetar.
+        //
+        // 🔑 s344e — las franjas, el cono y el disco SE SOLAPAN `CHOOSE_OVERLAP_MM` (auditoría §2.2).
+        // Con 0.002 mm de aire entre ellas, un plano de corte podía caer en el aire y dejar una capa
+        // vacía a media cabeza, que el motor leía como «hueco». Solapar es seguro: el rebanado une
+        // los lazos con `pftNonZero` (TriangleMeshSlicer.cpp, SlicingMode::Regular), así que dos
+        // sólidos de la misma orientación que se pisan salen unidos, no anulados.
+        constexpr double TERRACE_MM = 1.0;
+        struct Tri { Polygon q; double z0, z1; };
+        std::vector<Tri> tris;
+        tris.reserve(m_painted_list.size());
+        for (int f : m_painted_list) {
+            if (f < 0 || f >= int(m_mesh.its.indices.size()))
+                continue;
+            const Vec3i32 t = m_mesh.its.indices[f];
+            Points p;
+            double z0 = std::numeric_limits<double>::max(), z1 = std::numeric_limits<double>::lowest();
+            for (int k = 0; k < 3; ++ k) {
+                const Vec3d w = m_world_trafo * m_mesh.its.vertices[t[k]].cast<double>();
+                p.emplace_back(scaled<coord_t>(w.x()), scaled<coord_t>(w.y()));
+                z0 = std::min(z0, w.z());
+                z1 = std::max(z1, w.z());
+            }
+            if (z1 < hf.floor_z)
+                continue;                // es pie, como en `head_foot()`
+            Polygon q(std::move(p));
+            if (q.area() == 0.)
+                continue;
+            if (! q.is_counter_clockwise())
+                q.reverse();
+            tris.push_back({ std::move(q), std::max(z0, hf.floor_z), z1 });
+        }
+        const int n_bands = int(std::ceil((head_top - head_bot) / TERRACE_MM));
+        for (int b = 0; b < n_bands; ++ b) {
+            const double zb = head_bot + b * TERRACE_MM;
+            const double zt = std::min(head_top, zb + TERRACE_MM);
+            Polygons band;
+            for (const Tri &t : tris)
+                if (t.z1 + 0.5 >= zb && t.z0 <= zt)   // +0.5: el medio milímetro de siempre por encima
+                    band.push_back(t.q);
+            if (band.empty())
+                continue;
+            // s344b — 0.8 mm hacia fuera de serie: la parte de abajo de una punta vista desde
+            // arriba es una astilla que no se puede extruir. Encima va el mando `head` como siempre.
+            ExPolygons area = union_ex(offset(band, scaled<float>(0.5f * std::max(0.2f, m_choose_tip_mm))));
+            if (std::abs(e) > 1e-6)
+                area = offset_ex(area, scaled<float>(- e), ClipperLib::jtRound);
+            area = expolygons_simplify(area, scaled<double>(0.05));
+            area.erase(std::remove_if(area.begin(), area.end(),
+                                      [](const ExPolygon &x) { return x.area() <= 0.; }),
+                       area.end());
+            if (area.empty())
+                continue;
+            zone_extrude_prism(area, zb - (b > 0 ? CHOOSE_OVERLAP_MM : 0.), zt, its);
+            roof_lo = std::min(roof_lo, zt);
+            roof_hi = std::max(roof_hi, zt);
+            ++ n_terraces;
+        }
+        // --- s344c EL CUERPO: un cono corto bajo cada isla, de la punta al cuerpo ---------------
+        // 🔑 La columna que guía el motor tiene la forma de lo que hay ENCIMA. Sin esto, una punta
+        // de pelo baja como un hilo (su verde «muy fino» del 27-nov) y «support expansion» no lo
+        // cambia, porque el carril guiado no la usa. Aquí se le da el ancho desde la zona.
+        // Pendiente 1:1 (45°) y en escalones de 0.5 mm, sin solaparse con nada de la misma isla.
+        const double r_tip  = 0.5 * std::max(0.2, double(m_choose_tip_mm));
+        const double r_body = 0.5 * std::max(double(m_choose_body_mm), double(m_choose_tip_mm));
+        int n_cones = 0;
+        if (r_body > r_tip + 0.05) {
+            for (const ExPolygon &isl : hf.head) {
+                double zlow = std::numeric_limits<double>::max();
+                for (const Tri &t : tris) {
+                    const Point c = t.q.centroid();
+                    if (isl.contains(c))
+                        zlow = std::min(zlow, t.z0);
+                }
+                if (zlow == std::numeric_limits<double>::max())
+                    continue;
+                const Point  cp = isl.contour.centroid();
+                const Vec2d  c(unscaled<double>(cp.x()), unscaled<double>(cp.y()));
+                constexpr double STEP = CHOOSE_CONE_STEP_MM;
+                const int    n  = choose_cone_steps();
+                // de arriba (bajo la punta, solapando con la terraza) hacia abajo
+                double ztop = zlow + CHOOSE_OVERLAP_MM;
+                for (int k = 0; k < n; ++ k) {
+                    const double zb = ztop - STEP;
+                    const double rr = r_tip + (r_body - r_tip) * double(k + 1) / double(n);
+                    ExPolygons disc { ExPolygon(zone_disc(c, rr)) };
+                    // la isla real, ensanchada, también: que el cono no se quede más estrecho que la punta
+                    disc = union_ex(disc, offset_ex(ExPolygons{ isl }, scaled<float>(r_tip)));
+                    zone_extrude_prism(disc, zb, ztop, its);
+                    ztop = zb + CHOOSE_OVERLAP_MM;
+                }
+                // y un tramo de cuerpo lleno de 1 mm, para que el motor lo coja como «lo de encima»
+                ExPolygons body { ExPolygon(zone_disc(c, r_body)) };
+                zone_extrude_prism(body, ztop - CHOOSE_BODY_SLAB_MM, ztop, its);
+                ++ n_cones;
+            }
+        }
+        if (NeoDebug::enabled(NeoDebug::SUPPORTZONES)) {
+            char b[160];
+            std::snprintf(b, sizeof(b), "choose    punta ø%.1f  cuerpo ø%.1f  conos=%d", 2. * r_tip, 2. * r_body, n_cones);
+            NeoDebug::write(NeoDebug::SUPPORTZONES, b);
+        }
+        if (its.indices.empty())
+            return false;
+    } else if (! head.empty())
         zone_extrude_prism(head, head_bot, head_top, its);
     if (! hf.head.empty() && its.indices.empty())
         return false;
@@ -2650,8 +3007,7 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
     // 512 puntos por encima de 1 mm y el peor salta 7.56 mm. Con el prisma tiene que salir 0.00
     // exacto, y sale de recorrer los vértices de verdad — escribir un cero a mano aquí no probaría
     // nada. Se mide ANTES de soldar, que es cuando el anillo del techo son los primeros n vértices.
-    double roof_lo = 1e9, roof_hi = -1e9;
-    for (size_t i = 0; i < its.vertices.size() / 2; ++ i) {
+    for (size_t i = 0; n_terraces == 0 && i < its.vertices.size() / 2; ++ i) {
         roof_lo = std::min(roof_lo, double(its.vertices[i].z()));
         roof_hi = std::max(roof_hi, double(its.vertices[i].z()));
     }
@@ -2730,6 +3086,10 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
                       foot_area_mm2, hf.floor_z, m_paint_overhang_only ? "on" : "off", double(m_paint_cut_deg),
                       flipped ? "  🚨 el sólido salió del revés y se ha volteado" : "");
         NeoDebug::write(NeoDebug::SUPPORTZONES, b);
+        if (n_terraces > 0) {
+            std::snprintf(b, sizeof(b), "choose    terrazas=%d  cabeza %.2f..%.2f mm", n_terraces, head_bot, head_top);
+            NeoDebug::write(NeoDebug::SUPPORTZONES, b);
+        }
         if (gap <= 0.)
             NeoDebug::write(NeoDebug::SUPPORTZONES,
                             "cabeza    🚨 sin hueco entre la cabeza y el tocón: el motor no verá un árbol de "
@@ -2861,7 +3221,9 @@ bool GLGizmoSupportZones::build_pillar_mesh(TriangleMesh &out_world) const
                 const double e = edge_at(z_high + ROOF_LIFT_MM);
                 if (std::abs(e) > 1e-9) {
                     const Vec3d n = n_at(*mk, p_src);
-                    if (std::abs(n.z()) > 1e-3) {
+                    // s344e — en caras casi verticales `1/n.z` se dispara (auditoría §3.3): no se
+                    // corrige por debajo de |n.z| 0.3 y la corrección se acota a |e|·tan(60°).
+                    if (std::abs(n.z()) > 0.3) {
                         // La dirección en la que se movió este punto, que es hacia dónde apunta el
                         // offset: del contorno sin offset al de con offset. Basta su componente
                         // radial respecto al centro, que es lo que el plano tangente necesita.
@@ -2869,10 +3231,14 @@ bool GLGizmoSupportZones::build_pillar_mesh(TriangleMesh &out_world) const
                         const double dl = d.norm();
                         if (dl > 1e-9) {
                             const Vec2d u = (d / dl) * (- e);   // e>0 = meter ⇒ hacia dentro
-                            z += - (n.x() * u.x() + n.y() * u.y()) / n.z();
+                            const double lim = std::abs(e) * 1.7320508075688772;
+                            z += std::clamp(- (n.x() * u.x() + n.y() * u.y()) / n.z(), - lim, lim);
                         }
                     }
                 }
+                // s344e — el tope ya viene de `z_at()` (máscara); aquí sólo se vuelve a acotar lo
+                // que la corrección por plano tangente pueda haber añadido.
+                z = std::min(z, mk->z_cap_hi + ROOF_LIFT_MM);
                 z = std::max(z, z_under_roof + 0.05);
             }
             its.vertices.emplace_back(float(p.x()), float(p.y()), float(z));
@@ -3058,6 +3424,13 @@ double GLGizmoSupportZones::lean_top_z() const
 {
     if (! m_has_target)
         return 0.;
+    // s344e — en el árbol de bloques la inclinación empieza donde acaba lo construido: el fondo de
+    // la cabeza (y del cono, en Choose). Un dueño: `head_foot()` (auditoría §2.4).
+    if (block_tree_mode()) {
+        const HeadFoot &hf = head_foot();
+        if (hf.ok && ! hf.head.empty())
+            return hf.head_bot - choose_body_drop_mm();
+    }
     // Rellena la caché si hace falta; el z más bajo sale del mismo barrido que la huella.
     if (target_footprint_world().empty())
         return m_target_world_pos.z();
@@ -3385,6 +3758,441 @@ void GLGizmoSupportZones::render_reach()
     glsafe(::glDisable(GL_BLEND));
     glsafe(::glEnable(GL_CULL_FACE));
     shader->stop_using();
+}
+
+// NEOTKO_SUPPORTZONES_TAG s344 — EL PINCEL DE PANTALLA DE CHOOSE.
+//
+// 🔑 Se recorre la malla entera, pero sólo hace trabajo de verdad con lo que mira hacia abajo, que
+// es una fracción. Tres filtros, en este orden porque es del más barato al más caro:
+//   1. voladizo (el mismo umbral que el mapa rojo, congelado en el primer toque);
+//   2. la proyección del centroide cae dentro del círculo del cursor;
+//   3. profundidad: a ≤ `zone` mm de lo MÁS CERCANO a la cámara de lo que pasó el 2. Es lo que
+//      impide que un pincel sobre la punta de delante se lleve el pelo de detrás.
+std::vector<int> GLGizmoSupportZones::choose_pick(const Vec2d &mouse_pos) const
+{
+    std::vector<int> out;
+    const int n_facets = int(m_mesh.its.indices.size());
+    if (n_facets == 0 || int(m_face_normals.size()) != n_facets || int(m_face_neighbors.size()) != n_facets)
+        return out;
+    const Size  cnv = m_parent.get_canvas_size();
+    const double W = double(cnv.get_width()), H = double(cnv.get_height());
+    if (W <= 0. || H <= 0.)
+        return out;
+
+    // s344e — centroides y normal.z en MUNDO, una vez por objeto y matriz (auditoría §2.5). Antes
+    // se recalculaban los tres vértices y la normal de TODA la malla en cada movimiento del ratón.
+    if (int(m_cp_centroid.size()) != n_facets || ! m_cp_trafo.isApprox(m_world_trafo)) {
+        m_cp_centroid.resize(n_facets);
+        m_cp_nz.resize(n_facets);
+        const Matrix3d nrm_mat = m_world_trafo.linear().inverse().transpose();
+        for (int f = 0; f < n_facets; ++ f) {
+            const Vec3i32 t = m_mesh.its.indices[f];
+            const Vec3d c = (m_world_trafo * m_mesh.its.vertices[t[0]].cast<double>()
+                           + m_world_trafo * m_mesh.its.vertices[t[1]].cast<double>()
+                           + m_world_trafo * m_mesh.its.vertices[t[2]].cast<double>()) / 3.;
+            m_cp_centroid[f] = c.cast<float>();
+            const Vec3d n = nrm_mat * m_face_normals[f].cast<double>();
+            const double l = n.norm();
+            m_cp_nz[f] = (l > 1e-12) ? float(n.z() / l) : 0.f;
+        }
+        m_cp_trafo = m_world_trafo;
+    }
+
+    const Camera     &camera = wxGetApp().plater()->get_camera();
+    const Transform3d pv     = camera.get_projection_matrix() * camera.get_view_matrix();
+    const Vec3d       eye    = camera.get_position();
+    // s344b — TODO lo que mira hacia abajo, no sólo lo que pasa del umbral de voladizo. Una punta
+    // que cuelga es casi vertical: con 30° sólo entraba el piquito (3-4 triángulos en el log del
+    // 27-nov) y la cabeza salía vacía. Lo que se sujeta es la mitad de abajo de la punta.
+    constexpr float cut  = - 0.05f;
+    const double    rpx2 = double(m_choose_px) * double(m_choose_px);
+
+    std::vector<std::pair<int, double>> cand;
+    double d_min = std::numeric_limits<double>::max();
+    for (int f = 0; f < n_facets; ++ f) {
+        if (m_cp_nz[f] > cut)
+            continue;
+        const Vec3d c = m_cp_centroid[f].cast<double>();
+        const Vec4d clip = pv.matrix() * Vec4d(c.x(), c.y(), c.z(), 1.);
+        if (clip.w() <= 1e-9)
+            continue;
+        const double sx = (clip.x() / clip.w() * 0.5 + 0.5) * W;
+        const double sy = (0.5 - clip.y() / clip.w() * 0.5) * H;
+        if ((Vec2d(sx, sy) - mouse_pos).squaredNorm() > rpx2)
+            continue;
+        const double d = (c - eye).norm();
+        d_min = std::min(d_min, d);
+        cand.emplace_back(f, d);
+    }
+    if (cand.empty())
+        return out;
+
+    // s344c — y CONECTADO: sólo lo que se alcanza por superficie (pasando por triángulos del
+    // pincel) desde el más cercano a la cámara. Así el pelo de detrás, aunque caiga dentro del
+    // círculo y de la profundidad, no entra si no está unido a lo que tienes delante.
+    // s344e — con el sello de `paint_facets` en vez de un vector del tamaño de la malla por
+    // movimiento: dos números seguidos, «candidato» y «ya visitado».
+    if (int(m_visit_stamp.size()) != n_facets) {
+        m_visit_stamp.assign(n_facets, 0);
+        m_visit_epoch = 0;
+    }
+    if (m_visit_epoch > std::numeric_limits<uint32_t>::max() - 4) {
+        std::fill(m_visit_stamp.begin(), m_visit_stamp.end(), 0);
+        m_visit_epoch = 0;
+    }
+    const uint32_t is_cand = ++ m_visit_epoch;
+    const uint32_t is_seen = ++ m_visit_epoch;
+    const double depth = std::max(1., double(m_foot_size_mm));
+    int    nearest = -1;
+    double dn      = std::numeric_limits<double>::max();
+    for (const auto &[f, d] : cand)
+        if (d <= d_min + depth) {
+            m_visit_stamp[f] = is_cand;
+            if (d < dn) { dn = d; nearest = f; }
+        }
+    if (nearest < 0)
+        return out;
+    std::vector<int> stack { nearest };
+    m_visit_stamp[nearest] = is_seen;
+    while (! stack.empty()) {
+        const int f = stack.back();
+        stack.pop_back();
+        out.push_back(f);
+        for (int e = 0; e < 3; ++ e) {
+            const int nb = m_face_neighbors[f][e];
+            if (nb >= 0 && nb < n_facets && m_visit_stamp[nb] == is_cand) {
+                m_visit_stamp[nb] = is_seen;
+                stack.push_back(nb);
+            }
+        }
+    }
+    return out;
+}
+
+// El círculo del pincel (en pantalla) y, encima de la pieza, lo que cogería un clic aquí.
+void GLGizmoSupportZones::render_choose_cursor()
+{
+    if (m_foot_shape != FootShape::Choose || ! m_target_pick_mode || ! m_have_hover_pos)
+        return;
+    GLShaderProgram *shader = wxGetApp().get_shader("flat");
+    if (shader == nullptr)
+        return;
+    const Camera &camera = wxGetApp().plater()->get_camera();
+
+    // --- lo que se va a coger -------------------------------------------------------------------
+    if (m_choose_hover_dirty) {
+        m_choose_hover_dirty = false;
+        m_choose_hover_model.reset();
+        if (! m_choose_hover.empty()) {
+            indexed_triangle_set its;
+            its.vertices.reserve(m_choose_hover.size() * 3);
+            for (int f : m_choose_hover) {
+                const Vec3i32 t = m_mesh.its.indices[f];
+                const int base = int(its.vertices.size());
+                for (int k = 0; k < 3; ++ k)
+                    its.vertices.emplace_back((m_world_trafo * m_mesh.its.vertices[t[k]].cast<double>()).cast<float>());
+                its.indices.emplace_back(base, base + 1, base + 2);
+            }
+            m_choose_hover_model.init_from(its);
+        }
+    }
+    shader->start_using();
+    glsafe(::glDisable(GL_DEPTH_TEST));
+    glsafe(::glDisable(GL_CULL_FACE));
+    glsafe(::glEnable(GL_BLEND));
+    glsafe(::glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+    if (m_choose_hover_model.is_initialized()) {
+        shader->set_uniform("view_model_matrix", camera.get_view_matrix());
+        shader->set_uniform("projection_matrix", camera.get_projection_matrix());
+        m_choose_hover_model.set_color(m_paint_erase && m_painting ? ColorRGBA(1.f, 0.3f, 0.2f, 0.75f)
+                                                                   : ColorRGBA(1.f, 0.9f, 0.2f, 0.75f));
+        m_choose_hover_model.render();
+    }
+
+    // --- el círculo del pincel, en NDC --------------------------------------------------------------
+    const Size  cnv = m_parent.get_canvas_size();
+    const float W = float(cnv.get_width()), H = float(cnv.get_height());
+    if (W > 0.f && H > 0.f) {
+        m_choose_ring_model.reset();
+        GLModel::Geometry g;
+        g.format = { GLModel::Geometry::EPrimitiveType::LineStrip, GLModel::Geometry::EVertexLayout::P2 };
+        g.color  = m_choose_hover.empty() ? ColorRGBA(0.7f, 0.7f, 0.7f, 0.9f) : ColorRGBA(1.f, 0.9f, 0.2f, 1.f);
+        const int seg = 64;
+        for (int i = 0; i <= seg; ++ i) {
+            const double a = 2. * PI_D * double(i) / double(seg);
+            const float px = float(m_hover_mouse_pos.x() + double(m_choose_px) * std::cos(a));
+            const float py = float(m_hover_mouse_pos.y() + double(m_choose_px) * std::sin(a));
+            g.add_vertex(Vec2f(2.f * (px / W - 0.5f), -2.f * (py / H - 0.5f)));
+            g.add_index((unsigned int) i);
+        }
+        m_choose_ring_model.init_from(std::move(g));
+        shader->set_uniform("view_model_matrix", Transform3d::Identity());
+        shader->set_uniform("projection_matrix", Transform3d::Identity());
+        glsafe(::glLineWidth(2.f));
+        m_choose_ring_model.render();
+        glsafe(::glLineWidth(1.f));
+    }
+    glsafe(::glDisable(GL_BLEND));
+    glsafe(::glEnable(GL_CULL_FACE));
+    glsafe(::glEnable(GL_DEPTH_TEST));
+    shader->stop_using();
+}
+
+// NEOTKO_SUPPORTZONES_TAG s344 — LA RUTA QUE VA A SEGUIR LA COLUMNA.
+//
+// 🔑 Él lo pidió así: «aunque sea una línea que perfile cómo se creará». Se dibuja con la regla del
+// motor y no con una inventada: cada isla de la cabeza va al tocón más cercano (las celdas de
+// `support_stump_cell` son de Voronoi, o sea «el más cercano»), avanza en XY lo que permite la
+// inclinación por mm de bajada, y en cuanto está encima del tocón baja recta.
+//   · cian: llega;
+//   · rojo: con esa inclinación no llega antes de la tapa del tocón (el motor la deja colgando
+//     donde se quede, que es lo que se ve como «cosas raras»).
+// s344g — las LÍNEAS de la ruta, en mundo, sin dibujar nada. Las usan el gizmo (en vivo) y el
+// gesto (se guardan para que el canvas las dibuje con el gizmo cerrado).
+bool GLGizmoSupportZones::compute_route(std::vector<Vec3f> &ok_pts, std::vector<Vec3f> &bad_pts,
+                                        std::vector<float> *tubes) const
+{
+    ok_pts.clear();
+    bad_pts.clear();
+    if (tubes != nullptr)
+        tubes->clear();
+    if (! block_tree_mode() || ! m_has_target || m_painted_list.empty())
+        return false;
+    const std::vector<StumpSpot> stumps = all_stumps();
+    if (stumps.empty())
+        return false;
+    const HeadFoot &hf = head_foot();
+    if (! hf.ok || hf.head.empty())
+        return false;
+
+    // Cada isla de la cabeza a su tocón más cercano, y por tocón el centroide ponderado por área.
+    std::vector<Vec2d>  acc(stumps.size(), Vec2d::Zero());
+    std::vector<double> wgt(stumps.size(), 0.);
+    for (const ExPolygon &ep : hf.head) {
+        const double a = std::abs(unscaled<double>(unscaled<double>(ep.area())));
+        if (a <= 0.)
+            continue;
+        const Point  cp = ep.contour.centroid();
+        const Vec2d  c(unscaled<double>(cp.x()), unscaled<double>(cp.y()));
+        size_t best = 0;
+        double bd   = std::numeric_limits<double>::max();
+        for (size_t i = 0; i < stumps.size(); ++ i) {
+            const double d = (Vec2d(stumps[i].p.x(), stumps[i].p.y()) - c).squaredNorm();
+            if (d < bd) { bd = d; best = i; }
+        }
+        // s344f — Choose baja en PATAS: toda la cabeza va a TODOS los tocones, como en el motor.
+        if (m_foot_shape == FootShape::Choose) {
+            for (size_t i = 0; i < stumps.size(); ++ i) {
+                acc[i] += a * c;
+                wgt[i] += a;
+            }
+            continue;
+        }
+        acc[best] += a * c;
+        wgt[best] += a;
+    }
+
+    const double t = std::tan(Geometry::deg2rad(std::clamp(double(m_lean_angle_deg), 0., SupportZones::SUPPORT_ZONE_MAX_LEAN_DEG)));
+    for (size_t i = 0; i < stumps.size(); ++ i) {
+        if (wgt[i] <= 0.)
+            continue;
+        const Vec2d  c     = acc[i] / wgt[i];
+        const Vec2d  s     = Vec2d(stumps[i].p.x(), stumps[i].p.y());
+        const double z_top = hf.head_bot - choose_body_drop_mm();   // s344e: bajo el cono
+        const double z_stp = stumps[i].p.z() + STUMP_HEIGHT_MM;
+        const double dist  = (s - c).norm();
+        const double drop  = (t > 1e-6) ? dist / t : std::numeric_limits<double>::max();
+        const double z_knee = z_top - drop;
+        std::vector<Vec3f> &out = (z_knee >= z_stp) ? ok_pts : bad_pts;
+        const Vec3f p0(float(c.x()), float(c.y()), float(z_top));
+        if (z_knee >= z_stp) {
+            const Vec3f p1(float(s.x()), float(s.y()), float(z_knee));
+            const Vec3f p2(float(s.x()), float(s.y()), float(z_stp));
+            out.push_back(p0); out.push_back(p1);
+            out.push_back(p1); out.push_back(p2);
+            // s344h — y las patas como SÓLIDO (a, b, radio por tramo), del ancho del cuerpo.
+            if (tubes != nullptr && m_foot_shape == FootShape::Choose) {
+                const float rb = float(0.5 * std::max(double(m_choose_body_mm), double(m_choose_tip_mm)));
+                for (const auto &[qa, qb] : { std::make_pair(p0, p1), std::make_pair(p1, p2) }) {
+                    tubes->insert(tubes->end(), { qa.x(), qa.y(), qa.z(), qb.x(), qb.y(), qb.z(), rb });
+                }
+            }
+        } else {
+            // No llega: hasta dónde se queda a la altura de la tapa.
+            const double  reach = std::max(0., (z_top - z_stp) * t);
+            const Vec2d   e     = (dist > 1e-9) ? c + (s - c) * (reach / dist) : c;
+            out.push_back(p0);
+            out.push_back(Vec3f(float(e.x()), float(e.y()), float(z_stp)));
+            // y un trazo fino hasta el tocón, para que se vea a cuál quería ir
+            out.push_back(Vec3f(float(e.x()), float(e.y()), float(z_stp)));
+            out.push_back(Vec3f(float(s.x()), float(s.y()), float(z_stp)));
+        }
+        // s344c — el ANCHO: círculos del cuerpo bajo la punta, en el codo y sobre el tocón. Es el
+        // «cómo de ancho/seguro» que pidió para poder definirlo sin cortar.
+        if (m_foot_shape == FootShape::Choose) {
+            const double rb = 0.5 * std::max(double(m_choose_body_mm), double(m_choose_tip_mm));
+            auto ring = [&](const Vec3f &cc) {
+                const int seg = 24;
+                for (int j = 0; j < seg; ++ j) {
+                    const double a0 = 2. * PI_D * j / seg, a1 = 2. * PI_D * (j + 1) / seg;
+                    out.push_back(cc + Vec3f(float(rb * std::cos(a0)), float(rb * std::sin(a0)), 0.f));
+                    out.push_back(cc + Vec3f(float(rb * std::cos(a1)), float(rb * std::sin(a1)), 0.f));
+                }
+            };
+            ring(p0);
+            if (z_knee >= z_stp)
+                ring(Vec3f(float(s.x()), float(s.y()), float(z_knee)));
+            ring(Vec3f(float(s.x()), float(s.y()), float(z_stp)));
+        }
+        // Una cruz en la cabeza: dónde empieza la columna.
+        const float k = 1.5f;
+        out.push_back(p0 + Vec3f(-k, 0, 0)); out.push_back(p0 + Vec3f(k, 0, 0));
+        out.push_back(p0 + Vec3f(0, -k, 0)); out.push_back(p0 + Vec3f(0, k, 0));
+    }
+    return ! ok_pts.empty() || ! bad_pts.empty();
+}
+
+void GLGizmoSupportZones::render_route()
+{
+    std::vector<Vec3f> ok_pts, bad_pts;
+    std::vector<float> tubes;
+    if (! compute_route(ok_pts, bad_pts, &tubes))
+        return;
+    draw_route_tubes(tubes, Transform3d::Identity(), 0.30f);
+    draw_route_lines(ok_pts, bad_pts, Transform3d::Identity(), 1.f);
+}
+
+// s344h — las patas como sólido translúcido. `tubes` = (ax, ay, az, bx, by, bz, r) por tramo.
+void GLGizmoSupportZones::draw_route_tubes(const std::vector<float> &tubes, const Transform3d &model, float alpha)
+{
+    if (tubes.size() < 7)
+        return;
+    indexed_triangle_set its;
+    for (size_t k = 0; k + 6 < tubes.size(); k += 7)
+        zone_tube(Vec3f(tubes[k], tubes[k + 1], tubes[k + 2]), Vec3f(tubes[k + 3], tubes[k + 4], tubes[k + 5]),
+                  tubes[k + 6], its);
+    GLShaderProgram *shader = wxGetApp().get_shader("flat");
+    if (shader == nullptr || its.indices.empty())
+        return;
+    GLModel m;
+    m.init_from(its);
+    shader->start_using();
+    const Camera &camera = wxGetApp().plater()->get_camera();
+    shader->set_uniform("view_model_matrix", camera.get_view_matrix() * model);
+    shader->set_uniform("projection_matrix", camera.get_projection_matrix());
+    glsafe(::glDisable(GL_CULL_FACE));
+    glsafe(::glEnable(GL_BLEND));
+    glsafe(::glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+    glsafe(::glDepthMask(GL_FALSE));
+    m.set_color(ColorRGBA(0.20f, 0.75f, 0.95f, alpha));
+    m.render();
+    glsafe(::glDepthMask(GL_TRUE));
+    glsafe(::glDisable(GL_BLEND));
+    glsafe(::glEnable(GL_CULL_FACE));
+    shader->stop_using();
+}
+
+// s344g — dibuja pares de puntos como líneas. `model` lleva de donde están los puntos a mundo:
+// identidad para la ruta viva, la matriz de la instancia para las guardadas (espacio del objeto).
+void GLGizmoSupportZones::draw_route_lines(const std::vector<Vec3f> &ok_pts, const std::vector<Vec3f> &bad_pts,
+                                           const Transform3d &model, float alpha)
+{
+    if (ok_pts.empty() && bad_pts.empty())
+        return;
+    GLShaderProgram *shader = wxGetApp().get_shader("flat");
+    if (shader == nullptr)
+        return;
+    shader->start_using();
+    const Camera &camera = wxGetApp().plater()->get_camera();
+    shader->set_uniform("view_model_matrix", camera.get_view_matrix() * model);
+    shader->set_uniform("projection_matrix", camera.get_projection_matrix());
+    // Por encima de todo: es una guía, tiene que verse aunque la tape la pieza.
+    glsafe(::glDisable(GL_DEPTH_TEST));
+    glsafe(::glEnable(GL_BLEND));
+    glsafe(::glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+    glsafe(::glLineWidth(alpha >= 1.f ? 3.f : 2.f));
+    auto draw = [&](const std::vector<Vec3f> &pts, const ColorRGBA &col) {
+        if (pts.empty())
+            return;
+        GLModel::Geometry g;
+        g.format = { GLModel::Geometry::EPrimitiveType::Lines, GLModel::Geometry::EVertexLayout::P3 };
+        g.reserve_vertices(pts.size());
+        g.reserve_indices(pts.size());
+        for (size_t i = 0; i < pts.size(); ++ i) {
+            g.add_vertex(pts[i]);
+            g.add_index(unsigned(i));
+        }
+        GLModel m;
+        m.init_from(std::move(g));
+        m.set_color(col);
+        m.render();
+    };
+    draw(ok_pts,  ColorRGBA(0.20f, 0.95f, 0.95f, alpha));
+    draw(bad_pts, ColorRGBA(1.00f, 0.25f, 0.20f, alpha));
+    glsafe(::glLineWidth(1.f));
+    glsafe(::glDisable(GL_BLEND));
+    glsafe(::glEnable(GL_DEPTH_TEST));
+    shader->stop_using();
+}
+
+// NEOTKO_SUPPORTZONES_TAG s344g — LAS RUTAS GUARDADAS, CON EL GIZMO CERRADO.
+//
+// 🔑 Pedido por él: «cuando uno sale no se ve» cómo conectan cabeza y tocones. La zona guardada son
+// sólo esos dos trozos —el hueco es lo que le dice al motor que guíe— así que la conexión no puede
+// ser malla: es un DIBUJO. El gesto guarda las líneas en espacio del objeto (`rk`/`rb`) y aquí se
+// pintan con la matriz de cada instancia, así que siguen a la pieza al moverla.
+//
+// Sólo zonas con candado: una zona tocada por fuera ya no describe su gesto (s288), y su ruta
+// tampoco. Se parsea una vez por cambio del texto del gesto (caché por puntero de volumen).
+bool GLGizmoSupportZones::s_show_saved_routes = true;
+
+void GLGizmoSupportZones::render_saved_routes(int skip_object_idx, int skip_volume_idx)
+{
+    if (! s_show_saved_routes)
+        return;
+    struct Cached { std::string text; std::vector<Vec3f> ok, bad; std::vector<float> tubes; };
+    static std::map<const ModelVolume *, Cached> cache;
+    const Model &model = wxGetApp().plater()->model();
+    std::map<const ModelVolume *, Cached> keep;
+    for (size_t oi = 0; oi < model.objects.size(); ++ oi) {
+        const ModelObject *mo = model.objects[oi];
+        if (mo == nullptr)
+            continue;
+        for (size_t vi = 0; vi < mo->volumes.size(); ++ vi) {
+            const ModelVolume *v = mo->volumes[vi];
+            if (v == nullptr || ! v->is_support_enforcer() || ! v->config.has("neotko_support_zone_gesture"))
+                continue;
+            if (int(oi) == skip_object_idx && int(vi) == skip_volume_idx)
+                continue;   // la que se está editando: ya la dibuja el gizmo en vivo
+            const auto *gopt = dynamic_cast<const ConfigOptionString *>(v->config.option("neotko_support_zone_gesture"));
+            if (gopt == nullptr)
+                continue;
+            const std::string &text = gopt->value;
+            Cached c;
+            if (auto it = cache.find(v); it != cache.end() && it->second.text == text)
+                c = std::move(it->second);
+            else {
+                c.text = text;
+                ZoneGesture g;
+                if (! gesture_from_json(text, g))
+                    continue;
+                // El candado: si el offset del volumen ya no es el que dejó el gizmo, la ruta miente.
+                if (! v->get_offset().isApprox(g.lock_offset, 1e-4))
+                    continue;
+                c.ok    = std::move(g.route_ok);
+                c.bad   = std::move(g.route_bad);
+                c.tubes = std::move(g.route_tubes);
+            }
+            if (! c.ok.empty() || ! c.bad.empty())
+                for (const ModelInstance *inst : mo->instances)
+                    if (inst != nullptr) {
+                        draw_route_tubes(c.tubes, inst->get_matrix(), 0.18f);
+                        draw_route_lines(c.ok, c.bad, inst->get_matrix(), 0.75f);
+                    }
+            keep.emplace(v, std::move(c));
+        }
+    }
+    cache = std::move(keep);
 }
 
 double GLGizmoSupportZones::min_footprint_width_mm() const
@@ -3886,7 +4694,7 @@ std::string GLGizmoSupportZones::gesture_to_json(const ZoneGesture &g)
             tk.push_back({ s.p.x(), s.p.y(), s.p.z(), s.on_bed ? 1. : 0. });
         r["tk"] = tk;
     }
-    if (g.foot_shape == FootShape::Brush)
+    if (g.foot_shape == FootShape::Brush || g.foot_shape == FootShape::Choose)
         r["tz"] = g.stump_size_mm;
     r["ep"]  = g.edge_patch_mm;
     r["ef"]  = g.edge_foot_mm;
@@ -3896,6 +4704,38 @@ std::string GLGizmoSupportZones::gesture_to_json(const ZoneGesture &g)
     if (g.overhang_only) {
         r["oo"] = true;
         r["oc"] = g.overhang_cut_deg;
+    }
+    if (g.foot_shape == FootShape::Choose) {
+        r["ct"] = g.choose_tip_mm;
+        r["cb"] = g.choose_body_mm;
+        if (! g.picked.empty()) {
+            // Plano y a 0.001 mm: una pieza con miles de triángulos elegidos no infla el 3mf con
+            // diecisiete decimales por coordenada.
+            nlohmann::json cf = nlohmann::json::array();
+            for (const Vec3f &c : g.picked)
+                for (int k = 0; k < 3; ++ k)
+                    cf.push_back(std::round(double(c[k]) * 1000.) / 1000.);
+            r["cf"] = cf;
+        }
+    }
+    r["rc"] = g.roof_cap_mm;
+    // s344g — la ruta, en espacio del objeto, para dibujarla con el gizmo cerrado.
+    auto flat = [](const std::vector<Vec3f> &pts) {
+        nlohmann::json a = nlohmann::json::array();
+        for (const Vec3f &p : pts)
+            for (int k = 0; k < 3; ++ k)
+                a.push_back(std::round(double(p[k]) * 1000.) / 1000.);
+        return a;
+    };
+    if (! g.route_ok.empty())
+        r["rk"] = flat(g.route_ok);
+    if (! g.route_bad.empty())
+        r["rb"] = flat(g.route_bad);
+    if (! g.route_tubes.empty()) {
+        nlohmann::json a = nlohmann::json::array();
+        for (float v : g.route_tubes)
+            a.push_back(std::round(double(v) * 1000.) / 1000.);
+        r["rt"] = a;
     }
     return r.dump();
 }
@@ -3927,13 +4767,14 @@ bool GLGizmoSupportZones::gesture_from_json(const std::string &text, ZoneGesture
         // volvía como "no parseable", y por tanto sin candado — o sea sin el botón de editar. El
         // `begin_edit_zone` de al lado da por hecho que un v3 llega entero, así que las dos mitades
         // estaban de acuerdo en todo menos en esta línea.
-        if (g.version < 1 || g.version > 4)
+        // s344e — v5: la elección exacta de Choose (`cf`).
+        if (g.version < 1 || g.version > 5)
             return false;   // formato futuro o corrupto: no se adivina
         if (! vec3(r["tp"], g.target_pos) || ! vec3(r["tn"], g.target_normal) ||
             ! vec3(r["lp"], g.landing_pos) || ! vec3(r["lo"], g.lock_offset))
             return false;
         g.on_bed        = r.value("bed", true);
-        g.foot_shape    = FootShape(std::clamp(r.value("fs", 0), 0, 3));
+        g.foot_shape    = FootShape(std::clamp(r.value("fs", 0), 0, 4));
         g.foot_size_mm  = r.value("fz", 8.f);
         g.covers        = r.value("cv", false);
         g.edge_patch_mm = r.value("ep", 0.f);
@@ -3952,6 +4793,26 @@ bool GLGizmoSupportZones::gesture_from_json(const std::string &text, ZoneGesture
         g.stump_size_mm = r.value("tz", 8.f);
         g.overhang_only    = r.value("oo", false);
         g.overhang_cut_deg = r.value("oc", 30.f);
+        g.choose_tip_mm    = r.value("ct", 1.6f);
+        g.choose_body_mm   = r.value("cb", 6.f);
+        g.roof_cap_mm      = r.value("rc", 1000.f);   // gesto viejo: sin tope, como se guardó
+        auto unflat = [&r](const char *key, std::vector<Vec3f> &out) {
+            if (! r.contains(key) || ! r[key].is_array())
+                return;
+            const auto &a = r[key];
+            for (size_t k = 0; k + 2 < a.size(); k += 3)
+                out.emplace_back(a[k].get<float>(), a[k + 1].get<float>(), a[k + 2].get<float>());
+        };
+        unflat("rk", g.route_ok);
+        unflat("rb", g.route_bad);
+        if (r.contains("rt") && r["rt"].is_array())
+            for (const auto &v : r["rt"])
+                g.route_tubes.push_back(v.get<float>());
+        if (r.contains("cf") && r["cf"].is_array()) {
+            const auto &cf = r["cf"];
+            for (size_t k = 0; k + 2 < cf.size(); k += 3)
+                g.picked.emplace_back(cf[k].get<float>(), cf[k + 1].get<float>(), cf[k + 2].get<float>());
+        }
         if (r.contains("tk") && r["tk"].is_array())
             for (const auto &q : r["tk"])
                 if (q.is_array() && q.size() >= 3)
@@ -4020,6 +4881,41 @@ GLGizmoSupportZones::ZoneGesture GLGizmoSupportZones::current_gesture(const Tran
     g.lean_deg      = m_lean_angle_deg;
     g.overhang_only    = block_tree_mode() && m_paint_overhang_only;
     g.overhang_cut_deg = m_paint_cut_deg;
+    g.choose_tip_mm    = m_choose_tip_mm;
+    g.choose_body_mm   = m_choose_body_mm;
+    g.roof_cap_mm      = m_roof_cap_mm;
+    // s344e — Choose: la lista exacta. `m_mesh` es `raw_mesh()`, o sea espacio del objeto, así que
+    // el centroide sale directo de sus vértices sin pasar por la instancia.
+    if (m_foot_shape == FootShape::Choose && ! m_painted_list.empty()) {
+        g.picked.reserve(m_painted_list.size());
+        for (int f : m_painted_list) {
+            if (f < 0 || f >= int(m_mesh.its.indices.size()))
+                continue;
+            const Vec3i32 t = m_mesh.its.indices[f];
+            g.picked.emplace_back((m_mesh.its.vertices[t[0]] + m_mesh.its.vertices[t[1]] + m_mesh.its.vertices[t[2]]) / 3.f);
+        }
+        g.version = 5;
+    }
+    // s344g — la ruta tal y como la enseña el gizmo ahora, en espacio del objeto.
+    {
+        std::vector<Vec3f> ok_w, bad_w;
+        std::vector<float> tubes_w;
+        if (compute_route(ok_w, bad_w, &tubes_w)) {
+            for (size_t k = 0; k + 6 < tubes_w.size(); k += 7) {
+                const Vec3d a = inv * Vec3d(tubes_w[k], tubes_w[k + 1], tubes_w[k + 2]);
+                const Vec3d b = inv * Vec3d(tubes_w[k + 3], tubes_w[k + 4], tubes_w[k + 5]);
+                g.route_tubes.insert(g.route_tubes.end(), { float(a.x()), float(a.y()), float(a.z()),
+                                                            float(b.x()), float(b.y()), float(b.z()), tubes_w[k + 6] });
+            }
+            auto to_obj = [&inv](const std::vector<Vec3f> &w, std::vector<Vec3f> &o) {
+                o.reserve(w.size());
+                for (const Vec3f &p : w)
+                    o.emplace_back((inv * p.cast<double>()).cast<float>());
+            };
+            to_obj(ok_w, g.route_ok);
+            to_obj(bad_w, g.route_bad);
+        }
+    }
     return g;
 }
 
@@ -4150,6 +5046,9 @@ void GLGizmoSupportZones::write_pillar_into(ModelVolume &v, TriangleMesh &&world
     // y el generador se apoyaba en ello generando su interfaz de fondo allí mismo: los "techos
     // dentro de la pieza" que en realidad son suelos.
     v.config.set_key_value("neotko_zone_land_only", new ConfigOptionBool(false));
+
+    // NEOTKO_SUPPORTZONES_TAG s344f — Choose baja en PATAS, una por tocón (idea suya: trípode).
+    v.config.set_key_value("neotko_zone_legs", new ConfigOptionBool(g.foot_shape == FootShape::Choose));
 }
 
 // NEOTKO_SUPPORTZONES_TAG s288 F2 — cargar un gesto guardado en el panel.
@@ -4215,7 +5114,26 @@ bool GLGizmoSupportZones::begin_edit_zone(int row_idx)
     // trae y se repinta sin filtro, igual que se guardó.
     m_paint_overhang_only = g.overhang_only;
     m_paint_cut_deg       = g.overhang_cut_deg;
-    repaint_from_stamps();
+    m_choose_tip_mm       = g.choose_tip_mm;
+    m_choose_body_mm      = g.choose_body_mm;
+    m_roof_cap_mm         = std::min(g.roof_cap_mm, 200.f);
+    if (g.foot_shape == FootShape::Choose && ! g.picked.empty()) {
+        // s344e — la elección exacta, triángulo a triángulo (auditoría §2.3).
+        clear_painted();
+        const int n_facets = int(m_mesh.its.indices.size());
+        if (int(m_painted.size()) != n_facets)
+            m_painted.assign(n_facets, 0);
+        for (const Vec3f &c : g.picked) {
+            const int f = m_raycaster->get_closest_facet(c);
+            if (f >= 0 && f < n_facets && ! m_painted[f]) {
+                m_painted[f] = 1;
+                m_painted_list.push_back(f);
+            }
+        }
+        m_painted_count = m_painted_list.size();
+        ++ m_stamp_stamp;
+    } else
+        repaint_from_stamps();
     // s301 — y los tocones vuelven a mundo. Un gesto anterior a la v4 llega sin ellos y se queda
     // con el aterrizaje como único apoyo, que es lo que era.
     m_extra_stumps.clear();
@@ -4352,7 +5270,7 @@ void GLGizmoSupportZones::dump_geometry(const char *why, const TriangleMesh *sol
                   int(landing_out_of_reach()));
     L(b);
 
-    if (m_foot_shape == FootShape::Brush) {
+    if (block_tree_mode()) {
         // 🔑 El lienzo contra el parche coplanar: es EL número que explica un trazo cortado. Si el
         // lienzo es enorme y el parche coplanar es de 4 triángulos, lo que estabas viendo antes de
         // s289 era el segundo.
@@ -4947,7 +5865,7 @@ void GLGizmoSupportZones::build_overhang_model()
     indexed_triangle_set its;
     int base = 0;
     for (int f = 0; f < n_facets; ++ f) {
-        Vec3d wn = m_world_trafo.linear() * m_face_normals[f].cast<double>();
+        Vec3d wn = m_world_trafo.linear().inverse().transpose() * m_face_normals[f].cast<double>();
         const double nl = wn.norm();
         if (nl < 1e-9)
             continue;
@@ -5899,6 +6817,17 @@ void GLGizmoSupportZones::render_view_strip()
         m_cut_points.clear();
         m_parent.set_as_dirty();
     }
+    // s344g — enseñar las rutas de las zonas guardadas también con el gizmo cerrado.
+    ImGui::SameLine(0.f, 6.f);
+    if (neo_glyph_toggle("##vroutes", sz, s_show_saved_routes, Glyph::Landing,
+                         (_u8L("Show routes") + "\n\n" +
+                          _u8L("Draws, for every saved zone, how the column goes") + "\n" +
+                          _u8L("from the head down to each stump: cyan reaches, red does not.") + "\n" +
+                          _u8L("Stays visible when this tool is closed.") + "\n\n" +
+                          _u8L("Only zones still locked: a zone moved by hand has no route.")).c_str())) {
+        s_show_saved_routes = ! s_show_saved_routes;
+        m_parent.set_as_dirty();
+    }
 
     // El estado de las zonas, en la misma fila: dos píldoras que dicen cuántas hay y cuántas no
     // cogen nada. Es lo primero que se quiere saber al abrir el gizmo.
@@ -6506,12 +7435,17 @@ void GLGizmoSupportZones::render_panel_body()
         // la razón para jubilarlo se cayó sola: con `offset_ex()` de Clipper las cuatro formas
         // crecen igual de bien, así que el cuadrado ya no tapa ningún bug — es una forma más, y hay
         // huellas que son cuadradas.
-        std::vector<FootShape> shapes { FootShape::Patch, FootShape::Round, FootShape::Square, FootShape::Brush };
+        // s344d — decisión suya (27-nov): sólo quedan Square y Choose. Parche, redondo y pincel salen
+        // de la botonera; su código sigue para que una zona vieja guardada se pueda reabrir.
+        std::vector<FootShape> shapes { FootShape::Square, FootShape::Choose };
+        if (m_foot_shape != FootShape::Square && m_foot_shape != FootShape::Choose)
+            shapes.insert(shapes.begin(), m_foot_shape);   // zona vieja abierta: que se vea qué es
         auto glyph_of = [](FootShape f) {
             switch (f) {
             case FootShape::Round:  return Glyph::Round;
             case FootShape::Square: return Glyph::Square;
             case FootShape::Brush:  return Glyph::Brush;
+            case FootShape::Choose: return Glyph::Choose;
             default:                return Glyph::Patch;
             }
         };
@@ -6520,10 +7454,15 @@ void GLGizmoSupportZones::render_panel_body()
             case FootShape::Round:  return _u8L("Round");
             case FootShape::Square: return _u8L("Square");
             case FootShape::Brush:  return _u8L("Paint");
+            case FootShape::Choose: return _u8L("Choose");
             default:                return _u8L("Whole patch");
             }
         };
         const std::string cut_tip    = _u8L("Cut around the point you picked. The roof still follows the surface, so it stays flush on a curve.");
+        const std::string choose_tip = _u8L("Brush over the tips you want held up. What lights up yellow is what a click takes.") + "\n" +
+                                       _u8L("Only surface facing down is picked, and the cursor can be in the air next to a tip.") + "\n" +
+                                       _u8L("Each tip gets its own roof at its own height.") + "\n\n" +
+                                       _u8L("'zone' is how deep the brush reaches behind the closest tip. Shift takes away.");
         const std::string brush_tip  = _u8L("Drag on the surface to mark the area you want held up. Shift-drag rubs it out. The mark is the size of the brush, so a small brush draws a narrow strip.");
         for (size_t i = 0; i < shapes.size(); ++ i) {
             if (i > 0)
@@ -6534,7 +7473,8 @@ void GLGizmoSupportZones::render_panel_body()
             if (neo_glyph_toggle(id, 1.6f * neo_u(), m_foot_shape == shapes[i], glyph_of(shapes[i]),
                                  shapes[i] == FootShape::Patch
                                      ? title.c_str()
-                                     : (title + "\n\n" + (shapes[i] == FootShape::Brush ? brush_tip : cut_tip)).c_str())
+                                     : (title + "\n\n" + (shapes[i] == FootShape::Brush ? brush_tip
+                                                          : shapes[i] == FootShape::Choose ? choose_tip : cut_tip)).c_str())
                 && m_foot_shape != shapes[i]) {
                 m_foot_shape       = shapes[i];
                 // Cambiar de forma no borra lo pintado: se puede ir y volver al pincel sin perder
@@ -6577,12 +7517,14 @@ void GLGizmoSupportZones::render_panel_body()
             // cuanto acaba la expresión. La cadena se queda viva en una variable.
             // "expand" y no "side"/"across", decisión suya: el número no se lee como la medida de
             // un cuadrado, se lee como cuánto agrandas la zona. Que es para lo que se usa.
-            const std::string lbl = (m_foot_shape == FootShape::Brush) ? _u8L("brush") : _u8L("expand");
+            const std::string lbl = (m_foot_shape == FootShape::Brush) ? _u8L("brush")
+                                  : (m_foot_shape == FootShape::Choose) ? _u8L("zone") : _u8L("expand");
             // 🚨 s289 — hasta 200 mm y no 60. El tope de antes se quedaba corto en cuanto la pieza
             // era mediana, y con «cubrir» la forma ya no depende del parche, así que crecer no
             // rompe nada: sólo ocupa más área.
             if (neo_row_slider("##footsize", lbl.c_str(), &m_foot_size_mm, 1.f, 200.f, "%.1f mm",
-                               (m_foot_shape == FootShape::Brush ? brush_tip : cut_tip).c_str())) {
+                               (m_foot_shape == FootShape::Brush ? brush_tip
+                                : m_foot_shape == FootShape::Choose ? choose_tip : cut_tip).c_str())) {
                 m_preview_dirty = true;
                 invalidate_patch();
                 m_parent.set_as_dirty();
@@ -6622,7 +7564,42 @@ void GLGizmoSupportZones::render_panel_body()
             }
         }
 
-        if (m_foot_shape == FootShape::Brush) {
+        if (m_foot_shape == FootShape::Choose
+            && neo_row_slider("##choosepx", _u8L("brush").c_str(), &m_choose_px, 4.f, 300.f, "%.0f px",
+                              (_u8L("Size of the circle around the cursor, on screen.") + "\n" +
+                               _u8L("Everything facing down inside it gets picked,") + "\n" +
+                               _u8L("even if the cursor is in the air next to a tip.") + "\n\n" +
+                               _u8L("'zone' is how deep it reaches behind the closest tip,") + "\n" +
+                               _u8L("so the hair at the back is left alone.")).c_str())) {
+            m_parent.set_as_dirty();
+        }
+        if (m_foot_shape == FootShape::Square
+            && neo_row_slider("##roofcap", _u8L("roof").c_str(), &m_roof_cap_mm, 0.2f, 30.f, "%.1f mm",
+                              (_u8L("How high the top may climb above the point you picked.") + "\n" +
+                               _u8L("The top follows the surface, but never higher than this,") + "\n" +
+                               _u8L("so growing the square no longer runs up a tip or a wall.")).c_str())) {
+            invalidate_patch();   // s344e: la huella cachea z_low, que ahora depende del tope
+            m_preview_dirty = true;
+            m_parent.set_as_dirty();
+        }
+        if (m_foot_shape == FootShape::Choose) {
+            if (neo_row_slider("##choosetip", _u8L("tip").c_str(), &m_choose_tip_mm, 0.4f, 10.f, "%.1f mm",
+                               (_u8L("How wide the support is where it touches the tip.") + "\n" +
+                                _u8L("Thin = easy to snap off, thick = holds better.")).c_str())) {
+                if (m_choose_body_mm < m_choose_tip_mm) m_choose_body_mm = m_choose_tip_mm;
+                m_preview_dirty = true;
+                m_parent.set_as_dirty();
+            }
+            if (neo_row_slider("##choosebody", _u8L("body").c_str(), &m_choose_body_mm, 0.4f, 40.f, "%.1f mm",
+                               (_u8L("How wide the column is on its way down.") + "\n" +
+                                _u8L("Under each tip a short cone opens from 'tip' to 'body',") + "\n" +
+                                _u8L("and the column keeps that width down to the stump.")).c_str())) {
+                if (m_choose_body_mm < m_choose_tip_mm) m_choose_tip_mm = m_choose_body_mm;
+                m_preview_dirty = true;
+                m_parent.set_as_dirty();
+            }
+        }
+        if (block_tree_mode()) {
             // Una línea de estado y un botón, nada más. El pincel se usa en el 3D, no aquí.
             ImGui::AlignTextToFramePadding();
             ImGui::PushStyleColor(ImGuiCol_Text, neo_col(NeoCol::TextDim));

@@ -320,6 +320,8 @@ set(lisbslic3r_sources
 
     GCode/WipeTower.cpp
     GCode/WipeTower.hpp
+    GCode/WipeTowerHelper.cpp
+    GCode/WipeTowerHelper.hpp
     GCodeWriter.cpp
     GCodeWriter.hpp
     Geometry/Bicubic.hpp
@@ -364,6 +366,8 @@ set(lisbslic3r_sources
     MixedFilament.cpp
     MixedFilament.hpp
     MixedFilamentSlopeRecolor.cpp
+    MixedPatternPaint.cpp
+    MixedPatternPaint.hpp
     filament_mixer.cpp
     filament_mixer.h
     filament_mixer_model.h
@@ -421,6 +425,8 @@ set(lisbslic3r_sources
     ColorSci/StackFlatten.hpp
     ColorSci/WeaveLibrary.cpp
     ColorSci/WeaveLibrary.hpp
+    ColorSci/ColorPack.cpp
+    ColorSci/ColorPack.hpp
     ColorSci/DepthStack.cpp
     ColorSci/DepthStack.hpp
     ColorStitch.cpp
@@ -435,6 +441,10 @@ set(lisbslic3r_sources
     PaintTransfer.cpp                # NEOTKO_PAINTCARRY_TAG s366 — booleans keep the painting
     PaintTransfer.hpp
     PaintClay.cpp                    # NEOTKO_CLAY_TAG 2_50 — Clay Tool
+    SurfaceEffects.cpp               # NEOTKO_SURFACE_TAG 2_51 — Surface Effects
+    SurfaceEffects.hpp
+    SurfacePatterns.cpp              # NEOTKO_SURFACE_TAG — adapted from SculptForge (GPL-3.0-or-later)
+    SurfacePatterns.hpp
     PaintClay.hpp
     # NEOTKO_SANDWICH_TAG_END
     NormalUtils.cpp
@@ -584,6 +594,8 @@ set(lisbslic3r_sources
     Timer.hpp
     TriangleMesh.cpp
     TriangleMesh.hpp
+    TriangleMeshDeal.hpp
+    TriangleMeshDeal.cpp
     TriangleMeshSlicer.cpp
     TriangleMeshSlicer.hpp
     TriangleSelector.cpp
@@ -703,6 +715,17 @@ set(OCCT_LIBS
     TKMath
     TKernel
 )
+# Vendored jpeg/png/zlib headers must win over toolchain includes contributed by
+# system packages (e.g. Strawberry Perl's classic libjpeg lacks the turbo
+# extensions JCS_EXT_RGBA that GCode/Thumbnails.cpp requires). Scope the BEFORE
+# ordering to exactly these deps so every other header keeps its find_package
+# resolution order.
+foreach(_dep_inc_dir ${JPEG_INCLUDE_DIR} ${PNG_INCLUDE_DIRS} ${ZLIB_INCLUDE_DIRS})
+    if (WIN32 AND _dep_inc_dir AND EXISTS "${_dep_inc_dir}")
+        target_include_directories(libslic3r SYSTEM BEFORE PUBLIC "${_dep_inc_dir}")
+    endif()
+endforeach()
+
 
 find_package(libnoise REQUIRED)
 target_link_libraries(libslic3r

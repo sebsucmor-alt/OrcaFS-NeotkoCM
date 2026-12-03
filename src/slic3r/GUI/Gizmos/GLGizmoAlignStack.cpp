@@ -37,6 +37,7 @@
 #include <cmath>
 #include <set>
 #include <sstream>
+#include <unordered_map> // NEOTKO_ACFIX_TAG
 
 namespace Slic3r { namespace GUI {
 
@@ -1650,6 +1651,8 @@ void GLGizmoAlignStack::apply_remesh()
     rp.want_outer = out != RemeshOut::NegativePart;
     rp.adaptivity = (double)m_remesh_adaptive;
     rp.fast_smooth = m_remesh_fast_smooth;
+    rp.fill_inside = m_remesh_fill_inside; // NEOTKO_REMESH_TAG 16-nov
+    rp.close_gaps  = (double)m_remesh_close_gaps;
     if (mouth_tris > 0) {
         rp.mouth = &mouth;
         rp.plug  = &mouth_top;
@@ -1661,6 +1664,8 @@ void GLGizmoAlignStack::apply_remesh()
     // rest waiting, so it shows how much is left (the bar only says it is alive).
     struct Step { const char* key; std::string label; };
     std::vector<Step> steps { { "voxels", _u8L("Voxelizing") } };
+    if (rp.fill_inside)
+        steps.push_back({ "fill inside", _u8L("Filling the inside") });
     if (hollow) {
         steps.push_back({ "inside", _u8L("Shrinking the inside") });
         steps.push_back({ "smooth", _u8L("Smoothing the inside") });
@@ -2100,6 +2105,236 @@ void GLGizmoAlignStack::on_render_input_window(float x, float y, float bottom_li
     neo_pop_window_style();
 }
 
+// NEOTKO_ACFIX_TAG 17-nov — Quick repair, on one mesh in its own coordinates.
+namespace {
+struct QuickRepairStats { size_t flipped = 0, holes = 0, hole_faces = 0, dust = 0, dust_faces = 0; };
+
+QuickRepairStats quick_repair_its(indexed_triangle_set& its, bool keep_face_order)
+{
+    QuickRepairStats st;
+    if (its.indices.empty())
+        return st;
+    its_merge_vertices(its, false);   // faces keep their place: only the vertex ids change
+
+    // Who uses each edge, either way round.
+    auto ukey = [](uint32_t a, uint32_t b) { return a < b ? (uint64_t(a) << 32) | b : (uint64_t(b) << 32) | a; };
+    const size_t nf = its.indices.size();
+    std::unordered_map<uint64_t, std::vector<uint32_t>> edge_faces;
+    edge_faces.reserve(nf * 2);
+    for (uint32_t f = 0; f < nf; ++f)
+        for (int k = 0; k < 3; ++k)
+            edge_faces[ukey(uint32_t(its.indices[f][k]), uint32_t(its.indices[f][(k + 1) % 3]))].push_back(f);
+    auto walks = [&its](uint32_t f, uint32_t a, uint32_t b) {   // does face f go a -> b?
+        for (int k = 0; k < 3; ++k)
+            if (uint32_t(its.indices[f][k]) == a && uint32_t(its.indices[f][(k + 1) % 3]) == b)
+                return true;
+        return false;
+    };
+    auto flip = [&its](uint32_t f) { std::swap(its.indices[f][1], its.indices[f][2]); };
+
+    // Turn faces to agree across every edge shared by exactly two, piece by piece; then each piece
+    // outwards (positive volume).
+    std::vector<int> piece(nf, -1);
+    std::vector<std::vector<uint32_t>> pieces;
+    for (uint32_t seed = 0; seed < nf; ++seed) {
+        if (piece[seed] >= 0) continue;
+        const int pid = int(pieces.size());
+        pieces.emplace_back();
+        std::vector<uint32_t> stack { seed };
+        piece[seed] = pid;
+        while (!stack.empty()) {
+            const uint32_t f = stack.back(); stack.pop_back();
+            pieces[pid].push_back(f);
+            for (int k = 0; k < 3; ++k) {
+                const uint32_t a = uint32_t(its.indices[f][k]), b = uint32_t(its.indices[f][(k + 1) % 3]);
+                const std::vector<uint32_t>& fs = edge_faces[ukey(a, b)];
+                if (fs.size() != 2) continue;   // open or non-manifold: no neighbour to agree with
+                const uint32_t g = fs[0] == f ? fs[1] : fs[0];
+                if (piece[g] >= 0) continue;
+                if (walks(g, a, b)) { flip(g); ++st.flipped; }   // a neighbour must walk b -> a
+                piece[g] = pid;
+                stack.push_back(g);
+            }
+        }
+    }
+    for (const std::vector<uint32_t>& fs : pieces) {
+        double v = 0.;
+        for (uint32_t f : fs) {
+            const Vec3d p0 = its.vertices[its.indices[f][0]].cast<double>(), p1 = its.vertices[its.indices[f][1]].cast<double>(),
+                        p2 = its.vertices[its.indices[f][2]].cast<double>();
+            v += p0.dot(p1.cross(p2)) / 6.;
+        }
+        if (v < 0.) { for (uint32_t f : fs) flip(f); st.flipped += fs.size(); }
+    }
+
+    // Small holes: chain the open edges into loops and close each with a fan round its centre.
+    // Open edge = used by one face; the new face walks it the other way.
+    std::unordered_map<uint32_t, uint32_t> next;   // b -> a for each open face edge a -> b (the way the patch must go)
+    for (uint32_t f = 0; f < nf; ++f)
+        for (int k = 0; k < 3; ++k) {
+            const uint32_t a = uint32_t(its.indices[f][k]), b = uint32_t(its.indices[f][(k + 1) % 3]);
+            if (edge_faces[ukey(a, b)].size() == 1)
+                next.emplace(b, a);
+        }
+    const size_t kMaxHoleEdges = 64;   // bigger openings are left alone: Rebuild is for those
+    while (!next.empty()) {
+        const uint32_t start = next.begin()->first;
+        std::vector<uint32_t> loop { start };
+        uint32_t cur = start;
+        bool closed = false;
+        while (loop.size() <= kMaxHoleEdges + 1) {
+            auto it = next.find(cur);
+            if (it == next.end()) break;
+            cur = it->second;
+            next.erase(it);
+            if (cur == start) { closed = true; break; }
+            loop.push_back(cur);
+        }
+        if (!closed || loop.size() < 3 || loop.size() > kMaxHoleEdges)
+            continue;   // a branching or big opening: not ours
+        Vec3d c = Vec3d::Zero();
+        for (uint32_t v : loop) c += its.vertices[v].cast<double>();
+        c /= double(loop.size());
+        const int ci = int(its.vertices.size());
+        its.vertices.emplace_back(c.cast<float>());
+        for (size_t i = 0; i < loop.size(); ++i)
+            its.indices.emplace_back(int(loop[i]), int(loop[(i + 1) % loop.size()]), ci);
+        ++st.holes;
+        st.hole_faces += loop.size();
+    }
+
+    // Dust: separate pieces of a handful of faces and almost no volume. Only when nothing is
+    // painted, since taking faces out renumbers the rest.
+    if (!keep_face_order && pieces.size() > 1) {
+        std::vector<char> drop(its.indices.size(), 0);
+        for (const std::vector<uint32_t>& fs : pieces) {
+            if (fs.size() >= 20 || fs.size() * 1000 >= nf) continue;
+            ++st.dust; st.dust_faces += fs.size();
+            for (uint32_t f : fs) drop[f] = 1;
+        }
+        if (st.dust > 0) {
+            size_t w = 0;
+            for (size_t f = 0; f < its.indices.size(); ++f)
+                if (!drop[f]) its.indices[w++] = its.indices[f];
+            its.indices.resize(w);
+            its_compactify_vertices(its);
+        }
+    }
+    return st;
+}
+} // namespace
+
+void GLGizmoAlignStack::apply_quick_repair()
+{
+    m_quick_msg.clear();
+    prune_dead_objects();
+    if (m_ordered.empty())
+        return;
+    const Pick pa = m_ordered[0];
+    ModelObject* obj = const_cast<ModelObject*>(pick_object(pa));
+    if (obj == nullptr)
+        return;
+    std::vector<ModelVolume*> targets;
+    if (const ModelVolume* v = pick_volume(pa))
+        targets.push_back(const_cast<ModelVolume*>(v));
+    else
+        for (ModelVolume* v : obj->volumes)
+            if (v->is_model_part() && !paint_clay_is_volume(*v))
+                targets.push_back(v);
+    if (targets.empty())
+        return;
+
+    QuickRepairStats total;
+    {
+        Plater::TakeSnapshot snap(wxGetApp().plater(), "Align & Construct: quick repair");
+        for (ModelVolume* v : targets) {
+            const bool painted = !v->supported_facets.empty() || !v->seam_facets.empty() || !v->mmu_segmentation_facets.empty() ||
+                                 !v->fuzzy_skin_facets.empty() || !v->colorstitch_paint_facets.empty();
+            indexed_triangle_set its = v->mesh().its;
+            const QuickRepairStats st = quick_repair_its(its, painted);
+            if (st.flipped == 0 && st.holes == 0 && st.dust == 0)
+                continue;
+            v->set_mesh(std::move(its));
+            v->calculate_convex_hull();
+            v->set_new_unique_id();
+            total.flipped += st.flipped; total.holes += st.holes; total.hole_faces += st.hole_faces;
+            total.dust += st.dust; total.dust_faces += st.dust_faces;
+        }
+        obj->invalidate_bounding_box();
+        if (pa.obj >= 0) {
+            wxGetApp().plater()->changed_mesh(pa.obj);
+            wxGetApp().obj_list()->update_item_error_icon(pa.obj, -1);
+            wxGetApp().obj_list()->update_info_items(size_t(pa.obj));
+        }
+    }
+    m_remesh_area_key = nullptr;   // check #1 again
+    std::ostringstream os;
+    os << "CONSTRUCT_QUICK_REPAIR obj=" << pa.obj << " vol=" << pa.vol << " parts=" << targets.size() << " flipped=" << total.flipped
+       << " holes=" << total.holes << " hole_faces=" << total.hole_faces << " dust=" << total.dust << " dust_faces=" << total.dust_faces;
+    NeoDebug::write(NeoDebug::GRAVITY, os.str());
+    if (total.flipped == 0 && total.holes == 0 && total.dust == 0)
+        m_quick_msg = _u8L("Nothing to fix without voxels. Try Rebuild.");
+    else {
+        char buf[200];
+        snprintf(buf, sizeof(buf), _u8L("Turned %zu faces, closed %zu holes, removed %zu loose bits.").c_str(), total.flipped, total.holes, total.dust);
+        m_quick_msg = buf;
+    }
+    m_parent.set_as_dirty();
+}
+
+// NEOTKO_ACFIX_TAG 17-nov — the tab decides what the shared voxel rebuild does.
+void GLGizmoAlignStack::sync_remesh_mode()
+{
+    const bool construct = m_tab == Tab::Construct;
+    m_remesh_hollow      = construct && m_shape_hollow;
+    m_remesh_offset      = construct ? m_shape_offset : 0.f;
+    m_remesh_fill_inside = m_tab == Tab::Fix && m_fix_fill;
+}
+
+// NEOTKO_ACFIX_TAG 17-nov — the Fix check, cheap enough to run once per #1 (one pass over the
+// edges). "Flipped" counts edges that two faces walk in the same direction: each one is a seam
+// between faces turned opposite ways. A doubled skin is closed and faces the right way, so it is
+// caught by depth instead: 2 V / A is the mean half-depth of a solid (a 20 mm cube gives 6.7);
+// under 1.5 mm (and under 5% of the smallest side) is a thin shell that slices hollow.
+GLGizmoAlignStack::MeshDiag GLGizmoAlignStack::diagnose_mesh(const indexed_triangle_set& its, double area)
+{
+    MeshDiag d;
+    if (its.indices.empty())
+        return d;
+    std::unordered_map<uint64_t, int> directed;   // a->b seen n times
+    directed.reserve(its.indices.size() * 3);
+    auto key = [](uint32_t a, uint32_t b) { return (uint64_t(a) << 32) | uint64_t(b); };
+    for (const stl_triangle_vertex_indices& f : its.indices)
+        for (int k = 0; k < 3; ++k)
+            ++directed[key(uint32_t(f[k]), uint32_t(f[(k + 1) % 3]))];
+    for (const auto& [k, cnt] : directed) {
+        const uint32_t a = uint32_t(k >> 32), b = uint32_t(k & 0xffffffffu);
+        // Two faces walking the same way with nobody walking back = a seam of turned faces. An edge
+        // with faces both ways (4 on one edge) is non-manifold, not flipped (17-nov, mimicbase).
+        if (cnt > 1 && directed.find(key(b, a)) == directed.end())
+            d.flipped += size_t(cnt - 1);
+        if (a < b || directed.find(key(b, a)) == directed.end()) {
+            // Count each undirected edge once: from its smaller end, or from the only side seen.
+            const auto back = directed.find(key(b, a));
+            const int  uses = cnt + (back != directed.end() ? back->second : 0);
+            if (uses == 1)
+                ++d.open_edges;
+        }
+    }
+    d.shells = its_number_of_patches(its);
+    d.volume = its_volume(its);
+    d.thickness = area > 0. ? 2. * std::abs(d.volume) / area : 0.;
+    BoundingBoxf3 bb;
+    for (const stl_vertex& v : its.vertices) bb.merge(v.cast<double>());
+    const Vec3d sz = bb.size();
+    const double smallest = std::min({ sz.x(), sz.y(), sz.z() });
+    // mimicbase.stl (doubled skin, solid floor): 1.12 mm on a 78 mm model. A solid 20 mm cube
+    // gives 6.7, a closed box with 2 mm walls 2.0: neither trips it.
+    d.thin_shell = d.open_edges == 0 && smallest > 5. && d.thickness < std::min(1.5, 0.05 * smallest);
+    d.valid = true;
+    return d;
+}
+
 void GLGizmoAlignStack::render_panel_body()
 {
     const float  u   = neo_u();
@@ -2153,7 +2388,49 @@ void GLGizmoAlignStack::render_panel_body()
     else if (n == 1)
         hint(_u8L("Click a second object to place it against #1, or pick a face of #1 below. Click #1 again to take just the part you touch."));
 
-    // --- Place #2 ---------------------------------------------------------------
+    // NEOTKO_ACFIX_TAG 17-nov — the tab bar. Align places, Construct changes the shape on purpose,
+    // Fix makes the mesh sound. Each block below is the old section, unchanged inside.
+    {
+        const float gap = 0.2f * u;
+        const float tw  = (ImGui::GetContentRegionAvail().x - 2.f * gap) / 3.f;
+        ImGui::Spacing();
+        if (seg_button("##tab_align", _u8L("Align"), m_tab == Tab::Align, tw)) m_tab = Tab::Align;
+        tip(_u8L("Put #2 against #1: beside it, on top,\nlined up, or on a face."));
+        ImGui::SameLine(0.0f, gap);
+        if (seg_button("##tab_construct", _u8L("Construct"), m_tab == Tab::Construct, tw)) m_tab = Tab::Construct;
+        tip(_u8L("Change the shape on purpose:\nextrude a face, booleans,\nthicken, thin or hollow."));
+        ImGui::SameLine(0.0f, gap);
+        if (seg_button("##tab_fix", _u8L("Fix"), m_tab == Tab::Fix, tw)) m_tab = Tab::Fix;
+        tip(_u8L("Check #1 and repair it:\nholes, flipped faces, loose pieces,\nand skins that slice hollow."));
+    }
+    sync_remesh_mode();
+
+    // Surface of #1 and what is wrong with it (only when #1 changes).
+    auto refresh_mesh_info = [&]() {
+        if (n == 0) return;
+        {
+            const Pick& p0 = m_ordered[0];
+            const void* key = pick_volume(p0) != nullptr ? (const void*)pick_volume(p0) : (const void*)pick_object(p0);
+            if (key != m_remesh_area_key && key != nullptr) {
+                TriangleMesh mw = pick_mesh(p0);
+                mw.transform(pick_trafo(p0));
+                double area = 0.;
+                for (const stl_triangle_vertex_indices& f : mw.its.indices) {
+                    const Vec3d v0 = mw.its.vertices[f[0]].cast<double>();
+                    area += 0.5 * (mw.its.vertices[f[1]].cast<double>() - v0).cross(mw.its.vertices[f[2]].cast<double>() - v0).norm();
+                }
+                m_remesh_area      = area;
+                m_remesh_area_key  = key;
+                m_remesh_area_tris = mw.its.indices.size();
+                m_diag = diagnose_mesh(mw.its, area);
+                m_fix_fill = m_diag.thin_shell;   // a doubled skin: Fill inside is the cure
+                m_fix_force = false;
+            }
+        }
+    };
+    refresh_mesh_info();
+
+    auto place_block = [&]() {
     neo_section_g(_u8L("Place #2").c_str(), Glyph::Landing);
     m_imgui->disabled_begin(!two);
     {
@@ -2219,8 +2496,8 @@ void GLGizmoAlignStack::render_panel_body()
         if (m_epsilon_mm > 0.1f)  m_epsilon_mm = 0.1f;
     }
     m_imgui->disabled_end();
-
-    // --- A face of #1: drop #2 on it, or extrude from it ------------------------------
+    };
+    auto face_block = [&]() {
     neo_section_g(_u8L("Face of #1").c_str(), Glyph::Target,
                   m_has_picked_face ? (std::string("Z ") + format_mm(m_picked_face_world_z)).c_str() : nullptr);
     m_imgui->disabled_begin(n < 1);
@@ -2245,8 +2522,8 @@ void GLGizmoAlignStack::render_panel_body()
         m_imgui->disabled_end();
     } else if (m_face_pick_mode)
         hint(_u8L("Click a face of #1 in the scene."));
-
-    // --- Extrude from that face (NEOTKO_CONSTRUCT_TAG s363) ---------------------------
+    };
+    auto extrude_block = [&]() {
     neo_section_g(_u8L("Extrude from the face").c_str(), Glyph::Pillar);
     if (!m_has_picked_face) {
         hint(_u8L("Pick a flat face first."));
@@ -2308,30 +2585,8 @@ void GLGizmoAlignStack::render_panel_body()
         if (!can_create)
             neo_warn_row("##as_why", m_construct_block_reason.c_str(), nullptr);
     }
-
-    // --- Remesh (voxels) (NEOTKO_REMESH_TAG 28-oct) ------------------------------------
-    neo_section_g(_u8L("Remesh (voxels)").c_str(), Glyph::Cube);
-    if (n == 0) {
-        hint(_u8L("Pick #1 first."));
-    } else {
-        // Surface of #1, for the estimate (only when #1 changes).
-        {
-            const Pick& p0 = m_ordered[0];
-            const void* key = pick_volume(p0) != nullptr ? (const void*)pick_volume(p0) : (const void*)pick_object(p0);
-            if (key != m_remesh_area_key && key != nullptr) {
-                TriangleMesh mw = pick_mesh(p0);
-                mw.transform(pick_trafo(p0));
-                double area = 0.;
-                for (const stl_triangle_vertex_indices& f : mw.its.indices) {
-                    const Vec3d v0 = mw.its.vertices[f[0]].cast<double>();
-                    area += 0.5 * (mw.its.vertices[f[1]].cast<double>() - v0).cross(mw.its.vertices[f[2]].cast<double>() - v0).norm();
-                }
-                m_remesh_area      = area;
-                m_remesh_area_key  = key;
-                m_remesh_area_tris = mw.its.indices.size();
-            }
-        }
-
+    };
+    auto quality_block = [&]() {
         // Quality: presets + the number.
         dim_label(_u8L("Quality"));
         tip(_u8L("Voxel size, in mm. Smaller keeps more detail\nbut takes longer and needs more memory.\nDetails thinner than one voxel are lost,\nsharp edges round off by half a voxel."));
@@ -2371,18 +2626,97 @@ void GLGizmoAlignStack::render_panel_body()
             if (mb > 1500.)
                 neo_warn_row("##rq_heavy", _u8L("Very heavy: this can take minutes and a lot of memory.").c_str(), nullptr);
         }
+    };
+    auto keep_block = [&]() {
+        neo_row_toggle("##rq_paint", _u8L("Keep painting").c_str(), &m_remesh_keep_paint,
+                       _u8L("Paints the new mesh like #1.\nBorders between colours follow the\nnew triangles.").c_str());
+        neo_row_toggle("##rq_parts", _u8L("Keep Clay & extra parts").c_str(), &m_remesh_keep_parts,
+                       _u8L("Whole object, Replace: only its plain parts are rebuilt.\n"
+                            "Clay parts, engraves (negative parts), modifiers and\n"
+                            "blockers move to the new object as they are, instead of\n"
+                            "melting into the new skin or being lost. Rebuild the Clay\n"
+                            "after if the surface under it changed a lot.").c_str());
+        neo_row_toggle("##rq_extras", _u8L("Keep decals & recipes").c_str(), &m_remesh_keep_extras,
+                       _u8L("When the whole object is rebuilt, the new one keeps:\n"
+                            "the painter's decals and layers (Vector, Clay settings),\n"
+                            "the mirror centre, the ColorStitch stickers and the\n"
+                            "object's own settings (Sandwich recipes, layer ranges).\n"
+                            "Surfaces picked by hand for Sandwich are not carried:\n"
+                            "pick them again on the new mesh.").c_str());
+    };
+    auto adv_block = [&]() {
+        // Fine tuning, folded: the defaults work.
+        if (neo_section_toggle("##rq_adv", _u8L("Advanced").c_str(), Glyph::Edit, &m_remesh_adv_open,
+                               _u8L("Fine tuning. The defaults work well.").c_str())) {
+            dim_label(_u8L("Max triangles"));
+            tip(_u8L("The result is simplified down to this.\nMore keeps finer detail, files get bigger."));
+            ImGui::SameLine(0.0f, 0.5f * u);
+            ImGui::SetNextItemWidth(5.2f * u);
+            ImGui::InputInt("##rq_max", &m_remesh_max_tris, 0, 0);
+            if (m_remesh_max_tris < 1000)     m_remesh_max_tris = 1000;
+            if (m_remesh_max_tris > 20000000) m_remesh_max_tris = 20000000;
+            ImGui::SameLine(0.0f, 1.0f * u);
+            dim_label(_u8L("Adaptive"));
+            tip(_u8L("Bigger triangles where the surface is flat,\nsmall ones only on curves and details.\n0 makes them all the voxel size.\nFewer triangles slice faster.\nToo high softens fine detail."));
+            ImGui::SameLine(0.0f, 0.5f * u);
+            ImGui::SetNextItemWidth(4.6f * u);
+            ImGui::InputFloat("##rq_adapt", &m_remesh_adaptive, 0.0f, 0.0f, "%.2f");
+            if (m_remesh_adaptive < 0.f) m_remesh_adaptive = 0.f;
+            if (m_remesh_adaptive > 1.f) m_remesh_adaptive = 1.f;
+            neo_row_toggle("##rq_bits", _u8L("Remove loose bits").c_str(), &m_remesh_drop_bits,
+                           _u8L("Deletes tiny separate pieces left over\nfrom hidden geometry inside the model,\nso the result is one clean solid.\nThe inside of a closed hollow stays.").c_str());
+        }
+    };
+    auto boolean_block = [&]() {
+    neo_section_g(_u8L("Boolean: #1 with #2").c_str(), Glyph::Mix);
+    m_imgui->disabled_begin(!two);
+    {
+        const float gap = 0.35f * u;
+        const float bw  = (ImGui::GetContentRegionAvail().x - 2.f * gap) / 3.f;
+        if (neo_text_button(_u8L("Union").c_str(), NeoBtn::Normal, false, Glyph::Plus, bw))
+            apply_boolean("UNION", "union");
+        tip(_u8L("#1 and #2 fused into one solid."));
+        ImGui::SameLine(0.0f, gap);
+        if (neo_text_button(_u8L("Difference").c_str(), NeoBtn::Normal, false, Glyph::Plus, bw))
+            apply_boolean("A_NOT_B", "difference");
+        tip(_u8L("#1 with the shape of #2 carved out of it."));
+        ImGui::SameLine(0.0f, gap);
+        if (neo_text_button(_u8L("Intersection").c_str(), NeoBtn::Normal, false, Glyph::Plus, bw))
+            apply_boolean("INTERSECTION", "intersection");
+        tip(_u8L("Only the volume that #1 and #2 share."));
+        neo_glyph_toggle_row("##as_keep", Glyph::Copy, _u8L("Keep #1 and #2").c_str(), &m_bool_keep_inputs,
+                             _u8L("Off: the result replaces both objects.\nOn: the result is added and both stay.").c_str());
+    }
+    m_imgui->disabled_end();
+    if (!m_bool_error.empty())
+        neo_warn_row("##as_boolerr", m_bool_error.c_str(), nullptr);
+    };
+    auto remesh_button = [&](const std::string& label, const std::string& what) {
+        const float bw = 6.4f * u;
+        ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - bw);
+        m_imgui->disabled_begin(m_remesh_running);
+        if (neo_text_button(label.c_str(), NeoBtn::Accent, true, Glyph::Cube, bw))
+            apply_remesh();
+        m_imgui->disabled_end();
+        tip(what);
+        if (!m_remesh_error.empty())
+            neo_warn_row("##rq_err", m_remesh_error.c_str(), nullptr);
+    };
 
+    // --- Construct > Shape: thicken, thin, hollow (the old Remesh with Offset / Hollow) ---------
+    auto shape_block = [&]() {
+    neo_section_g(_u8L("Shape (voxels)").c_str(), Glyph::Cube);
+    if (n == 0) { hint(_u8L("Pick #1 first.")); return; }
         dim_label(_u8L("Offset"));
         tip(_u8L("Moves the whole surface, in mm.\n+ makes it fatter (thin walls get printable),\n- makes it thinner (room for a fit).\n0 just repairs. Big offsets blur the painting."));
         ImGui::SameLine(0.0f, 0.5f * u);
         ImGui::SetNextItemWidth(4.6f * u);
-        ImGui::InputFloat("##rq_offset", &m_remesh_offset, 0.0f, 0.0f, "%.2f mm");
-        if (m_remesh_offset < -10.f) m_remesh_offset = -10.f;
-        if (m_remesh_offset > 10.f)  m_remesh_offset = 10.f;
-
-        neo_row_toggle("##rq_hollow", _u8L("Hollow").c_str(), &m_remesh_hollow,
+        ImGui::InputFloat("##rq_offset", &m_shape_offset, 0.0f, 0.0f, "%.2f mm");
+        if (m_shape_offset < -10.f) m_shape_offset = -10.f;
+        if (m_shape_offset > 10.f)  m_shape_offset = 10.f;
+        neo_row_toggle("##rq_hollow", _u8L("Hollow").c_str(), &m_shape_hollow,
                        _u8L("Takes the inside away, leaving walls\nof Wall mm under the new surface.").c_str());
-        if (m_remesh_hollow) {
+        if (m_shape_hollow) {
             dim_label(_u8L("Wall"));
             tip(_u8L("How thick the walls stay, in mm.\nThe inside comes out smoothed and the\nwall is approximate. Parts thinner than\ntwo walls stay solid."));
             ImGui::SameLine(0.0f, 0.5f * u);
@@ -2437,45 +2771,9 @@ void GLGizmoAlignStack::render_panel_body()
             neo_row_toggle("##rq_fast", _u8L("Fast smooth").c_str(), &m_remesh_fast_smooth,
                            _u8L("Builds the inside on coarser voxels\n(about Smooth / 10). It is smoothed anyway,\nso it looks the same, and a big Smooth\ntakes seconds instead of minutes.\nThe outside keeps the chosen Quality.").c_str());
         }
-
-        neo_row_toggle("##rq_paint", _u8L("Keep painting").c_str(), &m_remesh_keep_paint,
-                       _u8L("Paints the new mesh like #1.\nBorders between colours follow the\nnew triangles.").c_str());
-        neo_row_toggle("##rq_parts", _u8L("Keep Clay & extra parts").c_str(), &m_remesh_keep_parts,
-                       _u8L("Whole object, Replace: only its plain parts are rebuilt.\n"
-                            "Clay parts, engraves (negative parts), modifiers and\n"
-                            "blockers move to the new object as they are, instead of\n"
-                            "melting into the new skin or being lost. Rebuild the Clay\n"
-                            "after if the surface under it changed a lot.").c_str());
-        neo_row_toggle("##rq_extras", _u8L("Keep decals & recipes").c_str(), &m_remesh_keep_extras,
-                       _u8L("When the whole object is rebuilt, the new one keeps:\n"
-                            "the painter's decals and layers (Vector, Clay settings),\n"
-                            "the mirror centre, the ColorStitch stickers and the\n"
-                            "object's own settings (Sandwich recipes, layer ranges).\n"
-                            "Surfaces picked by hand for Sandwich are not carried:\n"
-                            "pick them again on the new mesh.").c_str());
-
-        // Fine tuning, folded: the defaults work.
-        if (neo_section_toggle("##rq_adv", _u8L("Advanced").c_str(), Glyph::Edit, &m_remesh_adv_open,
-                               _u8L("Fine tuning. The defaults work well.").c_str())) {
-            dim_label(_u8L("Max triangles"));
-            tip(_u8L("The result is simplified down to this.\nMore keeps finer detail, files get bigger."));
-            ImGui::SameLine(0.0f, 0.5f * u);
-            ImGui::SetNextItemWidth(5.2f * u);
-            ImGui::InputInt("##rq_max", &m_remesh_max_tris, 0, 0);
-            if (m_remesh_max_tris < 1000)     m_remesh_max_tris = 1000;
-            if (m_remesh_max_tris > 20000000) m_remesh_max_tris = 20000000;
-            ImGui::SameLine(0.0f, 1.0f * u);
-            dim_label(_u8L("Adaptive"));
-            tip(_u8L("Bigger triangles where the surface is flat,\nsmall ones only on curves and details.\n0 makes them all the voxel size.\nFewer triangles slice faster.\nToo high softens fine detail."));
-            ImGui::SameLine(0.0f, 0.5f * u);
-            ImGui::SetNextItemWidth(4.6f * u);
-            ImGui::InputFloat("##rq_adapt", &m_remesh_adaptive, 0.0f, 0.0f, "%.2f");
-            if (m_remesh_adaptive < 0.f) m_remesh_adaptive = 0.f;
-            if (m_remesh_adaptive > 1.f) m_remesh_adaptive = 1.f;
-            neo_row_toggle("##rq_bits", _u8L("Remove loose bits").c_str(), &m_remesh_drop_bits,
-                           _u8L("Deletes tiny separate pieces left over\nfrom hidden geometry inside the model,\nso the result is one clean solid.\nThe inside of a closed hollow stays.").c_str());
-        }
-
+        quality_block();
+        keep_block();
+        adv_block();
         dim_label(_u8L("Result"));
         {
             const float gap = 0.2f * u;
@@ -2493,41 +2791,127 @@ void GLGizmoAlignStack::render_panel_body()
             m_imgui->disabled_end();
             tip(_u8L("Hollow without touching #1: the inside\nbecomes a negative part of #1's object and\nthe slicer takes it away. Move it, cut it,\nor delete it to undo. Needs Hollow."));
         }
+        remesh_button(_u8L("Apply"), _u8L("Rebuilds #1 from voxels with this Offset\nand, when on, hollow with this Wall.\nBig meshes take a while."));
+    };
 
-        const float bw = 5.2f * u;
-        ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - bw);
-        m_imgui->disabled_begin(m_remesh_running);
-        if (neo_text_button(_u8L("Remesh").c_str(), NeoBtn::Accent, true, Glyph::Cube, bw))
-            apply_remesh();
-        m_imgui->disabled_end();
-        tip(_u8L("Rebuilds #1 from voxels as one closed solid:\nholes, loose shells and flipped faces are gone.\nBig meshes take a while."));
-        if (!m_remesh_error.empty())
-            neo_warn_row("##rq_err", m_remesh_error.c_str(), nullptr);
-    }
+    // --- Fix: what is wrong, then the one button that cures it -----------------------------------
+    auto fix_block = [&]() {
+    neo_section_g(_u8L("Check").c_str(), Glyph::Target);
+    if (n == 0) { hint(_u8L("Pick #1 first.")); return; }
+        const MeshDiag& d = m_diag;
+        auto row = [&](bool ok, const std::string& what, const std::string& value) {
+            {   // a dot: green = fine, amber = something is off (the palette's only two meanings)
+                const float  r  = 0.26f * u, lh = ImGui::GetTextLineHeight();
+                const ImVec2 c0 = ImGui::GetCursorScreenPos();
+                ImGui::Dummy(ImVec2(2.f * r, lh));
+                ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(c0.x + r, c0.y + 0.5f * lh), r,
+                                                            neo_col_u32(ok ? NeoCol::Optimal : NeoCol::Warn));
+            }
+            ImGui::SameLine(0.0f, 0.5f * u);
+            ImGui::TextUnformatted(what.c_str());
+            const float vw = ImGui::CalcTextSize(value.c_str()).x;
+            neo_same_line_at(ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - vw);
+            ImGui::PushStyleColor(ImGuiCol_Text, neo_col(ok ? NeoCol::TextDim : NeoCol::Warn));
+            ImGui::TextUnformatted(value.c_str());
+            ImGui::PopStyleColor();
+        };
+        char buf[64];
+        row(d.open_edges == 0, _u8L("Closed"), d.open_edges == 0 ? _u8L("yes") : std::to_string(d.open_edges) + " " + _u8L("open edges"));
+        tip(_u8L("Holes in the skin: edges with a face on\none side only. The slicer guesses there."));
+        row(d.flipped == 0 && d.volume > 0., _u8L("Faces the right way"),
+            d.volume <= 0. ? _u8L("inside out") : d.flipped == 0 ? _u8L("yes") : std::to_string(d.flipped) + " " + _u8L("flipped"));
+        tip(_u8L("Faces turned over: the slicer may take\nsolid for air there and the other way round."));
+        row(d.shells <= 1, _u8L("One piece"), std::to_string(d.shells) + " " + (d.shells == 1 ? _u8L("piece") : _u8L("pieces")));
+        tip(_u8L("Separate skins. Overlapping pieces print\nwalls inside each other; tiny ones are dust."));
+        snprintf(buf, sizeof(buf), "%.2f mm", d.thickness);
+        row(!d.thin_shell, _u8L("Solid inside"), d.thin_shell ? std::string(buf) + " " + _u8L("thin") : _u8L("yes"));
+        tip(_u8L("How deep the solid is on average.\nAbout a millimetre on a big model\nmeans a doubled skin: it slices as a thin shell\nwith nothing inside. Fill inside cures it."));
 
-    // --- Boolean (NEOTKO_CONSTRUCT_TAG s363b) ----------------------------------------
-    neo_section_g(_u8L("Boolean: #1 with #2").c_str(), Glyph::Mix);
-    m_imgui->disabled_begin(!two);
-    {
-        const float gap = 0.35f * u;
-        const float bw  = (ImGui::GetContentRegionAvail().x - 2.f * gap) / 3.f;
-        if (neo_text_button(_u8L("Union").c_str(), NeoBtn::Normal, false, Glyph::Plus, bw))
-            apply_boolean("UNION", "union");
-        tip(_u8L("#1 and #2 fused into one solid."));
-        ImGui::SameLine(0.0f, gap);
-        if (neo_text_button(_u8L("Difference").c_str(), NeoBtn::Normal, false, Glyph::Plus, bw))
-            apply_boolean("A_NOT_B", "difference");
-        tip(_u8L("#1 with the shape of #2 carved out of it."));
-        ImGui::SameLine(0.0f, gap);
-        if (neo_text_button(_u8L("Intersection").c_str(), NeoBtn::Normal, false, Glyph::Plus, bw))
-            apply_boolean("INTERSECTION", "intersection");
-        tip(_u8L("Only the volume that #1 and #2 share."));
-        neo_glyph_toggle_row("##as_keep", Glyph::Copy, _u8L("Keep #1 and #2").c_str(), &m_bool_keep_inputs,
-                             _u8L("Off: the result replaces both objects.\nOn: the result is added and both stay.").c_str());
+        if (d.sound() && !m_fix_force) {
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, neo_col(NeoCol::Optimal));
+            ImGui::TextUnformatted(_u8L("Ready to slice").c_str());
+            ImGui::PopStyleColor();
+            if (neo_text_button(_u8L("Rebuild anyway").c_str(), NeoBtn::Ghost))
+                m_fix_force = true;
+            tip(_u8L("Shows the Rebuild settings anyway."));
+            if (!m_quick_msg.empty()) hint(m_quick_msg);
+            return;
+        }
+
+        // Quick repair first when it is enough: holes, flipped faces, dust. A thin shell needs
+        // the voxels (Fill inside), so there Quick repair stays a quiet extra.
+        {
+            const bool topo  = d.open_edges > 0 || d.flipped > 0 || d.volume <= 0. || d.shells > 1;
+            const bool first = topo && !d.thin_shell;
+            if (topo) {
+                ImGui::Spacing();
+                if (neo_text_button(_u8L("Quick repair").c_str(), first ? NeoBtn::Accent : NeoBtn::Normal, true, Glyph::Edit,
+                                    first ? 6.4f * u : 0.f))
+                    apply_quick_repair();
+                tip(_u8L("Fixes without voxels, keeping every triangle:\njoins loose vertices, turns flipped faces,\ncloses small holes, removes tiny loose bits\n(not on painted parts). Painting stays.\nBig holes and doubled skins need Rebuild."));
+            }
+            if (!m_quick_msg.empty()) hint(m_quick_msg);
+            if (first && !m_fix_force) {
+                if (neo_text_button(_u8L("Rebuild with voxels...").c_str(), NeoBtn::Ghost))
+                    m_fix_force = true;
+                tip(_u8L("When Quick repair is not enough:\nrebuilds #1 as one closed solid."));
+                return;
+            }
+        }
+
+    neo_section_g(_u8L("Rebuild (voxels)").c_str(), Glyph::Cube);
+        // NEOTKO_REMESH_TAG 16-nov
+        neo_row_toggle("##rq_fill", _u8L("Fill inside").c_str(), &m_fix_fill,
+                       _u8L("Closed pockets inside the model become solid.\nFor models whose skin comes doubled\n(a thin shell that slices hollow):\nthe inner copy goes and it prints full.\nOpenings to the outside stay open.").c_str());
+        if (m_fix_fill) {
+            dim_label(_u8L("Close gaps"));
+            tip(_u8L("Shuts slits first, so pockets that leak\nto the outside through them get filled too.\nSlits up to about twice this close.\n0 = only pockets already closed.\nToo big also fills real holes\nnarrower than twice this."));
+            ImGui::SameLine(0.0f, 0.5f * u);
+            ImGui::SetNextItemWidth(4.6f * u);
+            ImGui::InputFloat("##rq_close", &m_remesh_close_gaps, 0.0f, 0.0f, "%.2f mm");
+            if (m_remesh_close_gaps < 0.f) m_remesh_close_gaps = 0.f;
+            if (m_remesh_close_gaps > 5.f) m_remesh_close_gaps = 5.f;
+        }
+        quality_block();
+        keep_block();
+        adv_block();
+        dim_label(_u8L("Result"));
+        {
+            const float gap = 0.2f * u;
+            const float sw  = (ImGui::GetContentRegionAvail().x - 2.f * gap) / 3.f;
+            if (!m_remesh_hollow && m_remesh_out == RemeshOut::NegativePart)
+                m_remesh_out = RemeshOut::Replace;
+            if (seg_button("##rq_repl", _u8L("Replace"), m_remesh_out == RemeshOut::Replace, sw)) m_remesh_out = RemeshOut::Replace;
+            tip(_u8L("The new mesh takes #1's place."));
+            ImGui::SameLine(0.0f, gap);
+            if (seg_button("##rq_new", _u8L("New object"), m_remesh_out == RemeshOut::NewObject, sw)) m_remesh_out = RemeshOut::NewObject;
+            tip(_u8L("The new mesh as a separate object.\n#1 stays as it was."));
+            ImGui::SameLine(0.0f, gap);
+            m_imgui->disabled_begin(true);
+            if (seg_button("##rq_neg", _u8L("Neg. part"), m_remesh_out == RemeshOut::NegativePart, sw)) m_remesh_out = RemeshOut::NegativePart;
+            m_imgui->disabled_end();
+            tip(_u8L("Hollow without touching #1: the inside\nbecomes a negative part of #1's object and\nthe slicer takes it away. Move it, cut it,\nor delete it to undo. Needs Hollow."));
+        }
+        remesh_button(m_fix_fill ? _u8L("Rebuild solid") : _u8L("Rebuild"),
+                      _u8L("Rebuilds #1 from voxels as one closed solid:\nholes, loose shells and flipped faces are gone.\nBig meshes take a while."));
+    };
+
+    switch (m_tab) {
+    case Tab::Align:
+        place_block();
+        face_block();
+        break;
+    case Tab::Construct:
+        face_block();
+        extrude_block();
+        boolean_block();
+        shape_block();
+        break;
+    case Tab::Fix:
+        fix_block();
+        break;
     }
-    m_imgui->disabled_end();
-    if (!m_bool_error.empty())
-        neo_warn_row("##as_boolerr", m_bool_error.c_str(), nullptr);
 
     // The ghost follows the button under the mouse: tell the scene when that changes.
     if (hovered != m_hover_op) {

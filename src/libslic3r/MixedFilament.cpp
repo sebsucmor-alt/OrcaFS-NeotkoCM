@@ -1,4 +1,5 @@
 #include "MixedFilament.hpp"
+#include "LocalesUtils.hpp"
 #include "filament_mixer.h"
 #include "libslic3r.h"
 
@@ -13,9 +14,13 @@
 #include <cstdlib>
 #include <sstream>
 #include <iomanip>
+#include <locale>
 #include <numeric>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
+
+#include <fast_float/fast_float.h>
 
 namespace Slic3r {
 
@@ -239,9 +244,7 @@ float MixedFilamentManager::canonical_signed_bias_value(float component_a_surfac
 
 std::string MixedFilamentManager::format_surface_offset_token(float value)
 {
-    std::ostringstream ss;
-    ss << std::fixed << std::setprecision(4) << clamp_surface_offset(value);
-    std::string out = ss.str();
+    std::string out = float_to_string_decimal_point(clamp_surface_offset(value), 4);
     while (!out.empty() && out.back() == '0')
         out.pop_back();
     if (!out.empty() && out.back() == '.')
@@ -367,6 +370,18 @@ static bool use_component_b_advanced_dither(int layer_index, int ratio_a, int ra
     return b_after > b_before;
 }
 
+// NEOTKO 13-nov-2026 — MixedFilament+ fields read from a row (see MixedPatternPaint.hpp).
+struct ParsedMixedPlus {
+    bool        plus = false;
+    std::string infill_group;
+    std::string cap_group;
+    std::string color_override;
+    void apply_to(MixedFilament &mf) const
+    {
+        mf.plus = plus; mf.infill_group = infill_group; mf.cap_group = cap_group; mf.color_override = color_override;
+    }
+};
+
 static bool parse_row_definition(const std::string &row,
                                  unsigned int      &a,
                                  unsigned int      &b,
@@ -387,8 +402,10 @@ static bool parse_row_definition(const std::string &row,
                                  bool              &gradient_enabled,
                                  float             &gradient_start,
                                  float             &gradient_end,
-                                 int               &cm_mode)
+                                 int               &cm_mode,
+                                 ParsedMixedPlus   &mixed_plus)
 {
+    mixed_plus = ParsedMixedPlus{};
     auto trim_copy = [](const std::string &s) {
         size_t lo = 0;
         size_t hi = s.size();
@@ -431,20 +448,22 @@ static bool parse_row_definition(const std::string &row,
         }
     };
 
-    auto parse_float_token = [&trim_copy](const std::string &tok, float &out) {
+    auto parse_float_token = [&trim_copy](const std::string& tok, float& out) {
         const std::string t = trim_copy(tok);
         if (t.empty())
             return false;
-        try {
-            size_t consumed = 0;
-            const float v = std::stof(t, &consumed);
-            if (consumed != t.size())
+        const char* first = t.data();
+        const char* last  = first + t.size();
+        if (*first == '+') {
+            if (++first == last || *first == '-' || *first == '+')
                 return false;
-            out = v;
-            return true;
-        } catch (...) {
-            return false;
         }
+        float      value  = 0.f;
+        const auto result = fast_float::from_chars(first, last, value);
+        if (result.ec != std::errc() || result.ptr != last || !std::isfinite(value))
+            return false;
+        out = value;
+        return true;
     };
 
     std::vector<std::string> tokens;
@@ -598,6 +617,12 @@ static bool parse_row_definition(const std::string &row,
             }
             continue;
         }
+        // NEOTKO 13-nov-2026 — MixedFilament+ fields (MixedPatternPaint.hpp). Never digits-only, so they cannot be
+        // mistaken for pattern groups: "pp1" plus · "pi<group>" infill · "pt<group>" caps · "hc<RRGGBB>" colour.
+        if (tok.size() >= 3 && tok[0] == 'p' && tok[1] == 'p') { mixed_plus.plus = tok[2] == '1'; continue; }
+        if (tok.size() >= 3 && tok[0] == 'p' && tok[1] == 'i') { mixed_plus.infill_group = MixedFilamentManager::normalize_manual_pattern(tok.substr(2)); continue; }
+        if (tok.size() >= 3 && tok[0] == 'p' && tok[1] == 't') { mixed_plus.cap_group = MixedFilamentManager::normalize_manual_pattern(tok.substr(2)); continue; }
+        if (tok.size() == 8 && tok[0] == 'h' && tok[1] == 'c') { mixed_plus.color_override = "#" + tok.substr(2); continue; }
         pattern_tokens.push_back(tok);
     }
 
@@ -731,6 +756,13 @@ unsigned int MixedFilamentManager::physical_filament_from_token(const std::strin
     // (enforced by UI and MixedFilamentDialog::MODE_CYCLE).
     // Under this invariant the symbolic tokens "1"/"2" are identity
     // mappings — no ambiguity with direct physical IDs 1 and 2.
+    // NEOTKO 13-nov-2026 — MixedFilament+: every digit is the physical filament, no component aliasing.
+    if (mf.plus) {
+        char *e = nullptr;
+        errno = 0;
+        const unsigned long pid = std::strtoul(token.c_str(), &e, 10);
+        return (errno != ERANGE && e != nullptr && *e == '\0' && pid >= 1 && pid <= num_physical) ? unsigned(pid) : 0;
+    }
     if (token == "1")
         return (mf.component_a >= 1 && mf.component_a <= num_physical) ? mf.component_a : 0;
     if (token == "2")
@@ -1479,8 +1511,9 @@ static std::vector<double> build_local_z_preview_pass_heights(double nominal_lay
     const int mix_b = std::clamp(mix_b_percent, 0, 100);
     const double pct_b = double(mix_b) / 100.0;
     const double pct_a = 1.0 - pct_b;
-    const double gradient_h_a = lo + pct_a * (hi - lo);
-    const double gradient_h_b = lo + pct_b * (hi - lo);
+    // Match the slicer's ratio targets; only the pass planner applies the bounds.
+    const double gradient_h_a = pct_a * (lo + hi);
+    const double gradient_h_b = pct_b * (lo + hi);
     return build_alternating(gradient_h_a, gradient_h_b);
 }
 
@@ -1528,27 +1561,32 @@ int mixed_filament_effective_local_z_preview_mix_b_percent(const MixedFilament  
     if (pass_heights.empty())
         return std::clamp(mf.mix_b_percent, 0, 100);
 
-    double expected_h_a = preview_settings.preferred_a_height;
-    double expected_h_b = preview_settings.preferred_b_height;
-    if (expected_h_a <= EPSILON && expected_h_b <= EPSILON) {
-        const int mix_b = std::clamp(mf.mix_b_percent, 0, 100);
+    double     expected_h_a          = preview_settings.preferred_a_height;
+    double     expected_h_b          = preview_settings.preferred_b_height;
+    const bool has_preferred_heights = expected_h_a > EPSILON || expected_h_b > EPSILON;
+    if (!has_preferred_heights) {
+        const int    mix_b = std::clamp(mf.mix_b_percent, 0, 100);
         const double pct_b = double(mix_b) / 100.0;
         const double pct_a = 1.0 - pct_b;
-        const double lo = std::max<double>(0.01, preview_settings.mixed_lower_bound);
-        const double hi = std::max<double>(lo, preview_settings.mixed_upper_bound);
-        expected_h_a = lo + pct_a * (hi - lo);
-        expected_h_b = lo + pct_b * (hi - lo);
+        const double lo    = std::max<double>(0.01, preview_settings.mixed_lower_bound);
+        const double hi    = std::max<double>(lo, preview_settings.mixed_upper_bound);
+        expected_h_a       = pct_a * (lo + hi);
+        expected_h_b       = pct_b * (lo + hi);
     }
 
-    auto choose_start_with_component_a = [](const std::vector<double> &passes, double local_expected_h_a, double local_expected_h_b) {
-        double err_ab = 0.0;
-        double err_ba = 0.0;
+    auto choose_start_with_component_a = [](const std::vector<double>& passes, double local_expected_h_a, double local_expected_h_b) {
+        // Compare fractions as in the slicer, not absolute heights before fitting.
+        double even_height  = 0.0;
+        double total_height = 0.0;
         for (size_t pass_i = 0; pass_i < passes.size(); ++pass_i) {
-            const double expected_ab = (pass_i % 2) == 0 ? local_expected_h_a : local_expected_h_b;
-            const double expected_ba = (pass_i % 2) == 0 ? local_expected_h_b : local_expected_h_a;
-            err_ab += std::abs(passes[pass_i] - expected_ab);
-            err_ba += std::abs(passes[pass_i] - expected_ba);
+            total_height += passes[pass_i];
+            if ((pass_i % 2) == 0)
+                even_height += passes[pass_i];
         }
+        const double ratio_a    = local_expected_h_a / std::max<double>(EPSILON, local_expected_h_a + local_expected_h_b);
+        const double ratio_even = even_height / std::max<double>(EPSILON, total_height);
+        const double err_ab     = std::abs(ratio_even - ratio_a);
+        const double err_ba     = std::abs((1.0 - ratio_even) - ratio_a);
         if (err_ab + 1e-6 < err_ba)
             return true;
         if (err_ba + 1e-6 < err_ab)
@@ -1556,7 +1594,8 @@ int mixed_filament_effective_local_z_preview_mix_b_percent(const MixedFilament  
         return local_expected_h_a >= local_expected_h_b;
     };
 
-    const bool start_with_a = choose_start_with_component_a(pass_heights, expected_h_a, expected_h_b);
+    // Explicit heights retain the slicer's A-first cadence, including odd pass counts.
+    const bool start_with_a = has_preferred_heights || choose_start_with_component_a(pass_heights, expected_h_a, expected_h_b);
     double total_a = 0.0;
     double total_b = 0.0;
     for (size_t pass_i = 0; pass_i < pass_heights.size(); ++pass_i) {
@@ -1611,6 +1650,9 @@ std::pair<int, int> mixed_filament_apparent_pair_percentages(const MixedFilament
 std::string compute_mixed_filament_display_color(const MixedFilament &entry, const MixedFilamentDisplayContext &context)
 {
     constexpr const char *fallback = "#26A69A";
+    // NEOTKO 13-nov-2026 — MixedFilament+: the colour our model gave this recipe wins.
+    if (entry.color_override.size() == 7 && entry.color_override[0] == '#')
+        return entry.color_override;
     if (context.num_physical == 0 || context.physical_colors.empty())
         return fallback;
 
@@ -2323,6 +2365,7 @@ std::vector<int> fill_continuous_layer_range(const std::vector<int> &sorted_laye
 std::string MixedFilamentManager::serialize_custom_entries()
 {
     std::ostringstream ss;
+    ss.imbue(std::locale::classic());
     bool first = true;
     for (MixedFilament &mf : m_mixed) {
         if (!first)
@@ -2347,14 +2390,16 @@ std::string MixedFilamentManager::serialize_custom_entries()
            << 'd' << (mf.deleted ? 1 : 0) << ','
            << 'o' << (mf.origin_auto ? 1 : 0) << ','
            << 'u' << mf.stable_id;
+        // NEOTKO 13-nov-2026 — MixedFilament+ (before the pattern, which must stay last).
+        if (mf.plus) ss << ",pp1";
+        if (!mf.infill_group.empty()) ss << ",pi" << mf.infill_group;
+        if (!mf.cap_group.empty())    ss << ",pt" << mf.cap_group;
+        if (mf.color_override.size() == 7 && mf.color_override[0] == '#') ss << ",hc" << mf.color_override.substr(1);
         if (mf.ui_mode >= 0)
             ss << ",cm" << mf.ui_mode;
-        if (mf.gradient_enabled) {
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "%.4f/%.4f",
-                          double(mf.gradient_start), double(mf.gradient_end));
-            ss << ",r1/" << buf;
-        }
+        if (mf.gradient_enabled)
+            ss << ",r1/" << float_to_string_decimal_point(mf.gradient_start, 4) << '/'
+               << float_to_string_decimal_point(mf.gradient_end, 4);
         const std::string normalized_pattern = normalize_manual_pattern(mf.manual_pattern);
         if (!normalized_pattern.empty())
             ss << ',' << normalized_pattern;
@@ -2430,10 +2475,11 @@ void MixedFilamentManager::load_custom_entries(const std::string &serialized, co
         float gradient_start = 0.8f;
         float gradient_end   = 0.2f;
         int   cm_mode = -1;
+        ParsedMixedPlus mixed_plus;   // NEOTKO 13-nov-2026 — MixedFilament+
         if (!parse_row_definition(row, a, b, stable_id, enabled, custom, origin_auto, mix, pointillism_all_filaments,
                                   gradient_component_ids, gradient_component_weights, manual_pattern, distribution_mode,
                                   local_z_max_sublayers, component_a_surface_offset, component_b_surface_offset, deleted,
-                                  gradient_enabled, gradient_start, gradient_end, cm_mode)) {
+                                  gradient_enabled, gradient_start, gradient_end, cm_mode, mixed_plus)) {
             ++skipped_rows;
             BOOST_LOG_TRIVIAL(warning) << "MixedFilamentManager::load_custom_entries invalid row format: " << row;
             continue;
@@ -2497,6 +2543,7 @@ void MixedFilamentManager::load_custom_entries(const std::string &serialized, co
             mf.component_b_surface_offset = clamp_surface_offset(component_b_surface_offset);
             mf.mix_b_percent = mf.manual_pattern.empty() ? mix : mix_percent_from_normalized_pattern(mf.manual_pattern);
             mf.deleted = deleted;
+            mixed_plus.apply_to(mf);   // NEOTKO 13-nov-2026 — MixedFilament+
             if (mf.deleted)
                 mf.enabled = false;
             mf.custom = false;
@@ -2533,6 +2580,7 @@ void MixedFilamentManager::load_custom_entries(const std::string &serialized, co
             mf.mix_b_percent = mix_percent_from_normalized_pattern(mf.manual_pattern);
         mf.enabled = enabled;
         mf.deleted = deleted;
+        mixed_plus.apply_to(mf);   // NEOTKO 13-nov-2026 — MixedFilament+
         if (mf.deleted)
             mf.enabled = false;
         mf.custom = custom;

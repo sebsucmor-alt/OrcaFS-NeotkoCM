@@ -2,6 +2,7 @@
 #include "DepthStack.hpp"
 
 #include "ColorSci.hpp"
+#include "ColorPack.hpp"   // 15-nov-2026: un solo modelo (RealView maestro)
 
 #include <algorithm>
 #include <cmath>
@@ -111,6 +112,17 @@ static KMLayer km_layer(const Filament& f, float layer_mm, float force)
 KMMedium km_medium(const std::array<float, 3>& rgb, float td_mm, float force)
 {
     KMMedium m;
+    // 15-nov-2026 — UN SOLO MODELO: si el pack unificado (color_pack.json, ajustado a renders de RealView por
+    // vectoriza/unifica/unifica.py) conoce este color, sus K/S y S mandan. `force` sigue apagando el color igual.
+    if (ColorPack::Entry pe; td_mm > 1e-6f && ColorPack::lookup(rgb, pe)) {
+        for (int c = 0; c < 3; ++c) {
+            m.ks[c] = pe.ks[c] * std::max(force, 0.f);
+            const float a = 1.f + m.ks[c];
+            m.rinf[c] = a - std::sqrt(std::max(a * a - 1.f, 0.f));
+        }
+        m.S = pe.S;
+        return m;
+    }
     float ks_min = 1e9f;
     for (int c = 0; c < 3; ++c) {
         const float r = std::clamp(ColorSci::srgb_to_linear(rgb[c]), 0.01f, 0.98f);
@@ -134,11 +146,10 @@ KMMedium km_medium(const std::array<float, 3>& rgb, float td_mm, float force)
 }
 
 namespace {
-static std::array<float, 3> km_stack(const std::vector<Block>& blocks, const std::vector<int>& idx,
-                                     const std::vector<KMLayer>& layers, const Filament& base)
+static void km_stack_lin(const std::vector<Block>& blocks, const std::vector<int>& idx,
+                         const std::vector<KMLayer>& layers, const Filament& base, float Rb[3])
 {
     // De abajo arriba: lo de debajo (base opaca) visto a través de cada capa.
-    float Rb[3];
     for (int c = 0; c < 3; ++c) Rb[c] = ColorSci::srgb_to_linear(base.rgb[c]);
     for (size_t i = 0; i < blocks.size(); ++i) {
         if (idx[i] < 0 || blocks[i].layers <= 0)
@@ -148,7 +159,28 @@ static std::array<float, 3> km_stack(const std::vector<Block>& blocks, const std
             for (int c = 0; c < 3; ++c)
                 Rb[c] = L.opaque ? L.Ro[c] : L.R[c] + L.T[c] * L.T[c] * Rb[c] / std::max(1.f - L.R[c] * Rb[c], 1e-6f);
     }
+}
+
+static std::array<float, 3> km_stack(const std::vector<Block>& blocks, const std::vector<int>& idx,
+                                     const std::vector<KMLayer>& layers, const Filament& base)
+{
+    float Rb[3];
+    km_stack_lin(blocks, idx, layers, base, Rb);
     return { ColorSci::linear_to_srgb(Rb[0]), ColorSci::linear_to_srgb(Rb[1]), ColorSci::linear_to_srgb(Rb[2]) };
+}
+
+// 15-nov-2026 — Depth + Multipass: una lámina de `mm` del filamento i sobre Rb (lineal), con la misma cuenta que
+// km_layer (km_rt recibe S × grosor: vale para cualquier grosor, no solo el de la capa).
+static void km_apply(const Filament& f, const KMMedium& m, float mm, float Rb[3])
+{
+    if (mm <= 0.f)
+        return;
+    for (int c = 0; c < 3; ++c) {
+        if (f.td_mm <= 0.f) { Rb[c] = ColorSci::srgb_to_linear(f.rgb[c]); continue; }
+        float R, T;
+        km_rt(m.ks[c], m.S * mm, R, T);
+        Rb[c] = R + T * T * Rb[c] / std::max(1.f - R * Rb[c], 1e-6f);
+    }
 }
 
 static std::vector<int> km_index(const std::vector<Block>& blocks, const std::vector<Filament>& colours)
@@ -194,15 +226,29 @@ Result solve(const std::array<float, 3>& target,
     if (opt.lupa)
         for (const Filament& f : colours) km_layers.push_back(km_layer(f, opt.layer_mm, opt.lupa_force));
     const int max_layers = (opt.layer_mm > 0.f) ? int(std::floor(opt.max_depth_mm / opt.layer_mm + 1e-4f)) : 0;
+    const int min_layers = (opt.layer_mm > 0.f)
+        ? std::min(max_layers, int(std::ceil(opt.min_depth_mm / opt.layer_mm - 1e-4f))) : 0;
 
     std::vector<Result> best_by_depth(size_t(std::max(0, max_layers)) + 1);   // índice = nº de capas
+    const bool fine_on = opt.lupa && opt.fine_top_layers > 0 && opt.fine_step_mm > 1e-4f && opt.layer_mm > 0.f;
+    constexpr size_t kPool = 32;
+    std::vector<Result> pool;
     auto consider = [&](const std::vector<Block>& blocks, int n_layers) {
+        if (n_layers > 0 && n_layers < min_layers)
+            return;   // receta más fina que el mínimo: no cuenta
         Result r;
         r.blocks   = blocks;
         r.rgb      = opt.lupa ? km_stack(blocks, km_index(blocks, colours), km_layers, base)
                                : predict(blocks, colours, base, opt.layer_mm);
         r.delta_e  = de2000(r.rgb, target);
         r.depth_mm = float(n_layers) * opt.layer_mm;
+        if (fine_on && n_layers >= opt.fine_top_layers) {   // candidatas para repartir la zona de arriba en pases
+            if (pool.size() < kPool) pool.push_back(r);
+            else {
+                auto worst = std::max_element(pool.begin(), pool.end(), [](const Result& x, const Result& y) { return x.delta_e < y.delta_e; });
+                if (r.delta_e < worst->delta_e) *worst = r;
+            }
+        }
         if (size_t(n_layers) < best_by_depth.size() && r.delta_e < best_by_depth[size_t(n_layers)].delta_e)
             best_by_depth[size_t(n_layers)] = r;
         if (r.delta_e < best_any.delta_e - 1e-6f
@@ -249,6 +295,7 @@ Result solve(const std::array<float, 3>& target,
         } while (!opt.fixed_order && std::next_permutation(order.begin(), order.end()));
         if (have_stop)
             break;
+        if (n < min_layers) { last_gain = n; continue; }   // aún por debajo del mínimo: no es «no mejorar»
         if (best_any.delta_e < best_seen - 0.25f) { best_seen = best_any.delta_e; last_gain = n; }
         else if (n - last_gain >= 6)
             break;
@@ -261,6 +308,46 @@ Result solve(const std::array<float, 3>& target,
     if (!have_stop) {
         for (const Result& r : best_by_depth)
             if (r.delta_e <= best_any.delta_e + 1.f) { out = r; break; }
+    }
+    // 15-nov-2026 — Depth + Multipass: a las mejores recetas de capas enteras se les quita la zona de arriba
+    // (fine_top_layers capas) y se rellena con dos filamentos en pases de fine_step_mm: «a» debajo y «b» encima,
+    // o uno solo. Se queda la mejor si mejora la de capas enteras. Misma profundidad total que su candidata.
+    if (fine_on && !pool.empty()) {
+        std::vector<KMMedium> meds;
+        for (const Filament& f : colours) meds.push_back(km_medium(f.rgb, f.td_mm, opt.lupa_force));
+        const float zone  = float(opt.fine_top_layers) * opt.layer_mm;
+        const int   steps = std::max(1, int(std::lround(zone / opt.fine_step_mm)));
+        const float step  = zone / float(steps);
+        Result fbest;
+        for (const Result& cand : pool) {
+            std::vector<Block> bottom = cand.blocks;   // quitar fine_top_layers capas por arriba
+            for (int left = opt.fine_top_layers; left > 0 && !bottom.empty();) {
+                const int take = std::min(left, bottom.back().layers);
+                bottom.back().layers -= take; left -= take;
+                if (bottom.back().layers <= 0) bottom.pop_back();
+            }
+            float Rb0[3];
+            km_stack_lin(bottom, km_index(bottom, colours), km_layers, base, Rb0);
+            for (int a = 0; a < k; ++a)
+                for (int b = 0; b < k; ++b)
+                    for (int j = (a == b ? 0 : 1); j <= (a == b ? 0 : steps - 1); ++j) {
+                        const float mb = float(j) * step, ma = zone - mb;
+                        float Rb[3] = { Rb0[0], Rb0[1], Rb0[2] };
+                        km_apply(colours[a], meds[a], ma, Rb);
+                        km_apply(colours[b], meds[b], mb, Rb);
+                        const std::array<float, 3> rgb { ColorSci::linear_to_srgb(Rb[0]), ColorSci::linear_to_srgb(Rb[1]),
+                                                         ColorSci::linear_to_srgb(Rb[2]) };
+                        const float de = de2000(rgb, target);
+                        if (de < fbest.delta_e - 1e-6f) {
+                            fbest.blocks = bottom; fbest.rgb = rgb; fbest.delta_e = de; fbest.depth_mm = cand.depth_mm;
+                            fbest.fine.clear();
+                            fbest.fine.push_back({ colours[a].tool, ma });
+                            if (mb > 0.f) fbest.fine.push_back({ colours[b].tool, mb });
+                        }
+                    }
+        }
+        if (fbest.delta_e < out.delta_e - 1e-4f)
+            out = fbest;
     }
     if (k < 3)
         out.warning = "fewer than 3 colour filaments";

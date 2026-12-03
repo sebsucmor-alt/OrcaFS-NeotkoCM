@@ -119,7 +119,7 @@ Polygon chamfer_polygon(Polygon& polygon, double chamfer_dis = 2., double angle_
     return res;
 }
 
-Polygon rounding_polygon(Polygon& polygon, double rounding = 2., double angle_tol = 30. / 180. * PI)
+Polygon neo_rounding_polygon(Polygon& polygon, double rounding = 2., double angle_tol = 30. / 180. * PI)
 {
     if (polygon.points.size() < 3)
         return polygon;
@@ -3902,7 +3902,7 @@ Polygon NeoWipeTower::generate_support_rib_wall(NeoWipeTowerWriter&             
         if (!rib_wall && m_y_shift > EPSILON) // do nothing because the fillet will cause it to be suspended.
         {
         } else {
-            wall_polygon           = rib_wall ? rounding_polygon(wall_polygon) : wall_polygon; // rectangle_wall do nothing
+            wall_polygon           = rib_wall ? neo_rounding_polygon(wall_polygon) : wall_polygon; // rectangle_wall do nothing
             Polygon wt_box_polygon = generate_rectange_polygon(wt_box.ld, wt_box.ru);
             wall_polygon           = union_({wall_polygon, wt_box_polygon}).front();
         }

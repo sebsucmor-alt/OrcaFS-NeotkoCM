@@ -1,9 +1,12 @@
 #include <functional>
+#include <sstream>
 #include <optional>
 
 #include <libslic3r/OpenVDBUtils.hpp>
+#include <libslic3r/NeoDebug.hpp> // 17-nov Fill inside probe
 #include <openvdb/tools/Composite.h> // NEOTKO_REMESH_TAG: csg on the voxels
-#include <openvdb/tools/LevelSetUtil.h> // NEOTKO_REMESH_TAG: segmentSDF
+#include <openvdb/tools/LevelSetUtil.h> // NEOTKO_REMESH_TAG: segmentSDF, extractEnclosedRegion
+#include <openvdb/tools/TopologyToLevelSet.h> // NEOTKO_REMESH_TAG: Fill inside
 #include <libslic3r/TriangleMesh.hpp>
 #include <libslic3r/TriangleMeshSlicer.hpp>
 #include <libslic3r/SLA/Hollowing.hpp>
@@ -198,17 +201,111 @@ RemeshResult neo_remesh(const indexed_triangle_set &mesh, const RemeshParams &p)
         }
         return cut;
     };
+    // NEOTKO_REMESH_TAG 16-nov — Fill inside. The pockets = what is enclosed (walls + pockets)
+    // minus the plain inside, so their blocky voxel outline only touches the inner skin, never the
+    // outer one; grown one voxel into the wall and added, then the bands are rebuilt.
+    // Close gaps (16-nov): pockets with slits to the outside are found on the skin grown `close_gaps`
+    // mm (the slits shut), filled there and shrunk back the same; a morphological closing, so the
+    // result is only ever added to the model, never taken from it.
+    auto close_vox = [&p](double vox) { return p.fill_inside ? std::max(0., p.close_gaps) / vox : 0.; };
+    auto fill_pockets = [&](openvdb::FloatGrid::Ptr &g, double ebw, double ibw, double vox) -> bool {
+        if (!p.fill_inside || !g) return true;
+        if (!step(10, "fill inside")) return false;
+        const double c = close_vox(vox);
+        openvdb::FloatGrid::Ptr base = c > 0. ? redistance_grid(*g, c, 3., c + 3., ip) : g;
+        if (stopped() || !base) return !stopped();
+        // 17-nov: our own flood fill. extractEnclosedRegion() found nothing on mimicbase (enclosed
+        // == inside on every run): far from the skin a pocket and the open air both read +background,
+        // and it never asks which one the outside can reach. So: walk the air from the box's border
+        // on a dense grid of cells of k voxels (memory capped); air it never reaches is a pocket.
+        openvdb::CoordBBox bb = base->evalActiveVoxelBoundingBox();
+        int k = std::max(1, int(std::ceil(0.2 / vox - 1e-9)));   // cells of about 0.2 mm, never finer than a voxel
+        auto dims_for = [&bb](int kk) {
+            return Vec3i64((bb.dim().x() + 4 * kk) / kk + 1, (bb.dim().y() + 4 * kk) / kk + 1, (bb.dim().z() + 4 * kk) / kk + 1);
+        };
+        Vec3i64 nd = dims_for(k);
+        while (nd.x() * nd.y() * nd.z() > 400000000LL) { ++k; nd = dims_for(k); }   // <= ~400 MB
+        const openvdb::Coord o = bb.min() - openvdb::Coord(2 * k);
+        const int64_t nx = nd.x(), ny = nd.y(), nz = nd.z();
+        std::vector<uint8_t> st(size_t(nx * ny * nz), 0);   // 0 unseen, 1 solid, 2 outside air
+        auto acc  = base->getConstAccessor();
+        auto air  = [&](int64_t i, int64_t j, int64_t l) {
+            return acc.getValue(o + openvdb::Coord(int(i * k + k / 2), int(j * k + k / 2), int(l * k + k / 2))) > 0.f;
+        };
+        auto id = [nx, ny](int64_t i, int64_t j, int64_t l) { return size_t((l * ny + j) * nx + i); };
+        std::vector<size_t> q;
+        q.reserve(1 << 20);
+        auto seed = [&](int64_t i, int64_t j, int64_t l) {
+            const size_t c0 = id(i, j, l);
+            if (st[c0] == 0) { if (air(i, j, l)) { st[c0] = 2; q.push_back(c0); } else st[c0] = 1; }
+        };
+        for (int64_t j = 0; j < ny; ++j) for (int64_t i = 0; i < nx; ++i) { seed(i, j, 0); seed(i, j, nz - 1); }
+        for (int64_t l = 0; l < nz; ++l) for (int64_t i = 0; i < nx; ++i) { seed(i, 0, l); seed(i, ny - 1, l); }
+        for (int64_t l = 0; l < nz; ++l) for (int64_t j = 0; j < ny; ++j) { seed(0, j, l); seed(nx - 1, j, l); }
+        size_t walked = 0;
+        while (!q.empty()) {
+            const size_t c0 = q.back(); q.pop_back();
+            const int64_t i = int64_t(c0 % size_t(nx)), j = int64_t((c0 / size_t(nx)) % size_t(ny)), l = int64_t(c0 / size_t(nx * ny));
+            if (i > 0)      seed(i - 1, j, l);
+            if (i + 1 < nx) seed(i + 1, j, l);
+            if (j > 0)      seed(i, j - 1, l);
+            if (j + 1 < ny) seed(i, j + 1, l);
+            if (l > 0)      seed(i, j, l - 1);
+            if (l + 1 < nz) seed(i, j, l + 1);
+            if ((++walked & 0xFFFFF) == 0 && stopped()) return false;
+        }
+        openvdb::BoolGrid::Ptr pockets = openvdb::BoolGrid::create(false);
+        pockets->setTransform(base->transform().copy());
+        size_t n_pocket_cells = 0;
+        for (int64_t l = 0; l < nz; ++l)
+            for (int64_t j = 0; j < ny; ++j)
+                for (int64_t i = 0; i < nx; ++i) {
+                    const size_t c0 = id(i, j, l);
+                    if (st[c0] != 0 || !air(i, j, l)) continue;   // reached from outside, or solid
+                    const openvdb::Coord a = o + openvdb::Coord(int(i * k), int(j * k), int(l * k));
+                    pockets->tree().fill(openvdb::CoordBBox(a, a + openvdb::Coord(k - 1)), true, true);
+                    ++n_pocket_cells;
+                }
+        std::vector<uint8_t>().swap(st);
+        pockets->tree().prune();
+        {
+            std::ostringstream os;
+            os << "REMESH_FILL flood vox_mm=" << vox << " close_vox=" << c << " cell_vox=" << k << " cells=" << nx << "x" << ny << "x" << nz
+               << " pocket_cells=" << n_pocket_cells << " pockets_mm3=" << double(n_pocket_cells) * std::pow(k * vox, 3.);
+            NeoDebug::write(NeoDebug::GRAVITY, os.str());
+        }
+        if (pockets->tree().activeVoxelCount() == 0) return true;
+        // Grown k voxels so it meets the inner skin (a cell straddling it read solid).
+        openvdb::FloatGrid::Ptr fill = openvdb::tools::topologyToLevelSet(*pockets, 3, 1, k);
+        pockets.reset();
+        if (stopped() || !fill) return !stopped();
+        if (c > 0.) {
+            // Grown skin + its pockets, shrunk back by the same amount.
+            openvdb::tools::csgUnion(*base, *fill);
+            fill = redistance_grid(*base, -c, 3., 3., ip);
+            base.reset();
+            if (stopped() || !fill) return !stopped();
+        }
+        openvdb::tools::csgUnion(*g, *fill);
+        openvdb::FloatGrid::Ptr rebuilt = redistance_grid(*g, 0., ebw, ibw, ip);
+        if (stopped()) return false;
+        if (rebuilt) g = std::move(rebuilt);
+        return true;
+    };
+
     // The band inside the skin the inside needs, in voxels of `vox` mm.
     auto inside_band = [&p](double vox) {
         return 1.1 * (p.wall - p.offset + std::max(0., p.smooth)) / vox + 3.;
     };
 
     // The skin's grid only needs a deep inner band when the inside is built on it.
-    const float ext_bw = float(std::max(0., off) + 3.);
+    const float ext_bw = float(std::max(std::max(0., off), close_vox(p.voxel)) + 3.);
     const float int_bw = float(std::max(std::max(0., -off), p.hollow && !coarse && p.wall > p.offset ? inside_band(p.voxel) : 0.) + 3.);
     if (!step(0, "voxels")) return res;
     openvdb::FloatGrid::Ptr grid = mesh_to_grid(mesh, {}, float(s), ext_bw, int_bw, MeshToGridWhole, ip);
     if (stopped() || !grid)
+        return res;
+    if (!fill_pockets(grid, ext_bw, int_bw, p.voxel))
         return res;
     if (!p.hollow) {
         if (!step(60, "mesh")) return res;
@@ -223,8 +320,9 @@ RemeshResult neo_remesh(const indexed_triangle_set &mesh, const RemeshParams &p)
         // Inside on its own coarse grid, then its skin voxelized again at the fine size (a thin
         // band only) so the fine skin can take it away.
         const double cnb = inside_band(cvox);
-        openvdb::FloatGrid::Ptr cgrid = mesh_to_grid(mesh, {}, float(1. / cvox), 3.f, float(cnb), MeshToGridWhole, ip);
+        openvdb::FloatGrid::Ptr cgrid = mesh_to_grid(mesh, {}, float(1. / cvox), float(close_vox(cvox) + 3.), float(cnb), MeshToGridWhole, ip);
         if (stopped() || !cgrid) return res;
+        if (!fill_pockets(cgrid, 3., cnb, cvox)) return res;
         openvdb::FloatGrid::Ptr ccut = build_cut(*cgrid, cvox, cnb);
         cgrid.reset();
         if (!ccut) return res;

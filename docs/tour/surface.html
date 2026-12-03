@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surface Effects — Neotko for Snapmaker Orca</title>
+<meta name="description" content="Pick a zone of the model and give it a texture, rust pits, a smoother skin or a colour, save the zone and come back to it, and fade one filament into another with real filaments only.">
+<link rel="stylesheet" href="assets/tour.css">
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="topbar__in">
+    <a class="brand" href="index.html"><span class="brand__mark"></span>Neotko<span class="brand__sub">tour</span></a>
+    <nav class="topnav" aria-label="Sections">
+      <a href="../index.html" class="topnav__home">Home</a>
+      <a href="index.html#colour">Colour</a>
+      <a href="index.html#output">Output</a>
+      <a href="index.html#build" aria-current="page">Build &amp; fix</a>
+      <a href="index.html#placing">Placing</a>
+      <a href="index.html#structure">Structure</a>
+      <a href="play.html">Playground</a>
+      <a href="map.html">Everything</a>
+    </nav>
+    <button class="iconbtn" data-theme-toggle type="button" aria-label="Change theme">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="4.2"/>
+        <path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2M5.4 5.4l1.4 1.4M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<div class="shell">
+<div class="page">
+
+  <nav class="rail" data-toc aria-label="On this page">
+    <p class="rail__title">On this page</p>
+  </nav>
+
+  <main class="article" id="main">
+
+    <p class="eyebrow">Build &amp; fix</p>
+    <h1>Surface Effects: texture, colour and gradients where you choose</h1>
+    <p class="lede">
+      Pick a zone of the model and change its skin: a stone or leather texture, rust pits, a smoother
+      surface, or a colour. Save the zone and come back to it as many times as you like. Fade one filament
+      into another across it with real filaments only. Then slice it like any other model, and the painting
+      stays.
+    </p>
+
+    <ul class="badges">
+      <li class="badge badge--free">no gate</li>
+      <li class="badge badge--wip">beta</li>
+      <li class="badge badge--ver badge--plain">2.5.1</li>
+    </ul>
+
+    <p class="where">Painter › <b>Effects</b></p>
+
+    <figure>
+      <img src="../images/SurfaceEffects-251-surface-area-10-steps.webp" width="1972" height="1284" loading="lazy"
+           alt="Ten steps on one model: pick a painted area, save it as a Surface Area, colour it, cut a piece out with Keep inside and colour the rest, add a texture, load the saved area again to recolour it, and keep going">
+      <figcaption>Surface Area and Colorize in ten steps: pick, save, colour, trim, texture, load again.</figcaption>
+    </figure>
+
+    <!-- ================================================================= -->
+    <h2 id="why" data-short="Without it">What you had to do without it</h2>
+    <p>
+      A texture on part of a model meant a sculpting program: export, displace, export again, and lose the
+      painting on the way. A colour on one exact zone meant painting it triangle by triangle, and a fade from
+      one colour to another meant mixes or Local Z.
+    </p>
+
+    <!-- ================================================================= -->
+    <h2 id="where" data-short="Where">Saying where</h2>
+    <ul>
+      <li><b>Painted</b> (default): paint the zone any way you like (brush, fill, a decal applied as paint),
+        press <b>Pick area</b> and click it. Only that patch is used, not every patch of that colour, and any
+        colour works, including painting the model already had. Drag a box to keep only part of it.</li>
+      <li><b>Color Picker</b> tells you which painted colour the picked area has, with a swatch and its
+        number, and the share of each one if there are several.</li>
+      <li><b>Keep inside</b> and <b>Remove inside</b> refine the area with a temporary shape drawn around it.
+        Only the faces turned to you count. <b>Undo</b> brings back the area as it was.</li>
+      <li><b>Surface shape</b>: inside a closed line drawn with Vector › Draw on surface.</li>
+    </ul>
+
+    <!-- ================================================================= -->
+    <h2 id="area" data-short="★ Save the area">Save a surface and come back to it</h2>
+    <p>
+      <b>Save as Surface Area</b> keeps the picked area, trimmed or not, with the object and the project. Bring
+      it back any time with <b>Use</b>, <b>Rename</b> or <b>Delete</b> it later. When an effect changes that
+      surface, the saved area follows the new one, so it still fits after a texture.
+    </p>
+    <p>
+      Together with the effects this lets you build a part in rounds: pick and save the area, colour it, cut a
+      piece out and colour the rest, texture it, load the saved area again to recolour it all or add a softer
+      texture on top, then keep going.
+    </p>
+
+    <!-- ================================================================= -->
+    <h2 id="effects" data-short="The effects">The effects</h2>
+    <ul>
+      <li><b>Texture</b>: relief from one of 18 built in patterns or from your own grey image (white is
+        highest), with Depth, Size, Tile and Invert, and no seams. The patterns are adapted from
+        <a href="https://github.com/islandmed/SculptForge">SculptForge</a> (GPL 3.0): Cobblestone, Leather
+        Grain, Hex Plates, Scales, Bark, Fabric Weave, Bolt and more. <b>Rotate</b> turns the texture on the
+        surface. <b>Wrap</b> lays it from the front (best for stamps) or from all sides, so it does not stretch
+        around a head or a body. <b>Show on zone</b> previews it in grey while you move the sliders.</li>
+      <li><b>Smooth</b>: evens out the zone. <i>Keep to the original surface</i> only takes away jagged bits;
+        off, it rounds the zone like a smooth brush.</li>
+      <li><b>Rust</b>: random pits like corroded metal, with Depth, Pit size, Amount and Seed.</li>
+      <li><b>Colorize</b>: paints the active area with the filament you pick, and only that area.</li>
+      <li><b>Detail</b> splits the triangles first so fine relief has something to move; <b>Round</b> makes
+        the split follow a curve, so a low poly model turns round; <b>Edge blend</b> fades the effect in from
+        the outline.</li>
+      <li><b>Preview</b> shows a quick coarse version without changing anything; <b>Apply</b> does the real
+        one. Both can be cancelled. Apply changes the part's mesh, keeps its painting, and Ctrl+Z undoes it.</li>
+    </ul>
+
+    <!-- ================================================================= -->
+    <h2 id="gradient" data-short="★ Gradients">Simple painted gradients</h2>
+    <p>
+      <b>Colorize › Gradient</b> goes from filament A to filament B across the area, made of real filaments
+      only: no mixes, no Local Z. The share of B grows as <b>Bands</b> (stripes across the direction; bottom to
+      top this is A and B by layers) or <b>Dots</b> (a halftone).
+    </p>
+    <ul>
+      <li><b>Direction</b>: bottom to top, along the area, or two points clicked on the model. An arrow on the
+        model shows it, and <b>Flip</b> swaps A and B.</li>
+      <li><b>Start</b> and <b>End</b> set where the change begins and ends; <b>Curve</b> is Linear, Ease in,
+        Ease out or Ease in and out; Band width or Dot size sets the pattern.</li>
+      <li>The borders between A and B are cut as fine as Pro Mode › Precision, and no stripe is thinner than a
+        quarter band, so it stays printable.</li>
+    </ul>
+
+    <!-- ================================================================= -->
+    <h2 id="catch" data-short="The catch">The catch</h2>
+    <ul>
+      <li>The painting along the edge of a deep texture can come out a little ragged.</li>
+      <li>Very high Depth on a small Size can make the surface cross itself; Apply warns when it happens. Use
+        less Depth or more Edge blend.</li>
+      <li>A very fine Detail on a big zone stops early and says so: try a larger Detail.</li>
+      <li>A decal or a Surface shape only counts as a Painted zone once it is applied as paint.</li>
+      <li>Apply changes the mesh for real: heavy models get heavier, so preview first.</li>
+    </ul>
+
+    <nav class="pager">
+      <a href="primitives.html"><small>Previous</small><b>← Primitive Generator</b></a>
+      <a class="is-next" href="realcolor.html"><small>Next</small><b>RealColor →</b></a>
+    </nav>
+
+    <p class="small muted">Covers Surface Effects, Surface Area and Colorize Gradient, release 2.5.1
+      (<code>NEOTKOCM_RELEASE_2_51.md</code>).</p>
+  </main>
+</div>
+</div>
+
+<script src="assets/optics.js"></script>
+<script src="assets/stitch.js"></script>
+<script src="assets/tour.js"></script>
+</body>
+</html>

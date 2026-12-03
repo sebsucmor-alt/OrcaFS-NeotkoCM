@@ -78,6 +78,7 @@ using slic3r_tbb_filtermode = tbb::filter;
 #include <Shiny/Shiny.h>
 
 #include "miniz_extension.hpp"
+#include "LocalZPrivateHooks.hpp" // optional private Local-Z extension (no-op without it)
 
 using namespace std::literals::string_view_literals;
 
@@ -306,6 +307,82 @@ int OozePrevention::_get_temp(const GCode& gcodegen) const
                get_value_at(gcodegen.config(), gcodegen.config().nozzle_temperature, ConfigFlowDomain::Filament, gcodegen.writer().extruder()->id());
 }
 
+std::string transform_gcode(const std::string& gcode, Vec2f pos, const Vec2f& translation, float angle)
+{
+    Vec2f extruder_offset(0, 0);
+    std::istringstream gcode_str(gcode);
+    std::string gcode_out;
+    std::string line;
+    Vec2f transformed_pos = pos;
+    Vec2f old_pos(-1000.1f, -1000.1f);
+
+    while (gcode_str) {
+        std::getline(gcode_str, line); // we read the gcode line by line
+
+        if (line.find("G1 ") == 0) {
+            bool never_skip = false;
+            auto it = line.find(WipeTower::never_skip_tag());
+            if (it != std::string::npos) {
+                // remove the tag and remember we saw it
+                never_skip = true;
+                line.erase(it, it + WipeTower::never_skip_tag().size());
+            }
+            std::ostringstream line_out;
+            std::istringstream line_str(line);
+            line_str >> std::noskipws; // don't skip whitespace
+            char ch = 0;
+            while (line_str >> ch) {
+                if (ch == 'X' || ch == 'Y')
+                    line_str >> (ch == 'X' ? pos.x() : pos.y());
+                else
+                    line_out << ch;
+            }
+
+            transformed_pos = Eigen::Rotation2Df(angle) * pos + translation;
+
+            if (transformed_pos != old_pos || never_skip) {
+                line = line_out.str();
+                std::ostringstream oss;
+                oss << std::fixed << std::setprecision(3) << "G1 ";
+                if (transformed_pos.x() != old_pos.x() || never_skip) oss << " X" << transformed_pos.x() - extruder_offset.x();
+                if (transformed_pos.y() != old_pos.y() || never_skip) oss << " Y" << transformed_pos.y() - extruder_offset.y();
+                oss << " ";
+                line.replace(line.find("G1 "), 3, oss.str());
+                old_pos = transformed_pos;
+            }
+            else {
+                line = line_out.str();
+            }
+        }
+        gcode_out += line + "\n";
+    }
+    return gcode_out;
+}
+
+float get_wipe_avoid_pos_x(const Vec2f& wt_min, const Vec2f& wt_max, float offset,
+                           float bed_min_x, float bed_max_x)
+{
+    const float tower_max_x = wt_max.x();
+    const float tower_min_x = wt_min.x();
+    const float right = std::min(tower_max_x + offset, bed_max_x);
+    const float left  = std::max(tower_min_x - offset, bed_min_x);
+    if (right > tower_max_x)   return right;
+    if (left  < tower_min_x)   return left;
+    return 0.5f * (bed_min_x + bed_max_x);
+}
+
+float get_wipe_avoid_pos_x(const Vec2f& wt_min, const Vec2f& wt_max, float offset)
+{
+    float left = 100, right = 250;
+    float default_value = 110.f;
+    float a = 0.f, b = 0.f;
+    a = wt_max.x() + offset;
+    b = wt_min.x() - offset;
+    if (a > left && a < right) return a;
+    if (b > left && b < right) return b;
+    return default_value;
+}
+
 // Orca:
 // Function to calculate the excess retraction length that should be retracted either before or after wiping
 // in order for the wipe operation to respect the filament retraction speed
@@ -357,9 +434,11 @@ Wipe::RetractionValues Wipe::calculateWipeRetractionLengths(GCode& gcodegen, boo
     if (retractionDuringWipe - retraction_length_remaining > EPSILON)
         return {retractionBeforeWipe, retraction_length_remaining};
 
-    // We will always proceed with incrementing the retraction amount before wiping with the difference
-    // and return the maximum allowed wipe amount to be retracted during the wipe move
-    retractionBeforeWipe += retraction_length_remaining - retractionDuringWipe;
+    // Upstream Snapmaker b265498bf5 (2.4.2): retract_before_wipe se respeta estricto; el resto se
+    // retrae DESPUÉS del wipe (retract() de relleno). NEOTKO: en trazos NeoStroke/NeoArachne
+    // (force_no_spiral_lift) se conserva el reparto anterior, para que su G-code no cambie.
+    if (gcodegen.last_path_force_no_spiral_lift())
+        retractionBeforeWipe += retraction_length_remaining - retractionDuringWipe;
 
     // NEOTKO_NEOARACHNE_TAG Inc2a (port s134) — minimum pre-wipe retract on NeoArachne paths.
     // NeoArachne paths nearly always end with pre-wipe retract ≈ 0.1 mm and during-wipe ≈ full
@@ -376,7 +455,6 @@ Wipe::RetractionValues Wipe::calculateWipeRetractionLengths(GCode& gcodegen, boo
             retractionDuringWipe -= shift;
         }
     }
-
     return {retractionBeforeWipe, retractionDuringWipe};
 }
 
@@ -747,29 +825,16 @@ std::string WipeTowerIntegration::append_tcr(GCode& gcodegen, const WipeTower::T
     return gcode;
 }
 
+// NEOTKO_NEOTOWER_TAG — independencia de torres (18-nov-2026): esta es la append_tcr2 de Snapmaker,
+// SOLO para la Classic. NeoTower emite por append_tcr2_neo (GCode/NeoTowerDispatch.cpp),
+// vía append_tcr2_route. Lo único nuestro que queda aquí es s119 (más abajo): al portar, cambiar
+// esta función entera por la de Snapmaker y volver a poner s119.
 std::string WipeTowerIntegration::append_tcr2(GCode& gcodegen, const WipeTower::ToolChangeResult& tcr, int new_extruder_id, double z) const
 {
-    if (new_extruder_id != -1 && new_extruder_id != tcr.new_tool) {
-        // NEOTKO s136-dbg — plan↔emisión desync forensic dump (behavior-neutral). Logs the full
-        // planned TC sequence for this layer before throwing, so the painter(T2)+ColorStitch
-        // sublayer entry-tool divergence is captured in /tmp/neotko_wipetower.log.
-        if (NeoDebug::enabled(NeoDebug::WIPETOWER)
-            && m_layer_idx >= 0 && m_layer_idx < (int)m_tool_changes.size()) {
-            std::ostringstream _d;
-            _d << "APPEND_TCR2_DESYNC layer_idx=" << m_layer_idx
-               << " tc_idx=" << m_tool_change_idx
-               << " req=T" << new_extruder_id
-               << " got=T" << tcr.initial_tool << "->T" << tcr.new_tool
-               << " plan=[";
-            for (const auto& _t : m_tool_changes[m_layer_idx])
-                _d << "T" << _t.initial_tool << "->T" << _t.new_tool << "@z" << _t.print_z << ",";
-            _d << "]";
-            NeoDebug::write(NeoDebug::WIPETOWER, _d.str());
-        }
+    if (new_extruder_id != -1 && new_extruder_id != tcr.new_tool)
         throw Slic3r::InvalidArgument(Slic3r::format(
-            "Error: WipeTowerIntegration::append_tcr unexpected toolchange: layer_idx=%1% tool_change_idx=%2% requested=%3% expected=%4% initial=%5%",
+            "Error: WipeTowerIntegration::append_tcr2 unexpected toolchange: layer_idx=%1% tool_change_idx=%2% requested=%3% expected=%4% initial=%5%",
             m_layer_idx, m_tool_change_idx, new_extruder_id, tcr.new_tool, tcr.initial_tool));
-    }
 
     std::string gcode;
 
@@ -779,120 +844,193 @@ std::string WipeTowerIntegration::append_tcr2(GCode& gcodegen, const WipeTower::
 
     auto transform_wt_pt = [&alpha, this](const Vec2f& pt) -> Vec2f {
         Vec2f out = Eigen::Rotation2Df(alpha) * pt;
-        out += m_wipe_tower_pos;
+        out += m_wipe_tower_pos + m_rib_offset;
         return out;
     };
 
     Vec2f start_pos = tcr.start_pos;
-    Vec2f end_pos   = tcr.end_pos;
+    Vec2f end_pos = tcr.end_pos;
+    Vec2f tool_change_start_pos = start_pos;
+    if (tcr.is_tool_change)
+        tool_change_start_pos = tcr.tool_change_start_pos;
     if (!tcr.priming) {
         start_pos = transform_wt_pt(start_pos);
         end_pos   = transform_wt_pt(end_pos);
+        tool_change_start_pos = transform_wt_pt(tool_change_start_pos);
     }
 
-    Vec2f wipe_tower_offset   = tcr.priming ? Vec2f::Zero() : m_wipe_tower_pos;
+    Vec2f wipe_tower_offset = (tcr.priming ? Vec2f::Zero() : m_wipe_tower_pos) + m_rib_offset;
     float wipe_tower_rotation = tcr.priming ? 0.f : alpha;
-    Vec2f plate_origin_2d(m_plate_origin(0), m_plate_origin(1));
 
-    // For Snapmaker Artision
+	// For Snapmaker Artision
     gcodegen.m_next_wipe_x = 0;
     gcodegen.m_next_wipe_y = 0;
-    auto transformed_pos   = Eigen::Rotation2Df(wipe_tower_rotation) * tcr.start_pos + wipe_tower_offset;
+    auto transformed_pos = Eigen::Rotation2Df(wipe_tower_rotation) * tcr.start_pos + wipe_tower_offset;
     gcodegen.m_next_wipe_x = transformed_pos(0);
     gcodegen.m_next_wipe_y = transformed_pos(1);
 
     std::string tcr_rotated_gcode = post_process_wipe_tower_moves(tcr, wipe_tower_offset, wipe_tower_rotation);
 
-    gcode += gcodegen.writer().unlift(); // Make sure there is no z-hop (in most cases, there isn't).
+    Vec2f plate_origin_2d(m_plate_origin(0), m_plate_origin(1));
 
     double current_z = gcodegen.writer().get_position().z();
-
     if (z == -1.) // in case no specific z was provided, print at current_z pos
         z = current_z;
 
-    // NEOTKO_NEOTOWER_TAG s159-dbg — per-TCR Z ledger entry snapshot (behaviour-neutral).
-    // Captured before any travel/toolchange/macro mutates Z; emitted at the end of the fn.
-    const double _zl_emit_z   = z;
-    const double _zl_cur_z    = current_z;
-    bool         _zl_restored = false;
-
-    const bool needs_toolchange = gcodegen.writer().need_toolchange(new_extruder_id);
-    const bool will_go_down     = !is_approx(z, current_z);
-    const bool is_ramming       = (gcodegen.config().single_extruder_multi_material) ||
-                            (!gcodegen.config().single_extruder_multi_material &&
-                             get_value_at(gcodegen.config(), gcodegen.config().filament_multitool_ramming, ConfigFlowDomain::Filament, tcr.initial_tool));
-    // Optional private tower type: the outgoing tool may arrive at the tower retracted and wipe
-    // towards tcr.priv_park during the toolchange retraction.
-    const bool priv_dry_park = gcodegen.m_neo_tower != nullptr &&
-        NeoTower::private_dry_arrival(gcodegen.config(), gcodegen.writer(), tcr, new_extruder_id, needs_toolchange);
-    bool priv_arrived = false;   // the nozzle stands on start_pos (the wipe starts from last_pos)
-    const bool should_travel_to_tower = !tcr.priming && (tcr.force_travel     // wipe tower says so
-                                                         || !needs_toolchange // this is just finishing the tower with no toolchange
-                                                         || is_ramming);
-
-    if (should_travel_to_tower || gcodegen.m_need_change_layer_lift_z) {
-        // FIXME: It would be better if the wipe tower set the force_travel flag for all toolchanges,
-        // then we could simplify the condition and make it more readable.
-        auto type = ZHopType(get_value_at(gcodegen.m_config, gcodegen.m_config.z_hop_types, ConfigFlowDomain::Filament, gcodegen.m_writer.extruder()->id()));
-        if (type == ZHopType::zhtAuto) {
-            type = ZHopType::zhtSpiral;
-        }
-        auto lift_type = gcodegen.to_lift_type(type);
-
-        if (gcodegen.m_config.z_hop_when_prime.get_at(gcodegen.m_writer.extruder()->id())) {
-            gcode += gcodegen.retract(false, false, lift_type);
-        }
-
+    const bool will_go_down = !is_approx(z, current_z);
+    if (!tcr.priming && (tcr.is_finish_first || will_go_down)) {
+        // Move over the wipe tower.
+        gcode += gcodegen.retract();
         gcodegen.m_avoid_crossing_perimeters.use_external_mp_once();
-        gcode += gcodegen.travel_to(wipe_tower_point_to_object_point(gcodegen, start_pos + plate_origin_2d), erMixed,
-                                    "Travel to a Wipe Tower");
-        if (priv_dry_park) {
-            gcode += gcodegen.writer().unlift();   // stays retracted
-            priv_arrived = true;
-        } else
-            gcode += gcodegen.unretract();
-    } else {
-        // When this is multiextruder printer without any ramming, we can just change
-        // the tool without travelling to the tower.
+        Point move_pos = wipe_tower_point_to_object_point(gcodegen, start_pos + plate_origin_2d);
+        gcode += gcodegen.travel_to(move_pos,erMixed,"Travel to a Wipe Tower");
+        gcode += gcodegen.unretract();
     }
 
-    if (will_go_down && priv_dry_park) {
-        gcode += gcodegen.writer().travel_to_z(z, "Travel down to the last wipe tower layer.");
-    } else if (will_go_down) {
+    if (will_go_down) {
         gcode += gcodegen.writer().retract();
         gcode += gcodegen.writer().travel_to_z(z, "Travel down to the last wipe tower layer.");
         gcode += gcodegen.writer().unretract();
     }
 
-    std::string toolchange_gcode_str;
-    std::string deretraction_str;
-    if (tcr.priming || (new_extruder_id >= 0 && needs_toolchange)) {
-        if (priv_dry_park && priv_arrived && tcr.priv_has_park) {
-            gcodegen.m_wipe.path = Polyline{ wipe_tower_point_to_object_point(gcodegen, start_pos + plate_origin_2d),
-                                             wipe_tower_point_to_object_point(gcodegen, transform_wt_pt(tcr.priv_park) + plate_origin_2d) };
-        } else
-        if (is_ramming)
-            gcodegen.m_wipe.reset_path();                                           // We don't want wiping on the ramming lines.
-        toolchange_gcode_str = gcodegen.set_extruder(new_extruder_id, tcr.print_z); // TODO: toolchange_z vs print_z
-        // NEOTKO_NEOTOWER_TAG — s44 Z-restore must also fire under NeoTower (enable_prime_tower
-        // is OFF when NeoTower owns the tower). Without this, the machine change_filament_gcode
-        // macro (position[2]+=2.0 + G1 Z1.5) leaves Z shifted/lifted and the sublayer extrusions
-        // float. Matches fork GCode.cpp:1107. Additive gate → Classic path byte-identical.
-        if (gcodegen.config().enable_prime_tower || gcodegen.m_neo_tower != nullptr) {
-            deretraction_str += gcodegen.writer().travel_to_z(z, "Force restore layer Z", true);
-            Vec3d position{gcodegen.writer().get_position()};
-            position.z() = z;
-            gcodegen.writer().set_position(position);
-            deretraction_str += gcodegen.unretract();
-            _zl_restored = true;   // NEOTKO_NEOTOWER_TAG s159-dbg — s44 Z-restore fired
+    const bool needs_toolchange = gcodegen.writer().need_toolchange(new_extruder_id);
+    const bool will_detour = gcodegen.config().wipe_tower_wall_gap.value
+        && !tcr.priming && needs_toolchange;
+    
+    const bool is_ramming = (gcodegen.config().single_extruder_multi_material) ||
+        (!gcodegen.config().single_extruder_multi_material &&
+            get_value_at(gcodegen.config(), gcodegen.config().filament_multitool_ramming, ConfigFlowDomain::Filament, tcr.initial_tool));
+    const bool should_travel_to_tower = !tcr.priming && (tcr.force_travel     // wipe tower says so
+        || !needs_toolchange // this is just finishing the tower with no toolchange
+        || is_ramming);
+
+    // Check whether this TCR carries a separate nozzle change (ramming) result.
+    bool has_nozzle_change = !tcr.nozzle_change_result.gcode.empty()
+        && (gcodegen.config().nozzle_diameter.size() > 1);
+
+    ZHopType type = ZHopType::zhtAuto;
+    if (gcodegen.m_writer.extruder() != nullptr) {
+        type = ZHopType(get_value_at(gcodegen.m_config, gcodegen.m_config.z_hop_types, ConfigFlowDomain::Filament, gcodegen.m_writer.extruder()->id()));
+    }
+    if (type == ZHopType::zhtAuto) {
+        type = ZHopType::zhtSpiral;
+    }
+    auto auto_lift_type = gcodegen.to_lift_type(type);
+    std::string toolchange_retract_str = gcodegen.retract(tcr.is_tool_change && !has_nozzle_change, false, auto_lift_type);
+    check_add_eol(toolchange_retract_str);
+
+    std::string end_filament_gcode_str;
+    std::string nozzle_change_gcode_trans;
+    if (has_nozzle_change) {
+        // move to start_pos before nozzle change
+        std::string start_pos_str;
+        Point start_pos = wipe_tower_point_to_object_point(gcodegen, transform_wt_pt(tcr.nozzle_change_result.start_pos) + plate_origin_2d);
+        if (will_go_down) {
+            start_pos_str = gcodegen.writer().travel_to_xy(gcodegen.point_to_gcode(start_pos), "Move to nozzle change start pos");
         }
+        else {
+            start_pos_str = gcodegen.travel_to(start_pos, erMixed, "Move to nozzle change start pos");
+        }
+        check_add_eol(start_pos_str);
+        nozzle_change_gcode_trans += start_pos_str;
+        nozzle_change_gcode_trans += gcodegen.unretract();
+        nozzle_change_gcode_trans += transform_gcode(tcr.nozzle_change_result.gcode, tcr.nozzle_change_result.start_pos, wipe_tower_offset, wipe_tower_rotation);
+        gcodegen.set_last_pos(wipe_tower_point_to_object_point(gcodegen, transform_wt_pt(tcr.nozzle_change_result.end_pos) + plate_origin_2d));
+        gcodegen.m_wipe.reset_path();
+        for (const Vec2f& wipe_pt : tcr.nozzle_change_result.wipe_path)
+            gcodegen.m_wipe.path.points.emplace_back(wipe_tower_point_to_object_point(gcodegen, transform_wt_pt(wipe_pt) + plate_origin_2d));
+        nozzle_change_gcode_trans += gcodegen.retract(tcr.is_tool_change, false);
+        end_filament_gcode_str = nozzle_change_gcode_trans + end_filament_gcode_str;
+    }
+    end_filament_gcode_str = toolchange_retract_str + end_filament_gcode_str;
+
+    std::string toolchange_gcode_str = end_filament_gcode_str;
+    std::string deretraction_str;
+
+    // Build wipe tower bounding box in object coordinates
+    bool has_detour_bbox = false;
+    BoundingBox tower_bbx;
+    if (will_detour) {
+        BoundingBox bbox = scaled(m_wipe_tower_bbx);
+        Polygon pp = bbox.polygon();
+        for (auto& p : pp.points) {
+            Vec2f pt = transform_wt_pt(unscale(p).cast<float>());
+            p = wipe_tower_point_to_object_point(gcodegen, pt + plate_origin_2d);
+        }
+        tower_bbx = BoundingBox(pp.points);
+        has_detour_bbox = true;
+
+        // safe_x = tower-edge park (right-pref, 3mm, bed-clamped); gcode coord — don't re-add plate_origin to X below.
+        // wt_min/wt_max are world coords (include plate origin), so the bed window must be shifted to the current plate too.
+        BoundingBoxf bed_bbx(gcodegen.config().printable_area.values);
+        bed_bbx.translate(plate_origin_2d.cast<double>());
+        const Vec2f wt_min = transform_wt_pt(m_wipe_tower_bbx.min.cast<float>()) + plate_origin_2d;
+        const Vec2f wt_max = transform_wt_pt(m_wipe_tower_bbx.max.cast<float>()) + plate_origin_2d;
+        const float safe_x = get_wipe_avoid_pos_x(wt_min, wt_max, 3.0f,
+            float(bed_bbx.min.x()), float(bed_bbx.max.x()));
+        Point safe_obj;
+        if(!tcr.is_contact){
+            safe_obj = wipe_tower_point_to_object_point(
+                gcodegen, Vec2f(safe_x, tool_change_start_pos.y() + plate_origin_2d.y()));
+        }
+        else{
+            safe_obj = wipe_tower_point_to_object_point(
+                gcodegen, tool_change_start_pos + plate_origin_2d);
+        }
+        /*safe_obj = wipe_tower_point_to_object_point(
+            gcodegen, Vec2f(safe_x, tool_change_start_pos.y() + plate_origin_2d.y()));*/
+        toolchange_gcode_str += gcodegen.writer().travel_to_xy(gcodegen.point_to_gcode(safe_obj));
+        gcodegen.set_last_pos(safe_obj);
     }
 
-    // Insert the toolchange and deretraction gcode into the generated gcode.
+    if (tcr.priming || (new_extruder_id >= 0 && needs_toolchange)) {
+        if (is_ramming)
+            gcodegen.m_wipe.reset_path();
+        toolchange_gcode_str += gcodegen.set_extruder(new_extruder_id, tcr.print_z, false);
+    }
+
+    // Return detour: route back from the safe position to the wipe tower, avoiding the tower body
+    if (has_detour_bbox && needs_toolchange) {
+        Point start_obj = gcodegen.last_pos();
+        Point target_obj = wipe_tower_point_to_object_point(
+            gcodegen, tool_change_start_pos + plate_origin_2d);
+
+        Polyline detour = detour_around_wipe_tower(start_obj, target_obj, tower_bbx);
+
+        bool use_avoid = true;
+        // Detour points are in gcode/world coords (include plate origin), so shift the bed window to the current plate.
+        BoundingBoxf bed_bbx(gcodegen.config().printable_area.values);
+        bed_bbx.translate(plate_origin_2d.cast<double>());
+        for (size_t i = 0; i < detour.points.size(); ++i) {
+            Vec2d pt = gcodegen.point_to_gcode(detour.points[i]);
+            if (!bed_bbx.contains(pt)) {
+                use_avoid = false;
+                break;
+            }
+        }
+        if (use_avoid) {
+            for (size_t i = 0; i < detour.points.size(); ++i) {
+                gcodegen.m_avoid_crossing_perimeters.use_external_mp_once();
+                toolchange_gcode_str += gcodegen.writer().travel_to_xy(
+                    gcodegen.point_to_gcode(detour.points[i]), "Return to wipe tower");
+            }
+        }
+        gcodegen.set_last_pos(target_obj);
+    }
+
+    if (gcodegen.config().enable_prime_tower) {
+        float extra_unretract = 0.f;
+        if (tcr.is_contact && gcodegen.m_config.enable_tower_interface_features) {
+            extra_unretract = gcodegen.m_config.filament_tower_interface_pre_extrusion_length.get_at(tcr.new_tool);
+        }
+        deretraction_str += gcodegen.retract();
+        deretraction_str += gcodegen.writer().travel_to_z(z, "Force restore layer Z", true);
+        deretraction_str += gcodegen.unretract(extra_unretract);
+    }
+    toolchange_gcode_str += deretraction_str;
 
     DynamicConfig config;
     config.set_key_value("change_filament_gcode", new ConfigOptionString(toolchange_gcode_str));
-    config.set_key_value("deretraction_from_wipe_tower_generator", new ConfigOptionString(deretraction_str));
     config.set_key_value("layer_num", new ConfigOptionInt(gcodegen.m_layer_index));
     config.set_key_value("layer_z", new ConfigOptionFloat(tcr.print_z));
     config.set_key_value("toolchange_z", new ConfigOptionFloat(z));
@@ -901,7 +1039,6 @@ std::string WipeTowerIntegration::append_tcr2(GCode& gcodegen, const WipeTower::
         tcr_escaped_gcode = gcodegen.placeholder_parser_process("tcr_rotated_gcode", tcr_rotated_gcode, new_extruder_id, &config);
     unescape_string_cstyle(tcr_escaped_gcode, tcr_gcode);
     gcode += tcr_gcode;
-    check_add_eol(toolchange_gcode_str);
 
     // SoftFever: set new PA for new filament
     if (new_extruder_id != -1 && get_value_at(gcodegen.config(), gcodegen.config().enable_pressure_advance, ConfigFlowDomain::Filament, new_extruder_id)) {
@@ -914,23 +1051,17 @@ std::string WipeTowerIntegration::append_tcr2(GCode& gcodegen, const WipeTower::
     // A phony move to the end position at the wipe tower.
     gcodegen.writer().travel_to_xy((end_pos + plate_origin_2d).cast<double>());
     gcodegen.set_last_pos(wipe_tower_point_to_object_point(gcodegen, end_pos + plate_origin_2d));
-    // Optional private tower type: it may leave the nozzle at the toolchange Z; the next
-    // extrusion lowers it at its own start point (GCode::_extrude brings Z back to m_nominal_z
-    // after the travel).
-    const bool priv_stay_up = gcodegen.m_neo_tower != nullptr &&
-        NeoTower::private_keeps_nozzle_up(gcodegen.config(), gcodegen.writer(), tcr.gcode, z, current_z);
-    if (priv_stay_up) {
-    } else if (!is_approx(z, current_z)) {
+    if (!is_approx(z, current_z)) {
         gcode += gcodegen.writer().retract();
         gcode += gcodegen.writer().travel_to_z(current_z, "Travel back up to the topmost object layer.");
         gcode += gcodegen.writer().unretract();
     }
-
     else {
         // Prepare a future wipe.
         gcodegen.m_wipe.reset_path();
         for (const Vec2f& wipe_pt : tcr.wipe_path)
-            gcodegen.m_wipe.path.points.emplace_back(wipe_tower_point_to_object_point(gcodegen, transform_wt_pt(wipe_pt)));
+            gcodegen.m_wipe.path.points.emplace_back(wipe_tower_point_to_object_point(gcodegen, transform_wt_pt(wipe_pt) + plate_origin_2d));
+        gcode += gcodegen.retract(false, false);
     }
 
     // Let the planner know we are traveling between objects.
@@ -947,34 +1078,226 @@ std::string WipeTowerIntegration::append_tcr2(GCode& gcodegen, const WipeTower::
     if (!gcode.empty())
         gcodegen.m_last_processor_extrusion_role = erWipeTower;
 
-    // NEOTKO_NEOTOWER_TAG s159-dbg — per-TCR Z ledger. One line per DISPATCHED TCR, in
-    // physical emission order, into /tmp/neotko_wipetower.log (gated ORCA_DEBUG_WIPETOWER).
-    // Exposes the full Z round-trip so the macro-induced desync (change_filament_gcode does
-    // position[2]+=2.0 + G91 G1 Z1.5) and any negative emit-Z / carried-in Z (physical -Z
-    // crash) are visible without dumping the multi-MB object gcode. `emit_z` is the value the
-    // s44 restore forces the nozzle to (851-854); `writer_z_in` is what a previous TCR left
-    // behind (chain of custody — watch it drift TCR→TCR); `writer_z_out` should return to
-    // writer_z_in (round-trip via the travel-back at ~887). Join to
-    // /tmp/neotko_wipetower_tcrs.txt by (print_z, T_init->T_new). Behaviour-neutral.
-    if (NeoDebug::enabled(NeoDebug::WIPETOWER)) {
-        const double _zl_out  = gcodegen.writer().get_position().z();
-        const double _zl_zoff = gcodegen.config().z_offset.value;
-        std::ostringstream _zl;
-        _zl << "ZTRACE T" << tcr.initial_tool << "->T" << tcr.new_tool
-            << " print_z=" << tcr.print_z
-            << " emit_z=" << _zl_emit_z
-            << " z_offset=" << _zl_zoff
-            << " writer_z_in=" << _zl_cur_z
-            << " will_go_down=" << (int)(! is_approx(_zl_emit_z, _zl_cur_z))
-            << " restore_fired=" << (int)_zl_restored
-            << " writer_z_out=" << _zl_out;
-        if (_zl_emit_z < 0.0 || _zl_cur_z < 0.0 || _zl_out < 0.0)
-            _zl << "  [NEG_Z_CRASH]";
-        if (! _zl_restored && new_extruder_id >= 0 && needs_toolchange)
-            _zl << "  [RESTORE_SKIPPED]";
-        NeoDebug::write(NeoDebug::WIPETOWER, _zl.str());
-    }
     return gcode;
+}
+
+// Compute a detour path around the wipe tower bounding box.
+// Returns a polyline whose last point is target_pos, with intermediate
+// waypoints that route around the tower rectangle to avoid crossing
+// through the tower body.
+Polyline WipeTowerIntegration::detour_around_wipe_tower(
+    const Point &start_pos, const Point &target_pos,
+    const BoundingBox &avoid_bbx_in) const
+{
+    Polyline result;
+
+    // The caller has already built the bbox in object coordinates from
+    // the actual outer wall geometry (includes brim/rib/fillet).
+    // Apply a small safety margin (2 mm, matching BambuStudio).
+    BoundingBox avoid_bbx = avoid_bbx_in;
+    avoid_bbx.offset(scaled(2.0));
+
+    if (start_pos == target_pos) {
+        result.points.push_back(target_pos);
+        return result;
+    }
+
+    // Ray-line intersection helper.
+    auto ray_line_isect = [](const Vec2d &ro, const Vec2d &rd,
+                              const Vec2d &a, const Vec2d &b) -> std::pair<bool, Vec2d> {
+        const Vec2d sd = b - a;
+        double denom = cross2(rd, sd);
+        if (std::fabs(denom) < 1e-9) return {false, Vec2d(0,0)};
+        Vec2d delta = ro - a;
+        double t = cross2(sd, delta) / denom;
+        double u = cross2(rd, delta) / denom;
+        if (t >= 0.0 && u >= 0.0 && u <= 1.0)
+            return {true, ro + t * rd};
+        return {false, Vec2d(0,0)};
+    };
+
+    Vec2d bbox_ctr = unscale(avoid_bbx.center()).cast<double>();
+    Vec2d target_u = unscale(target_pos).cast<double>();
+    Vec2d start_u  = unscale(start_pos).cast<double>();
+
+    // Ray direction: from target toward the nearest bbox edge horizontally.
+    Vec2d v(1.0, 0.0);
+    if (target_u.x() < bbox_ctr.x()) v = Vec2d(-1.0, 0.0);
+
+    // First intersection: ray from target along v with the bbox edges.
+    Points bbox_pts = avoid_bbx.polygon().points;
+    int    idx1 = -1;
+    Vec2d  pt1;
+    for (size_t i = 0; i < bbox_pts.size(); ++i) {
+        auto [ok, isect] = ray_line_isect(target_u, v,
+            unscale(bbox_pts[i]).cast<double>(),
+            unscale(bbox_pts[(i + 1) % bbox_pts.size()]).cast<double>());
+        if (ok) { idx1 = int(i); pt1 = isect; break; }
+    }
+    if (idx1 < 0) {
+        BOOST_LOG_TRIVIAL(debug) << "WipeTowerDetour: no ray intersection, v=("
+            << v.x() << "," << v.y() << "), no detour";
+        result.points.push_back(target_pos); return result;
+    }
+
+    // Second intersection: line from start to pt1 with the remaining bbox edges.
+    int idx2 = -1;
+    Vec2d pt2;
+    for (size_t i = 0; i < bbox_pts.size(); ++i) {
+        if (int(i) == idx1) continue;
+        Vec2d a = unscale(bbox_pts[i]).cast<double>();
+        Vec2d b = unscale(bbox_pts[(i + 1) % bbox_pts.size()]).cast<double>();
+        Vec2d isect;
+        if (line_alg::intersection(Linef(start_u, pt1), Linef(a, b), &isect)) {
+            idx2 = int(i); pt2 = isect; break;
+        }
+    }
+
+    if (idx2 < 0) {
+        result.points.push_back(Point(scaled(pt1)));
+    }
+    else {
+        // Walk the shorter perimeter path between the two intersection points.
+        auto walk = [&](bool fwd) {
+            std::vector<Point> p; p.push_back(Point(scaled(pt2)));
+            int i = idx2;
+            int n = int(bbox_pts.size());
+            while (i != idx1) {
+                i = fwd ? (i + 1) % n : (i - 1 + n) % n;
+                p.push_back(bbox_pts[i]);
+            }
+            p.push_back(Point(scaled(pt1)));
+            return p;
+        };
+        auto pf = walk(true), pr = walk(false);
+        double lf = 0, lr = 0;
+        for (size_t i = 1; i < pf.size(); ++i) lf += (unscale(pf[i]) - unscale(pf[i-1])).norm();
+        for (size_t i = 1; i < pr.size(); ++i) lr += (unscale(pr[i]) - unscale(pr[i-1])).norm();
+        for (const auto &p : (lf <= lr ? pf : pr)) result.points.push_back(p);
+    }
+
+    result.points.push_back(target_pos);
+    return result;
+}
+
+Polyline WipeTowerIntegration::generate_path_to_wipe_tower(const Point& start_pos, const Point& end_pos, 
+    const BoundingBox& avoid_polygon, const BoundingBox& printer_bbx) const
+{
+    Polyline res;
+    coord_t alpha = scaled(2.f); // offset distance
+    BoundingBox avoid_polygon_inner = avoid_polygon;
+    avoid_polygon_inner.offset(alpha);
+    coord_t width = avoid_polygon_inner.max[0] - avoid_polygon_inner.min[0];
+    Polygon bed_polygon = printer_bbx.polygon();
+    Vec2f v(1, 0); // the first print direction of end_pos.
+    if (abs(end_pos[0] - avoid_polygon_inner.min[0]) < width / 2) v = -v; // judge whether the wipe tower's infill goes to the left or right.
+    // Judge whether the avoid_polygon_inner is outside the printer_bbx.
+    // If so, do nothing and just go directly to the end_pos.
+    bool is_bbx_in_bed = true;
+    Points avoid_points = avoid_polygon_inner.polygon().points;
+    for (auto& wipe_tower_bbx_p : avoid_points) {
+        if (ClipperLib::PointInPolygon(wipe_tower_bbx_p, bed_polygon.points) != 1) {
+            is_bbx_in_bed = false;
+            break;
+        }
+    }
+    if (!is_bbx_in_bed) {
+        res.points.push_back(end_pos);
+        return res;
+    }
+    // Ray-Line Segment Intersection
+    auto ray_intersetion_line = [](const Vec2d& a, const Vec2d& v1, const Vec2d& b, const Vec2d& c) -> std::pair<bool, Point> {
+        const Vec2d v2 = c - b;
+        double denom = cross2(v1, v2);
+        if (fabs(denom) < EPSILON) return { false, Point(0, 0) };
+        const Vec2d v12 = (a - b);
+        double nume_a = cross2(v2, v12);
+        double nume_b = cross2(v1, v12);
+        double t1 = nume_a / denom;
+        double t2 = nume_b / denom;
+        if (t1 >= 0 && t2 >= 0 && t2 <= 1.) {
+            // Get the intersection point.
+            Vec2d res = a + t1 * v1;
+            return std::pair<bool, Point>(true, scaled(res));
+        }
+        return std::pair<bool, Point>(false, { 0, 0 });
+    };
+    struct Inter_info
+    {
+        int inter_idx0 = -1;
+        Point inter_p;
+    };
+    auto calc_path_len = [](Points& points, Inter_info& beg_info, Inter_info& end_info, bool is_add) -> std::pair<std::vector<Point>, double> {
+        int beg = is_add ? (beg_info.inter_idx0 + 1) % points.size() : beg_info.inter_idx0;
+        int end = is_add ? end_info.inter_idx0 : (end_info.inter_idx0 + 1) % points.size();
+        int i = beg;
+        double len = 0;
+        std::vector<Point> path;
+        path.push_back(beg_info.inter_p);
+        len += (unscale(beg_info.inter_p) - unscale(points[beg])).squaredNorm();
+        while (i != end) {
+            int  ni = is_add ? (i + 1) % points.size() : (i - 1 + points.size()) % points.size();
+            auto a = unscale(points[i]);
+            auto b = unscale(points[ni]);
+            len += (a - b).squaredNorm();
+            path.push_back(points[i]);
+            i = ni;
+        }
+        path.push_back(points[end]);
+        path.push_back(end_info.inter_p);
+        len += (unscale(end_info.inter_p) - unscale(points[end])).squaredNorm();
+        return { path, len };
+    };
+    // calculate the intersection point of end_pos along vector v with the avoid_polygon.
+    // store in inter_info.
+    // represent this intersection by 'p'.
+    Inter_info inter_info;
+    for (size_t i = 0; i < avoid_points.size(); i++) {
+        const auto& a = avoid_points[i];
+        const auto& b = avoid_points[(i + 1) % avoid_points.size()];
+        auto [is_inter, inter_p] = ray_intersetion_line(unscale(end_pos), v.cast<double>(), unscale(a), unscale(b));
+        if (is_inter) {
+            inter_info.inter_idx0 = i;
+            inter_info.inter_p = inter_p;
+            break;
+        }
+    }
+    if (inter_info.inter_idx0 == -1) {
+        res.points.push_back(end_pos);
+        return res;
+    }
+    // calculate the other intersection of start_to_p with the avoid_polygon.
+    // represent this intersection by 'p_'.
+    Inter_info inter_info2;
+    Linef start_to_p(unscale(start_pos), unscale(inter_info.inter_p));
+    for (size_t i = 0; i < avoid_points.size(); i++) {
+        if (i == inter_info.inter_idx0) continue;
+        Vec2d a = unscale(avoid_points[i]);
+        Vec2d b = unscale(avoid_points[(i + 1) % avoid_points.size()]);
+        Linef tower_edge(a, b);
+        Vec2d inter;
+        if (line_alg::intersection(start_to_p, tower_edge, &inter)) {
+            inter_info2.inter_p = scaled(inter);
+            inter_info2.inter_idx0 = i;
+            break;
+        }
+    }
+    // if p_ does not exist, go directly to p.
+    // else p travels along the shorter path on the wipe_tower_offset_polygon to p_
+    if (inter_info2.inter_idx0 == -1) {
+        res.points.push_back(inter_info.inter_p);
+    }
+    else {
+        std::vector<Point> path;
+        auto [path1, len1] = calc_path_len(avoid_points, inter_info2, inter_info, true);
+        auto [path2, len2] = calc_path_len(avoid_points, inter_info2, inter_info, false);
+        path = len1 < len2 ? path1 : path2;
+        for (size_t i = 0; i < path.size(); i++) {
+            res.points.push_back(path[i]);
+        }
+    }
+    res.points.push_back(end_pos);
+    return res;
 }
 
 // This function postprocesses gcode_original, rotates and moves all G1 extrusions and returns resulting gcode
@@ -1003,8 +1326,8 @@ std::string WipeTowerIntegration::post_process_wipe_tower_moves(const WipeTower:
         // WT generator can override this by appending the never_skip_tag
         if (line.find("G1 ") == 0 || line.find("G2 ") == 0 || line.find("G3 ") == 0) {
             std::string cur_gcode_start = line.find("G1 ") == 0 ? "G1 " : (line.find("G2 ") == 0 ? "G2 " : "G3 ");
-            bool        never_skip      = false;
-            auto        it              = line.find(WipeTower::never_skip_tag());
+            bool        never_skip = false;
+            auto        it = line.find(WipeTower::never_skip_tag());
             if (it != std::string::npos) {
                 // remove the tag and remember we saw it
                 never_skip = true;
@@ -1056,6 +1379,9 @@ std::string WipeTowerIntegration::post_process_wipe_tower_moves(const WipeTower:
                     gcode_out += oss.str();
                 }
             }
+            /*old_pos = Vec2f{ -1000.1f, -1000.1f };
+            pos = tcr.tool_change_start_pos;
+            transformed_pos = pos;*/
         }
     }
     return gcode_out;
@@ -1080,7 +1406,7 @@ std::string WipeTowerIntegration::prime(GCode& gcodegen)
     if (!gcodegen.is_BBL_Printer()) {
         for (const WipeTower::ToolChangeResult& tcr : m_priming) {
             if (!tcr.extrusions.empty())
-                gcode += append_tcr2(gcodegen, tcr, tcr.new_tool);
+                gcode += append_tcr2_route(gcodegen, tcr, tcr.new_tool); // NEOTKO_NEOTOWER_TAG — independencia de torres
         }
     }
     return gcode;
@@ -1242,7 +1568,7 @@ std::string WipeTowerIntegration::tool_change(GCode& gcodegen, int extruder_id, 
                                      << " extruder_id=" << extruder_id
                                      << " reserve_slot=" << (slot_idx - 1);
             return gcodegen.is_BBL_Printer() ? append_tcr(gcodegen, local_z_tcr, extruder_id, tower_z) :
-                                               append_tcr2(gcodegen, local_z_tcr, extruder_id, tower_z);
+                                               append_tcr2_route(gcodegen, local_z_tcr, extruder_id, tower_z); // NEOTKO_NEOTOWER_TAG
         }
 
         const float nozzle_diameter = float(gcodegen.config().nozzle_diameter.get_at(size_t(extruder_id)));
@@ -1289,7 +1615,7 @@ std::string WipeTowerIntegration::tool_change(GCode& gcodegen, int extruder_id, 
         const Vec2f start_pos = transform_wt_pt(local_path.front());
         const Vec2f start_machine = start_pos + plate_origin_2d;
 
-        gcodegen.m_next_wipe_x = start_pos.x();
+        gcodegen.m_next_wipe_x = start_pos.x();   // Upstream Snapmaker #1175
         gcodegen.m_next_wipe_y = start_pos.y();
 
         gcode += gcodegen.writer().unlift();
@@ -1378,8 +1704,15 @@ std::string WipeTowerIntegration::tool_change(GCode& gcodegen, int extruder_id, 
         return emit_local_z_unplanned_toolchange();
 
     assert(m_layer_idx >= 0);
-    if (m_layer_idx >= (int) m_tool_changes.size())
+    if (m_layer_idx >= (int) m_tool_changes.size()) {
+        // Upstream Snapmaker #1152: Local-Z passes may leave a different tool active after the last
+        // planned tower layer; the object still needs its filament. NEOTKO: Classic only.
+        if (gcodegen.m_neo_tower == nullptr && extruder_id >= 0 && gcodegen.writer().need_toolchange(extruder_id)) {
+            const double print_z = gcodegen.writer().get_position().z() - gcodegen.config().z_offset.value;
+            gcode += gcodegen.set_extruder(unsigned(extruder_id), print_z);
+        }
         return gcode;
+    }
     if (!gcodegen.is_BBL_Printer()) {
         if (gcodegen.writer().need_toolchange(extruder_id) || finish_layer) {
             if (m_layer_idx < (int) m_tool_changes.size()) {
@@ -1555,6 +1888,12 @@ std::string WipeTowerIntegration::tool_change(GCode& gcodegen, int extruder_id, 
         }
     }
 
+    // Upstream Snapmaker #1152: sparse tower layers may omit a transition the preplan assumed
+    // unnecessary; never let that suppress a real tool change. NEOTKO: Classic only.
+    if (gcodegen.m_neo_tower == nullptr && extruder_id >= 0 && gcodegen.writer().need_toolchange(extruder_id)) {
+        const double print_z = gcodegen.writer().get_position().z() - gcodegen.config().z_offset.value;
+        gcode += gcodegen.set_extruder(unsigned(extruder_id), print_z);
+    }
     return gcode;
 }
 
@@ -1575,6 +1914,10 @@ bool WipeTowerIntegration::is_empty_wipe_tower_gcode(GCode& gcodegen, int extrud
     // NEOTKO_NEOTOWER_TAG_END
 
     assert(m_layer_idx >= 0);
+    // Upstream Snapmaker #1152: a needed tool change is never "empty" (it is done even past the
+    // planned tower layers). NEOTKO: Classic only; NeoTower keeps its own rules below.
+    if (gcodegen.m_neo_tower == nullptr && extruder_id >= 0 && gcodegen.writer().need_toolchange(extruder_id))
+        return false;
     if (m_layer_idx >= (int) m_tool_changes.size())
         return true;
 
@@ -1648,11 +1991,7 @@ std::string WipeTowerIntegration::finalize(GCode& gcodegen)
             " Si cortas el log, córtalo por aquí. =====");
         return gcode;
     }
-    if (!gcodegen.is_BBL_Printer()) {
-        if (std::abs(gcodegen.writer().get_position().z() - m_final_purge.print_z) > EPSILON)
-            gcode += gcodegen.change_layer(m_final_purge.print_z);
-        gcode += append_tcr2(gcodegen, m_final_purge, -1);
-    }
+    // Upstream Snapmaker #1152 (#1149): the Classic tower no longer emits a final purge.
 
     return gcode;
 }
@@ -3432,7 +3771,11 @@ void GCode::_do_export(Print& print, GCodeOutputStream& file, ThumbnailsGenerato
                                                             *print.wipe_tower_data().priming.get(), print.wipe_tower_data().tool_changes,
                                                             print.wipe_tower_data().local_z_tool_changes,
                                                             print.wipe_tower_data().local_z_reserve_boxes,
-                                                            *print.wipe_tower_data().final_purge.get()));
+                                                            *print.wipe_tower_data().final_purge.get(),
+                                                            print.wipe_tower_data().depth,
+                                                            print.wipe_tower_data().bbx));
+                m_wipe_tower->set_wipe_tower_bbx(print.get_wipe_tower_bbx());
+                m_wipe_tower->set_rib_offset(print.get_rib_offset());
                 // NEOTKO_NEOTOWER_TAG — bind NeoTower pointer for identity dispatch.
                 // nullptr when neotko_tower_type==Classic → all NeoTower branches inert.
                 m_neo_tower = print.neo_tower();
@@ -5761,13 +6104,36 @@ LayerResult GCode::process_layer(const Print& print,
                     }
                     // extrude_entity in this fork does not handle ExtrusionEntityCollection —
                     // unpack one level manually so only Path/MultiPath/Loop reach it.
+                    // 15-nov-2026 — antes salían en el orden guardado: las líneas recortadas por color (Sandwich,
+                    // sticker) saltaban de una celda a otra en cada línea y retraían ~1 de cada 3 saltos. Ahora se
+                    // encadenan por cercanía y se les da la vuelta si conviene (zigzag), como el relleno normal de
+                    // Orca. Solo reordena dentro de esta subcapa (un filamento): no funde líneas (anti-patrón s99).
+                    // Las colecciones no_sort y las de PathBlend (arriba) mantienen su orden.
+                    std::vector<ExtrusionEntity*> _flat;
+                    bool _keep_order = _seg.second->no_sort;
                     for (const ExtrusionEntity* e : _seg.second->entities) {
                         if (!e) continue;
                         if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(e)) {
+                            _keep_order = _keep_order || coll->no_sort;
                             for (const ExtrusionEntity* ee : coll->entities)
-                                if (ee) gcode += this->extrude_entity(*ee, "mp sublayer");
+                                if (ee) _flat.push_back(const_cast<ExtrusionEntity*>(ee));
                         } else {
+                            _flat.push_back(const_cast<ExtrusionEntity*>(e));
+                        }
+                    }
+                    if (_keep_order || _flat.size() < 2) {
+                        for (const ExtrusionEntity* e : _flat)
                             gcode += this->extrude_entity(*e, "mp sublayer");
+                    } else {
+                        const Point _start = this->last_pos();
+                        for (const auto& [_i, _rev] : chain_extrusion_entities(_flat, &_start)) {
+                            if (!_rev || !_flat[_i]->can_reverse()) {
+                                gcode += this->extrude_entity(*_flat[_i], "mp sublayer");
+                            } else {
+                                std::unique_ptr<ExtrusionEntity> _r(_flat[_i]->clone());
+                                _r->reverse();
+                                gcode += this->extrude_entity(*_r, "mp sublayer");
+                            }
                         }
                     }
                 }
@@ -6110,6 +6476,21 @@ LayerResult GCode::process_layer(const Print& print,
             gcode += m_writer.set_jerk_xy(this->process_flow_value(m_config.default_jerk));
         }
 
+        // Reset TRAVEL acceleration and jerk at second layer
+        auto first_layer_travel_accel = m_config.first_layer_travel_acceleration.get_abs_value(
+            this->process_flow_value(m_config.travel_acceleration));
+        if (this->process_flow_value(m_config.default_acceleration) > 0 && this->process_flow_value(m_config.travel_acceleration) > 0
+            && first_layer_travel_accel > 0) {
+            gcode += m_writer.set_travel_acceleration(
+                (unsigned int) floor(this->process_flow_value(m_config.travel_acceleration) + 0.5));
+        }
+        auto first_layer_travel_jerk_val = m_config.first_layer_travel_jerk.get_abs_value(
+            this->process_flow_value(m_config.travel_jerk));
+        if (this->process_flow_value(m_config.default_jerk) > 0 && this->process_flow_value(m_config.travel_jerk) > 0
+            && first_layer_travel_jerk_val > 0) {
+            gcode += m_writer.set_jerk_xy(this->process_flow_value(m_config.travel_jerk));
+        }
+
         // Transition from 1st to 2nd layer. Adjust nozzle temperatures as prescribed by the nozzle dependent
         // nozzle_temperature_initial_layer vs. temperature settings.
         for (const Extruder& extruder : m_writer.extruders()) {
@@ -6210,6 +6591,8 @@ LayerResult GCode::process_layer(const Print& print,
             const ExtrusionRole role = entities.entities.empty() ? erNone : entities.entities.front()->role();
             if (role == erSolidInfill && std::abs(region.config().sparse_infill_density.value - 100.) < EPSILON)
                 return int(layer_tools.sparse_infill_filament(region));
+            if (role == erTopSolidInfill || role == erBottomSurface)   // NEOTKO 13-nov-2026 — MixedFilament+ caps
+                return int(layer_tools.cap_filament(region));
             if (is_solid_infill(role))
                 return int(layer_tools.solid_infill_filament(region));
             return int(layer_tools.sparse_infill_filament(region));
@@ -6271,6 +6654,7 @@ LayerResult GCode::process_layer(const Print& print,
     struct LocalZPassBucket {
         const SubLayerPlan*                                   plan { nullptr };
         std::vector<ExPolygons>                               compensated_masks_by_extruder;
+        std::vector<std::pair<unsigned int, ExPolygons>>      compensated_ring_masks;   // optional private extension
         std::map<unsigned int, std::vector<ObjectByExtruder>> by_extruder;
     };
     struct LocalZLayerContext {
@@ -6380,6 +6764,18 @@ LayerResult GCode::process_layer(const Print& print,
                     }
                     bucket.compensated_masks_by_extruder[extruder_id] = std::move(compensated);
                 }
+                // Optional private extension: masks whose walls are resolved per ring (empty otherwise).
+                for (const auto &ring_mask : plan.ring_masks) {
+                    if (ring_mask.second.empty())
+                        continue;
+                    pass_has_raw_masks = true;
+                    append(raw_mixed_masks_union, ring_mask.second);
+                    ExPolygons compensated = local_z_compensate_masks(ring_mask.second, local_z_perimeter_mask_expand, true);
+                    if (!compensated.empty()) {
+                        pass_has_compensated_masks = true;
+                        bucket.compensated_ring_masks.emplace_back(ring_mask.first, std::move(compensated));
+                    }
+                }
                 if (pass_has_raw_masks)
                     ++split_plan_with_raw_masks;
                 if (pass_has_compensated_masks) {
@@ -6389,6 +6785,8 @@ LayerResult GCode::process_layer(const Print& print,
                     const LocalZPassBucket& appended_bucket = ctx.pass_buckets.back();
                     for (const ExPolygons& masks : appended_bucket.compensated_masks_by_extruder)
                         append(ctx.mixed_masks_union, masks);
+                    for (const auto& ring_mask : appended_bucket.compensated_ring_masks)
+                        append(ctx.mixed_masks_union, ring_mask.second);
                 }
             }
             if (!raw_mixed_masks_union.empty() && raw_mixed_masks_union.size() > 1)
@@ -6701,28 +7099,8 @@ LayerResult GCode::process_layer(const Print& print,
                     if (_po_last_island >= 0)
                         return int(i) == _po_last_island;
                 }
-                if (point_inside_surface(i, entity.first_point()))
-                    return true;
-
-                Polylines polylines;
-                entity.collect_polylines(polylines);
-                for (const Polyline& polyline : polylines) {
-                    if (polyline.points.size() >= 2) {
-                        const Point midpoint = (polyline.points.front() + polyline.points[1]) / 2;
-                        if (point_inside_surface(i, midpoint))
-                            return true;
-                    }
-                }
-
-                Points points;
-                entity.collect_points(points);
-                if (!points.empty()) {
-                    BoundingBox bbox(points);
-                    if (bbox.defined && point_inside_surface(i, bbox.center()))
-                        return true;
-                }
-
-                return false;
+                // Upstream Snapmaker dd5269e8ad: only the first point decides (no midpoint/bbox fallbacks).
+                return point_inside_surface(i, entity.first_point());
             };
             LocalZLoopSeamPlacer local_z_loop_seam_placer =
                 [this, &layer](const ExtrusionLoop& src_loop, ExtrusionLoop& seam_loop, Point& seam_anchor) -> bool {
@@ -6810,6 +7188,47 @@ LayerResult GCode::process_layer(const Print& print,
                                                 islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
                                             islands[island_idx].by_region[region.print_region_id()].append(entity_type, clipped_ptr, nullptr);
                                             break;
+                                        }
+                                    }
+                                }
+                                // Optional private extension: one bucket per extruder resolved per ring and per
+                                // pass, split BEFORE clipping (clipping turns loops into paths and loses the
+                                // ring index), then each bucket clipped to the ring mask (no-op without it).
+                                for (const auto& ring_mask : pass_bucket.compensated_ring_masks) {
+                                    std::vector<std::unique_ptr<ExtrusionEntityCollection>> ring_split;
+                                    if (!local_z_private::split_for_pass(print,
+                                                                         layer_to_print.original_object != nullptr ? layer_to_print.original_object
+                                                                                                                   : layer_to_print.object(),
+                                                                         *pass_bucket.plan, ring_mask.first, *extrusions,
+                                                                         entity_type == ObjectByExtruder::Island::Region::INFILL, ring_split))
+                                        continue;
+                                    // Buckets [0,n) print at the pass height; [n,2n) (if the extension fills them) keep
+                                    // their own height (full layer height, or more when infill is combined over layers).
+                                    const size_t ring_n_phys = print.config().filament_colour.values.size();
+                                    for (size_t ring_slot = 0; ring_slot < ring_split.size(); ++ring_slot) {
+                                        if (!ring_split[ring_slot] || ring_split[ring_slot]->entities.empty())
+                                            continue;
+                                        const size_t ring_ext    = ring_slot % ring_n_phys;
+                                        const double ring_height = ring_slot >= ring_n_phys ? 0.0 : pass_bucket.plan->flow_height;
+                                        std::unique_ptr<ExtrusionEntityCollection> part =
+                                            clip_extrusion_collection_for_local_z(*ring_split[ring_slot], &ring_mask.second, nullptr,
+                                                                                  ring_height, &local_z_loop_seam_placer);
+                                        if (!part || part->entities.empty())
+                                            continue;
+                                        ++local_z_ctx->local_clipped_collections;
+                                        const ExtrusionEntityCollection* part_ptr = part.get();
+                                        local_z_clipped_collections.emplace_back(std::move(part));
+                                        std::vector<ObjectByExtruder::Island>& ring_islands = object_islands_by_extruder(
+                                            pass_bucket.by_extruder, unsigned(ring_ext), layer_to_print_idx, layers.size(), n_slices + 1);
+                                        for (size_t i = 0; i <= n_slices; ++i) {
+                                            const bool   last       = i == n_slices;
+                                            const size_t island_idx = last ? n_slices : slices_test_order[i];
+                                            if (last || entity_matches_surface(island_idx, *part_ptr)) {
+                                                if (ring_islands[island_idx].by_region.empty())
+                                                    ring_islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
+                                                ring_islands[island_idx].by_region[region.print_region_id()].append(entity_type, part_ptr, nullptr);
+                                                break;
+                                            }
                                         }
                                     }
                                 }
@@ -7107,6 +7526,11 @@ LayerResult GCode::process_layer(const Print& print,
                                        << " print_z=" << print_z;
         }
     }
+
+    // Upstream Snapmaker #1152: object -> its first-layer wall extruder (1-based), the owner of the
+    // object's brim; empty for non-first layers.
+    const std::map<ObjectID, unsigned int> object_extruder_map =
+        first_layer ? getObjectExtruderMap(print) : std::map<ObjectID, unsigned int>();
 
     std::vector<unsigned int> layer_extruders = layer_tools.extruders;
     for (const auto& by_extruder_entry : by_extruder) {
@@ -7524,6 +7948,21 @@ LayerResult GCode::process_layer(const Print& print,
         if (it != layer_extruders.end())
             std::rotate(layer_extruders.begin(), it, layer_extruders.end());
     }
+    // Optional private Local-Z extension: same filter as the wipe-tower plan (Print.cpp). A tool that only prints
+    // inside the sub-layer passes has nothing at the nominal z, so it gets no toolchange here either.
+    if (!layer_tools.pass_region_extruders_1b.empty()) {
+        layer_extruders.erase(std::remove_if(layer_extruders.begin(), layer_extruders.end(), [&](unsigned int e) {
+            if (int(e) == nominal_layer_start_extruder || !layer_tools.only_in_passes(e))
+                return false;
+            // A pass-only tool can still hold slivers the nominal clip left at the zone border (the region is
+            // wholly inside its pass mask, so anything left is a clipping remnant). The wipe-tower plan already
+            // skips this tool, so the emission must too: drop it, and say so in the log.
+            if (by_extruder.count(e) != 0)
+                NeoDebug::write(NeoDebug::LZRING, "[LZ] dropped nominal remnant on pass-only tool T" + std::to_string(e) +
+                                                      " z=" + std::to_string(print_z));
+            return true;
+        }), layer_extruders.end());
+    }
 
     // NEOTKO s136-dbg — emission-side rotation probe (behavior-neutral). The tool GCode rotates
     // the real layer to (= nominal_layer_start_extruder = writer/local-z exit) is the ground-truth
@@ -7845,6 +8284,48 @@ LayerResult GCode::process_layer(const Print& print,
         if (layer_tools.has_wipe_tower && m_wipe_tower)
             m_last_processor_extrusion_role = erWipeTower;
 
+        // Upstream Snapmaker #1152 (2.4.2): brim owner per object.
+        // BBS: emit object brim for the first extruder on the first layer,
+        // even when Local-Z phase-b has consumed all first-layer extrusions
+        // and by_extruder is empty for this extruder.
+        if (first_layer) {
+            // Sequential (by-object) mode invokes process_layer once per object,
+            // so only brims of the objects printed in this pass may be consumed
+            // here; brims of later objects are emitted when their own pass starts.
+            std::set<ObjectID> objs_printed_in_this_pass;
+            for (const LayerToPrint& layer_to_print : layers)
+                if (layer_to_print.object() != nullptr)
+                    objs_printed_in_this_pass.insert(layer_to_print.object()->id());
+            // Each brim is owned by its object's first-layer wall extruder
+            // (object_extruder_map, 1-based). Emit a brim only in its owner's
+            // iteration so every brim is printed with its own filament; brims
+            // of other extruders are left for their own iteration below.
+            for (std::set<ObjectID>::iterator brim_it = this->m_objsWithBrim.begin(); brim_it != this->m_objsWithBrim.end(); ) {
+                if (objs_printed_in_this_pass.find(*brim_it) == objs_printed_in_this_pass.end()) {
+                    ++brim_it;
+                    continue;
+                }
+                std::map<ObjectID, unsigned int>::const_iterator obj_extruder_it = object_extruder_map.find(*brim_it);
+                if (obj_extruder_it == object_extruder_map.end() || obj_extruder_it->second != extruder_id + 1) {
+                    ++brim_it;
+                    continue;
+                }
+                std::map<ObjectID, ExtrusionEntityCollection>::const_iterator brim_map_it = print.m_brimMap.find(*brim_it);
+                if (brim_map_it != print.m_brimMap.end() && !brim_map_it->second.empty()) {
+                    this->set_origin(0., 0.);
+                    m_avoid_crossing_perimeters.use_external_mp();
+                    for (const ExtrusionEntity* ee : brim_map_it->second.entities) {
+                        gcode += this->extrude_entity(*ee, "brim", this->process_flow_value(m_config.support_speed));
+                    }
+                    m_avoid_crossing_perimeters.use_external_mp(false);
+                    m_avoid_crossing_perimeters.disable_once();
+                    brim_it = this->m_objsWithBrim.erase(brim_it);
+                } else {
+                    ++brim_it;
+                }
+            }
+        }
+
         auto objects_by_extruder_it = by_extruder.find(extruder_id);
         if (objects_by_extruder_it == by_extruder.end())
             continue;
@@ -8055,6 +8536,29 @@ LayerResult GCode::process_layer(const Print& print,
                     m_layer                  = layer_to_print.layer();
                     m_object_layer_over_raft = object_layer_over_raft;
                 }
+                // Upstream Snapmaker 82f44185fb (2.4.2): emit object brim before island loop to ensure
+                // emission even when Local-Z phase-b consumes all first-layer extrusions,
+                // leaving the island vector empty.
+                if (first_layer && !print_wipe_extrusions) {
+                    std::set<ObjectID>::iterator brim_it = this->m_objsWithBrim.find(instance_to_print.print_object.id());
+                    if (brim_it != this->m_objsWithBrim.end()) {
+                        std::map<ObjectID, ExtrusionEntityCollection>::const_iterator brim_map_it = print.m_brimMap.find(instance_to_print.print_object.id());
+                        std::map<ObjectID, unsigned int>::const_iterator obj_extruder_it =
+                            object_extruder_map.find(instance_to_print.print_object.id());
+                        if (brim_map_it != print.m_brimMap.end() && !brim_map_it->second.empty() &&
+                            (obj_extruder_it == object_extruder_map.end() || obj_extruder_it->second == extruder_id + 1)) {
+                            this->set_origin(0., 0.);
+                            m_avoid_crossing_perimeters.use_external_mp();
+                            for (const ExtrusionEntity* ee : brim_map_it->second.entities) {
+                                gcode += this->extrude_entity(*ee, "brim", this->process_flow_value(m_config.support_speed));
+                            }
+                            m_avoid_crossing_perimeters.use_external_mp(false);
+                            // Allow a straight travel move to the first object point.
+                            m_avoid_crossing_perimeters.disable_once();
+                            this->m_objsWithBrim.erase(brim_it);
+                        }
+                    }
+                }
                 // FIXME order islands?
                 //  Sequential tool path ordering of multiple parts within the same object, aka. perimeter tracking (#5511)
                 // NEOTKO_PRINTORDER_TAG 2_49 — «Print order» inside the object: islands follow the
@@ -8069,21 +8573,6 @@ LayerResult GCode::process_layer(const Print& print,
                                                                                    static_cast<unsigned int>(instance_to_print.instance_id),
                                                                                    extruder_id, print_wipe_extrusions != 0) :
                                                          island.by_region;
-                    // BBS: add brim by obj by extruder
-                    if (first_layer) {
-                        if (this->m_objsWithBrim.find(instance_to_print.print_object.id()) != this->m_objsWithBrim.end() &&
-                            !print_wipe_extrusions) {
-                            this->set_origin(0., 0.);
-                            m_avoid_crossing_perimeters.use_external_mp();
-                            for (const ExtrusionEntity* ee : print.m_brimMap.at(instance_to_print.print_object.id()).entities) {
-                                gcode += this->extrude_entity(*ee, "brim", this->process_flow_value(m_config.support_speed));
-                            }
-                            m_avoid_crossing_perimeters.use_external_mp(false);
-                            // Allow a straight travel move to the first object point.
-                            m_avoid_crossing_perimeters.disable_once();
-                            this->m_objsWithBrim.erase(instance_to_print.print_object.id());
-                        }
-                    }
                     // When starting a new object, use the external motion planner for the first travel move.
                     const Point& offset = instance_to_print.print_object.instances()[instance_to_print.instance_id].shift;
                     std::pair<const PrintObject*, Point> this_object_copy(&instance_to_print.print_object, offset);
@@ -10106,11 +10595,15 @@ std::string GCode::travel_to(const Point& point, ExtrusionRole role, std::string
     double       jerk_to_set         = 0.0;
     unsigned int acceleration_to_set = 0;
     if (this->on_first_layer()) {
-        if (this->process_flow_value(m_config.default_acceleration) > 0 && this->process_flow_value(m_config.initial_layer_acceleration) > 0) {
-            acceleration_to_set = (unsigned int) floor(this->process_flow_value(m_config.initial_layer_acceleration) + 0.5);
+        auto first_layer_travel_accel = m_config.first_layer_travel_acceleration.get_abs_value(
+            this->process_flow_value(m_config.travel_acceleration));
+        if (this->process_flow_value(m_config.default_acceleration) > 0 && first_layer_travel_accel > 0) {
+            acceleration_to_set = (unsigned int) floor(first_layer_travel_accel + 0.5);
         }
-        if (this->process_flow_value(m_config.default_jerk) > 0 && this->process_flow_value(m_config.initial_layer_jerk) > 0) {
-            jerk_to_set = this->process_flow_value(m_config.initial_layer_jerk);
+        auto first_layer_travel_jerk_val = m_config.first_layer_travel_jerk.get_abs_value(
+            this->process_flow_value(m_config.travel_jerk));
+        if (this->process_flow_value(m_config.default_jerk) > 0 && first_layer_travel_jerk_val > 0) {
+            jerk_to_set = first_layer_travel_jerk_val;
         }
     } else {
         if (this->process_flow_value(m_config.default_acceleration) > 0 && this->process_flow_value(m_config.travel_acceleration) > 0) {
@@ -10240,6 +10733,11 @@ bool GCode::needs_retraction(const Polyline& travel, ExtrusionRole role, LiftTyp
         // skip retraction if the move is shorter than the configured threshold
         return false;
     }
+    // 15-nov-2026 — vuelve el arreglo s99 (docs/SANDWICH.md, «Retract bypass para solid infill short-hop»; se perdió
+    // por el camino): en relleno sólido, top y bottom, los saltos de < 2,5 mm entre líneas no retraen.
+    if ((role == erTopSolidInfill || role == erPenultimateInfill || role == erBottomSurface || role == erSolidInfill) &&
+        travel.length() < scale_(2.5))
+        return false;
 
     // BBS: input travel polyline must be in current plate coordinate system
     auto is_through_overhang = [this](const Polyline& travel) {
@@ -10374,7 +10872,9 @@ std::string GCode::retract(bool toolchange, bool is_last_retraction, LiftType li
         return gcode;
 
     // wipe (if it's enabled for this extruder and we have a stored wipe path and no-zero wipe distance)
+    bool wipe_performed = false;
     if (EXTRUDER_CONFIG(wipe) && m_wipe.has_path() && scale_(EXTRUDER_CONFIG(wipe_distance)) > SCALED_EPSILON) {
+        wipe_performed = true;
         Wipe::RetractionValues wipeRetractions = m_wipe.calculateWipeRetractionLengths(*this, toolchange);
         gcode += toolchange ? m_writer.retract_for_toolchange(true, wipeRetractions.retractLengthBeforeWipe) :
                               m_writer.retract(true, wipeRetractions.retractLengthBeforeWipe);
@@ -10386,13 +10886,11 @@ std::string GCode::retract(bool toolchange, bool is_last_retraction, LiftType li
         methods even if we performed wipe, since this will ensure the entire retraction
         length is honored in case wipe path was too short.  */
 
-    // // Snapmaker U1
-    // std::string printer_model = this->m_curr_print->m_config.printer_model.value;
-    // if (printer_model == "Snapmaker U1" && toolchange) {
-    //     gcode += "M400\n";
-    // }
-    if ((!this->on_first_layer() || this->config().bottom_surface_pattern != InfillPattern::ipHilbertCurve) &&
-        (role != erTopSolidInfill || this->config().top_surface_pattern != InfillPattern::ipHilbertCurve)) {
+    // Upstream Snapmaker b265498bf5: relleno de retracción siempre tras un wipe (repuesto 1-dic: lo había
+    // deshecho un commit más viejo de la torre al portarlo encima).
+    if (wipe_performed ||
+        ((!this->on_first_layer() || this->config().bottom_surface_pattern != InfillPattern::ipHilbertCurve) &&
+        (role != erTopSolidInfill || this->config().top_surface_pattern != InfillPattern::ipHilbertCurve))) {
         gcode += toolchange ? m_writer.retract_for_toolchange() : m_writer.retract();
     }
 
@@ -10578,7 +11076,6 @@ std::string GCode::set_extruder(unsigned int extruder_id, double print_z, bool b
     dyn_config.set_key_value("travel_point_3_y", new ConfigOptionFloat(float(travel_point_3.y())));
 
     dyn_config.set_key_value("flush_length", new ConfigOptionFloat(wipe_length));
-
     int   flush_count = std::min(g_max_flush_count, (int) std::round(wipe_volume / g_purge_volume_one_time));
     float flush_unit  = wipe_length / flush_count;
     int   flush_idx   = 0;
@@ -10594,7 +11091,7 @@ std::string GCode::set_extruder(unsigned int extruder_id, double print_z, bool b
         dyn_config.set_key_value(key_value, new ConfigOptionFloat(0.f));
     }
 
-    // For Snapmaker Artisian
+    // Upstream Snapmaker #1175: for Snapmaker Artisan
     dyn_config.set_key_value("next_wipe_x", new ConfigOptionFloat(m_next_wipe_x));
     dyn_config.set_key_value("next_wipe_y", new ConfigOptionFloat(m_next_wipe_y));
 

@@ -50,7 +50,6 @@ class PrintHostQueueDialog;
 class Plater;
 class MainFrame;
 class ParamsDialog;
-class SliceModePopup;
 
 enum QuickSlice
 {
@@ -418,7 +417,6 @@ public:
     // the master gate (app_config "neotko_libre_enabled") is on; null otherwise.
     SideButton* m_neotko_libre_btn{ nullptr }; // s227 — unified LibreMode toggle, also drives "neotko_true_objects" (Gravity engine)
     // NeotkoLIBRE_END
-    SliceModePopup* m_slice_mode_popup{ nullptr };
     mutable bool          m_slice_enable{ true };
     mutable bool          m_print_enable{ true };
     bool                  m_shutting_down{ false };

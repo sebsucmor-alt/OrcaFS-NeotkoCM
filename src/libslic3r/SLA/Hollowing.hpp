@@ -115,6 +115,11 @@ struct RemeshParams
     bool   want_outer = true;  // false: only the inside with its opening (a negative part)
     double adaptivity = 0.1;   // 0 = all triangles the voxel size; higher merges them where the surface is flat
     bool   fast_smooth = true; // the inside on coarser voxels (about Smooth / 10): it is smooth anyway
+    // NEOTKO_REMESH_TAG 16-nov — Fill inside: closed pockets of "air" that never reach the outside
+    // become solid (a skin doubled 0.4 mm apart, whose inner copy faces the pocket, comes out as a
+    // thin shell otherwise). Runs before Offset and Hollow.
+    bool   fill_inside = false;
+    double close_gaps  = 0.;   // mm, with fill_inside: slits up to about twice this get shut first
     const indexed_triangle_set *mouth = nullptr; // world mm, may be null
     const indexed_triangle_set *plug  = nullptr;
     // Called between steps (one OpenVDB step can't be stopped halfway): true = stop.

@@ -105,7 +105,9 @@ bool copy_painting(const ModelVolume &source, ModelVolume &target, const std::ve
 // Replaces the mesh of `volume` with `mesh` (a repair, which rebuilds the mesh) and keeps its
 // painting: facets the repair left as they were copy theirs, the new ones are resampled from the
 // old mesh. Without painting it is a plain set_mesh().
-void set_mesh_keep_painting(ModelVolume &volume, TriangleMesh &&mesh);
+// `reach` (mm, volume coordinates scaled by the volume matrix) as in Transfer::to(): how far the new
+// skin may lie from the old one, for a rebuild that moves the surface (a subdivision smooths it).
+void set_mesh_keep_painting(ModelVolume &volume, TriangleMesh &&mesh, float reach = 0.f);
 
 } // namespace PaintTransfer
 } // namespace Slic3r

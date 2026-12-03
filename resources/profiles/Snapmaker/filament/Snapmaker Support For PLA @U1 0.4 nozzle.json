@@ -15,9 +15,7 @@
     "100"
   ],
   "filament_flow_ratio": ["1", "0.95"],
-  "filament_minimal_purge_on_wipe_tower": [
-    "20"
-  ],
+  "filament_minimal_purge_on_wipe_tower": ["15", "15"],
   "filament_multitool_ramming_flow": [
     "20"
   ],
@@ -61,5 +59,8 @@
   ],
   "pellet_flow_coefficient": [
     "0.4157"
-  ]
+  ],
+  "graphic_effect_plate_temp": ["70"],
+  "graphic_effect_plate_temp_initial_layer": ["70"],
+  "filament_adhesiveness_category": ["805"]
 }

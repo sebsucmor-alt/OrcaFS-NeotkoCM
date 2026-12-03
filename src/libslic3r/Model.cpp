@@ -1254,6 +1254,7 @@ ModelObject& ModelObject::assign_copy(const ModelObject &rhs)
     this->colorstitch_stickers           = rhs.colorstitch_stickers; // NEOTKO_STICKER_TAG
     this->paint_decals                   = rhs.paint_decals; // NEOTKO_SVGDECAL_TAG
     this->paint_symmetry                 = rhs.paint_symmetry;
+    this->paint_areas                    = rhs.paint_areas; // NEOTKO_SURFACE_AREA_TAG
     this->colorstitch_sticker_profiles_fingerprint = rhs.colorstitch_sticker_profiles_fingerprint; // NEOTKO_STICKER_TAG
     this->texture_bump_plane_transform = rhs.texture_bump_plane_transform; // NEOTKO_TEXTUREBUMP_TAG — Fase 4.2
     this->neotko_print_rank = rhs.neotko_print_rank; // NEOTKO_PRINTORDER_TAG 2_49
@@ -1300,6 +1301,7 @@ ModelObject& ModelObject::assign_copy(ModelObject &&rhs)
     this->colorstitch_stickers           = std::move(rhs.colorstitch_stickers); // NEOTKO_STICKER_TAG
     this->paint_decals                   = std::move(rhs.paint_decals); // NEOTKO_SVGDECAL_TAG
     this->paint_symmetry                 = rhs.paint_symmetry;
+    this->paint_areas                    = std::move(rhs.paint_areas); // NEOTKO_SURFACE_AREA_TAG
     this->colorstitch_sticker_profiles_fingerprint = rhs.colorstitch_sticker_profiles_fingerprint; // NEOTKO_STICKER_TAG
     this->texture_bump_plane_transform = std::move(rhs.texture_bump_plane_transform); // NEOTKO_TEXTUREBUMP_TAG — Fase 4.2
     this->neotko_print_rank = rhs.neotko_print_rank; // NEOTKO_PRINTORDER_TAG 2_49
@@ -1430,6 +1432,17 @@ ModelVolume* ModelObject::add_volume_with_shared_mesh(const ModelVolume &other, 
     return v;
 }
 
+// NEOTKO_SURFACE_AREA_TAG (23-nov): p -> m * p for every saved Surface Area corner (object frame changed).
+void ModelObject::paint_areas_transform(const Transform3d &m)
+{
+    const Transform3f mf = m.cast<float>();
+    for (PaintSurfaceArea &a : paint_areas)
+        for (size_t v = 0; v + 2 < a.vertices.size(); v += 3) {
+            const Vec3f p = mf * Vec3f(a.vertices[v], a.vertices[v + 1], a.vertices[v + 2]);
+            a.vertices[v] = p.x(); a.vertices[v + 1] = p.y(); a.vertices[v + 2] = p.z();
+        }
+}
+
 void ModelObject::delete_volume(size_t idx)
 {
     ModelVolumePtrs::iterator i = this->volumes.begin() + idx;
@@ -1450,6 +1463,9 @@ void ModelObject::delete_volume(size_t idx)
         Geometry::Transformation t;
         v->set_transformation(t);
         v->set_new_unique_id();
+        // NEOTKO_SURFACE_AREA_TAG (23-nov): the object frame just became the last part's frame; the saved areas
+        // (object frame) follow, or they float where the part used to be (Effects Apply deletes the old part).
+        paint_areas_transform(v_t.inverse());
     }
 
     this->invalidate_bounding_box();
@@ -1892,6 +1908,7 @@ void ModelObject::translate(double x, double y, double z)
     for (ModelVolume *v : this->volumes) {
         v->translate(x, y, z);
     }
+    paint_areas_transform(Geometry::assemble_transform(Vec3d(x, y, z))); // NEOTKO_SURFACE_AREA_TAG: they ride with the parts
 
     if (m_bounding_box_approx_valid)
         m_bounding_box_approx.translate(x, y, z);
@@ -2779,15 +2796,22 @@ std::vector<int> ModelVolume::get_extruders() const
 
             mmuseg_extruders.push_back(idx);
         }
+
+        if (its_per_type.size() > 0 && its_per_type[0].indices.size() == 0) {
+            m_mmuseg_extruders_has_0_extruder = false;
+        }
+        else {
+            m_mmuseg_extruders_has_0_extruder = true;
+        }
     }
 
     std::vector<int> volume_extruders = mmuseg_extruders;
-
     int volume_extruder_id = this->extruder_id();
-    if (volume_extruder_id > 0)
-        volume_extruders.push_back(volume_extruder_id);
-    else if (volume_extruder_id == 0)
-        volume_extruders.push_back(volume_extruder_id + 1);
+    if (m_mmuseg_extruders_has_0_extruder) {
+        // extruder_id == 0 means "default", which is equivalent to extruder 1 for statistics.
+        int effective_id = (volume_extruder_id > 0) ? volume_extruder_id : 1;
+        volume_extruders.push_back(effective_id);
+    }
 
     return volume_extruders;
 }

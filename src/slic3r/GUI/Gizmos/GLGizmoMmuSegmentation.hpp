@@ -2,9 +2,11 @@
 #define slic3r_GLGizmoMmuSegmentation_hpp_
 
 #include "GLGizmoPainterBase.hpp"
+#include "slic3r/GUI/GLTexture.hpp"   // NEOTKO_SURFACE_TAG — pattern previews
 #include "libslic3r/MixedFilament.hpp"
 #include "libslic3r/ObjectID.hpp"
 #include "libslic3r/PaintClay.hpp"
+#include "libslic3r/SurfaceEffects.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -180,9 +182,111 @@ private:
     // range) and the rectangle mask. Vector: shapes drawn on screen and SVG decals. Keys B / V.
     // NEOTKO_CLAY_TAG — 2_50: third mode, Clay. Decals raised over the surface as parts of their own.
     // NEOTKO_VECTORBRUSH_TAG — 2_50: VectorBrush, free-hand strokes saved as decals (edited in Vector).
-    enum class PaintMode { Brush, Vector, Clay, VectorBrush };
+    enum class PaintMode { Brush, Vector, Clay, VectorBrush, Effects };
     PaintMode m_paint_mode     = PaintMode::Brush;
-    bool shape_draw_needs_arming() const override { return m_paint_mode == PaintMode::Vector || m_paint_mode == PaintMode::Clay; }
+    bool shape_draw_needs_arming() const override { return m_paint_mode == PaintMode::Vector || m_paint_mode == PaintMode::Clay || m_paint_mode == PaintMode::Effects; }
+    // NEOTKO_SURFACE_TAG — Surface Effects (2_51): an effect on the mesh inside a Surface shape.
+    void  render_effects_panel();
+    bool  effects_apply(bool preview = false);
+    SurfaceEffects::Params fx_params() const;   // the panel's settings (no frame, no image)
+    std::string            fx_signature() const; // changes whenever anything that shapes the result changes
+    // 20-nov: Wrap, the live grey on the zone and Preview (a coarse Apply drawn over the model, nothing changed)
+    int   m_fx_wrap = 0;          // 0 Front, 1 All sides (triplanar)
+    bool  m_fx_live = true;       // Show on zone
+    std::string m_fx_live_sig;
+    std::vector<std::array<Vec3f, 3>> m_fx_live_tris;   // object frame, the zone cut fine enough to show the texture
+    std::vector<std::array<float, 3>> m_fx_live_grey;   // per corner, -1 = no texture there
+    void  fx_build_live();
+    std::unique_ptr<GLModel> m_fx_prev_model;
+    std::string m_fx_prev_sig;
+    size_t      m_fx_prev_tris = 0;
+    void  fx_render_preview();
+    // 20-nov: Apply runs in a thread (a 2 M triangle Round took 78 s with the app frozen); the panel shows
+    // its progress and Cancel, and effects_finish() puts the result in when it is done.
+    struct FxJob;
+    std::shared_ptr<FxJob> m_fx_job;
+    void  effects_finish();
+    int   m_fx_decal    = -1;
+    int   m_fx_kind     = 0;      // 0 Smooth, 1 Texture, 2 Rust, 3 Colorize (paint only)
+    float m_fx_detail   = 0.2f;
+    float m_fx_blend    = 1.0f;
+    int   m_fx_strength = 10;
+    bool  m_fx_keep     = true;
+    float m_fx_depth    = 0.4f;
+    float m_fx_size     = 20.f;
+    float m_fx_angle    = 0.f;    // 20-nov, Rotate (degrees)
+    bool  m_fx_tile     = true;
+    bool  m_fx_invert   = false;
+    float m_fx_rust_depth = 0.3f;
+    float m_fx_pit        = 1.5f;
+    float m_fx_amount     = 40.f;
+    int   m_fx_seed       = 1;
+    std::string m_fx_image_name;
+    std::shared_ptr<std::vector<float>> m_fx_image;   // grey 0..1, row 0 at the top
+    int   m_fx_image_w = 0, m_fx_image_h = 0;
+    std::string m_fx_msg;
+    bool  m_fx_round      = false;   // Detail by Butterfly subdivision (big facets turn into a curve)
+    int   m_fx_source     = 0;       // Texture: 0 pattern, 1 image
+    int   m_fx_pattern    = 12;      // SurfacePatterns index (Cobblestone)
+    std::vector<std::shared_ptr<GLTexture>> m_fx_thumbs;   // one per pattern, made when the list first opens
+    // NEOTKO_SURFACE_TAG (20-nov) — zone from the painting: a patch of one colour picked with a click, a box to trim it
+    int   m_fx_zone       = 1;       // 0 Surface shape, 1 Painted
+    bool  m_fx_pick_armed = false;
+    bool  m_fx_pressing   = false, m_fx_boxing = false;
+    Vec2d m_fx_press      = Vec2d::Zero(), m_fx_box_end = Vec2d::Zero();
+    indexed_triangle_set m_fx_mask;            // the picked sub-facets, VOLUME frame of m_fx_mask_vol
+    const ModelVolume   *m_fx_mask_vol = nullptr;
+    int    m_fx_mask_state = -1;
+    double m_fx_mask_area  = 0.;
+    void fx_pick_patch(const Vec2d &mouse);
+    void fx_trim_box(const Vec2d &a, const Vec2d &b);
+    // 21-nov: Color Picker — which painted colour(s) the picked area has: (filament 1..N, 0 = unpainted/unknown, area mm2)
+    std::vector<std::pair<int, double>> m_fx_colors;
+    size_t m_fx_colors_for_n = 0;     // the mask the answer belongs to (triangle count + area), so a new pick hides it
+    double m_fx_colors_for_a = -1.;
+    void fx_color_picker();
+    // 22-nov: refine the picked area with a temporary shape drawn on screen (freehand): keep what is inside it, or take it out
+    int   m_fx_lasso_mode = 0;                 // 0 off, 1 Keep inside, 2 Remove inside
+    bool  m_fx_lassoing   = false;
+    std::vector<Vec2d> m_fx_lasso;             // screen points of the shape while it is drawn
+    bool  m_fx_has_prev   = false;             // one level of Undo for the shape
+    indexed_triangle_set m_fx_mask_prev;
+    double m_fx_mask_prev_area = 0.;
+    void fx_lasso_apply(bool keep_inside);
+    void fx_lasso_undo();
+    // NEOTKO_SURFACE_AREA_TAG (23-nov): Surface Areas saved with the object (ModelObject::paint_areas)
+    int  m_fx_area_sel  = -1;          // the one loaded with Use (highlighted in the list)
+    int  m_fx_area_edit = -1;          // the one being renamed
+    char m_fx_area_name[128] = {};
+    void render_surface_areas();
+    void fx_area_save();
+    void fx_area_use(int i);
+    bool fx_colorize_start();                  // 24-nov: the Colorize effect (Apply), in a thread
+    // NEOTKO_COLORIZE_GRADIENT_TAG (24-nov): Colorize as a gradient from filament A to B (real filaments only)
+    int   m_fx_col_type   = 0;                 // 0 Solid, 1 Gradient
+    int   m_fx_grad_a     = 1, m_fx_grad_b = 2;
+    int   m_fx_grad_dir   = 0;                 // 0 Bottom to top, 1 Along the area, 2 Two points
+    bool  m_fx_grad_flip  = false;
+    Vec3d m_fx_grad_p0    = Vec3d::Zero(), m_fx_grad_p1 = Vec3d::Zero();   // Two points, object frame
+    bool  m_fx_grad_has_pts = false;
+    int   m_fx_grad_picking = 0;               // 1: next click = start, 2: next click = end
+    float m_fx_grad_from  = 0.f, m_fx_grad_to = 1.f;   // where the change starts / ends along the axis (0..1)
+    int   m_fx_grad_ease  = 0;                 // 0 Linear, 1 Ease in, 2 Ease out, 3 Ease in-out
+    int   m_fx_grad_blend = 0;                 // 0 Bands, 1 Dots
+    float m_fx_grad_cell  = 0.6f;              // mm: band period / dot size
+    bool  fx_grad_axis(Vec3d &a, Vec3d &b) const;   // the gradient's start and end, object frame
+    void  render_gradient_ui();
+    void fx_colorize_finish(FxJob &job);
+    void fx_areas_follow_apply(ModelObject &mo, const ModelVolume &old_part, const indexed_triangle_set &zone,
+                               const indexed_triangle_set &fresh);
+    const ModelVolume *fx_part(int part) const;   // the object's model part by its index among model parts
+    const ModelVolume *fx_area_on_part(const PaintSurfaceArea &a, indexed_triangle_set &out, int *part_idx) const;
+    void fx_clear_mask() { m_fx_mask = {}; m_fx_mask_vol = nullptr; m_fx_mask_area = 0.; m_fx_colors.clear(); m_fx_has_prev = false; m_fx_mask_prev = {}; m_fx_area_sel = -1; }
+    bool fx_mask_valid() const;
+    void fx_draw_mask();
+public:
+    bool gizmo_event(SLAGizmoEventType action, const Vec2d &mouse_position, bool shift_down, bool alt_down, bool control_down) override;
+private:
     bool m_show_decals_in_brush = false;
     bool vector_brush_on() const override { return m_paint_mode == PaintMode::VectorBrush; }
     void render_vector_brush_panel();

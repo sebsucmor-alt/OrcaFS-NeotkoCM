@@ -908,7 +908,7 @@ hmesh_t extract_connected_components(
 
         std::vector<vd_t> remapped_face; // using remapped cc descriptors
         std::map<size_t, std::vector<fd_t>>::iterator ccID_to_cc_to_mX_face_fiter = ccID_to_cc_to_mX_face.find(cc_id);
-        MCUT_ASSERT(ccID_to_cc_to_mX_face_fiter != ccID_to_cc_to_mX_face.cend());
+        MCUT_CHECK(ccID_to_cc_to_mX_face_fiter != ccID_to_cc_to_mX_face.cend());
         std::vector<fd_t>& cc_to_mX_face = ccID_to_cc_to_mX_face_fiter->second;
 
         // std::map<std::size_t, std::unordered_map<vd_t, vd_t>>::iterator ccID_to_mX_to_cc_vertex_fiter = ;
@@ -1315,7 +1315,11 @@ vd_t resolve_intersection_point_descriptor(
             if (SAFE_ACCESS(m0_sm_ihe_to_flag, prv_opp)) { // is halfedge processed
                 halfedges_on_same_side.push_back(prv_opp);
                 // prv_opp is guarranteed to be in halfedges_on_same_side becz halfedges_across_cut_path is simply a vec of all incoming hes
-                halfedges_across_cut_path.erase(std::find(halfedges_across_cut_path.begin(), halfedges_across_cut_path.end(), prv_opp));
+                { // NEOTKO_CLAY_TAG (19-nov): erase(end()) damages the heap when it is not there
+                    std::vector<hd_t>::iterator across_iter = std::find(halfedges_across_cut_path.begin(), halfedges_across_cut_path.end(), prv_opp);
+                    MCUT_CHECK(across_iter != halfedges_across_cut_path.end());
+                    halfedges_across_cut_path.erase(across_iter);
+                }
             }
         }
     } else if (SAFE_ACCESS(m0_h_to_ply, m0_h).size() == 0 /*m0_h_to_ply.find(m0_h) == m0_h_to_ply.end()*/) // edge-case when src-mesh is not watertight (e.g. test 21)
@@ -1364,7 +1368,11 @@ vd_t resolve_intersection_point_descriptor(
 
             if (on_same_side) {
                 halfedges_on_same_side.push_back(opp_nxt);
-                halfedges_across_cut_path.erase(std::find(halfedges_across_cut_path.begin(), halfedges_across_cut_path.end(), opp_nxt));
+                { // NEOTKO_CLAY_TAG (19-nov): erase(end()) damages the heap when it is not there
+                    std::vector<hd_t>::iterator across_iter = std::find(halfedges_across_cut_path.begin(), halfedges_across_cut_path.end(), opp_nxt);
+                    MCUT_CHECK(across_iter != halfedges_across_cut_path.end());
+                    halfedges_across_cut_path.erase(across_iter);
+                }
             }
         }
     }
@@ -1462,7 +1470,7 @@ void update_neighouring_ps_iface_m0_edge_list(
                 iface_associated_with_some_edges = false;
             }
 
-            MCUT_ASSERT(fiter != ps_iface_to_m0_edge_list.cend());
+            MCUT_CHECK(fiter != ps_iface_to_m0_edge_list.cend());
 
             std::vector<ed_t>& iface_m0_edge_list = fiter->second;
 
@@ -1909,7 +1917,7 @@ void dispatch(output_t& output, const input_t& input)
                         unvisited_ps_ifaces.begin(),
                         unvisited_ps_ifaces.end(),
                         cc_iface->first);
-                    MCUT_ASSERT(fiter != unvisited_ps_ifaces.cend());
+                    MCUT_CHECK(fiter != unvisited_ps_ifaces.cend() && *fiter == cc_iface->first); // NEOTKO_CLAY_TAG: lower_bound may land on another face
                     unvisited_ps_ifaces.erase(fiter); // NOTE: list remains sorted
                 }
 
@@ -3403,7 +3411,14 @@ void dispatch(output_t& output, const input_t& input)
         const fd_t cm_face = cutpath_edge_creation_info_iter->first.second;
         MCUT_ASSERT(!ps_is_cutmesh_face(sm_face, sm_face_count));
         const std::vector<vd_t>& intersection_test_ivtx_list = cutpath_edge_creation_info_iter->second;
-        MCUT_ASSERT((int)intersection_test_ivtx_list.size() >= 2); // edge-case scenario: an edge intersects with another edge exactly
+        // NEOTKO_CLAY_TAG (19-nov): upstream fix 0f2e853 (oct-2024, "resolve rare general position violation bug").
+        // An edge that hits another edge exactly leaves fewer than 2 points; this was only a debug assert, so in
+        // Release the cut path silently lost an edge and the topology went bad further on. Ask for a perturbation.
+        if ((int)intersection_test_ivtx_list.size() < 2) {
+            lg.set_reason_for_failure("cannot resolve intersection. attempt perturbation.");
+            output.status = input.enforce_general_position ? status_t::GENERAL_POSITION_VIOLATION : status_t::INVALID_MESH_INTERSECTION;
+            return;
+        }
         const uint32_t new_ivertices_count = (uint32_t)intersection_test_ivtx_list.size();
 
         if (new_ivertices_count == 2) { // one edge
@@ -3677,7 +3692,7 @@ void dispatch(output_t& output, const input_t& input)
                 return m0_edge_to_cutpath_sequence.find(incident_edge) == m0_edge_to_cutpath_sequence.cend();
             });
 
-        MCUT_ASSERT(incident_edge_find_iter != cutpath_edges_connected_to_first_vertex.cend());
+        MCUT_CHECK(incident_edge_find_iter != cutpath_edges_connected_to_first_vertex.cend());
 
         const ed_t& first_edge = *incident_edge_find_iter;
 
@@ -3734,7 +3749,7 @@ void dispatch(output_t& output, const input_t& input)
             if (!reached_end_of_sequence) {
                 // get the other edge connected to "next_vertex" i.e. the edge which is not the "current_edge"
                 m0_ivtx_to_cutpath_edges_iter = m0_ivtx_to_cutpath_edges.find(next_vertex);
-                MCUT_ASSERT(m0_ivtx_to_cutpath_edges_iter != m0_ivtx_to_cutpath_edges.cend());
+                MCUT_CHECK(m0_ivtx_to_cutpath_edges_iter != m0_ivtx_to_cutpath_edges.cend());
 
                 const std::vector<ed_t>& cutpath_edges_connected_to_next_vertex = m0_ivtx_to_cutpath_edges_iter->second;
                 MCUT_ASSERT(cutpath_edges_connected_to_next_vertex.size() <= 2);
@@ -3888,7 +3903,7 @@ void dispatch(output_t& output, const input_t& input)
             std::map<vd_t, std::vector<std::pair<ed_t, fd_t>>::const_iterator>::const_iterator find_iter = m0_cutpath_terminal_vertices.cend();
             find_iter = m0_cutpath_terminal_vertices.find(first_edge_terminal_vertex);
 
-            MCUT_ASSERT(find_iter != m0_cutpath_terminal_vertices.cend());
+            MCUT_CHECK(find_iter != m0_cutpath_terminal_vertices.cend());
 
             // TODO: These variable names are outdated
             const ed_t& first_edge_terminal_vertex_edge = find_iter->second->first;
@@ -3945,7 +3960,7 @@ void dispatch(output_t& output, const input_t& input)
 
             // std::map<vd_t, std::map<vd_t, hd_t>::const_iterator>::const_iterator find_iter = m0_cutpath_terminal_vertices.cend();
             find_iter = m0_cutpath_terminal_vertices.find(last_edge_terminal_vertex);
-            MCUT_ASSERT(find_iter != m0_cutpath_terminal_vertices.cend());
+            MCUT_CHECK(find_iter != m0_cutpath_terminal_vertices.cend());
             const ed_t& last_edge_terminal_vertex_e = find_iter->second->first;
             const hd_t last_edge_terminal_vertex_e_h0 = ps.halfedge(last_edge_terminal_vertex_e, 0);
             fd_t ps_face_of_last_edge_terminal_vertex_he = ps.face(last_edge_terminal_vertex_e_h0);
@@ -4988,7 +5003,7 @@ void dispatch(output_t& output, const input_t& input)
 
                     const std::unordered_map<fd_t, std::vector<vd_t>>::const_iterator ireg_entry_iter = ps_iface_to_ivtx_list.find(ps_face);
 
-                    MCUT_ASSERT(ireg_entry_iter != ps_iface_to_ivtx_list.cend());
+                    MCUT_CHECK(ireg_entry_iter != ps_iface_to_ivtx_list.cend());
 
                     const std::vector<vd_t>& intersection_points_on_face = ireg_entry_iter->second;
                     coincident_vertices.reserve(coincident_vertices.size() + intersection_points_on_face.size());
@@ -5108,7 +5123,7 @@ void dispatch(output_t& output, const input_t& input)
 
                                         const ed_t& incident_ps_edge = ps.edge(ps_halfedge_of_face);
                                         std::map<ed_t, std::vector<ed_t>>::const_iterator ps_to_m0_edges_find_iter = ps_to_m0_edges.find(incident_ps_edge);
-                                        MCUT_ASSERT(ps_to_m0_edges_find_iter != ps_to_m0_edges.cend()); // because incident_ps_edge contains a polygon exterior interior ihalfedge
+                                        MCUT_CHECK(ps_to_m0_edges_find_iter != ps_to_m0_edges.cend()); // because incident_ps_edge contains a polygon exterior interior ihalfedge
 
                                         const std::vector<ed_t>& sorted_m0_edges = ps_to_m0_edges_find_iter->second;
                                         std::vector<hd_t> halfedge_sequence;
@@ -5162,7 +5177,7 @@ void dispatch(output_t& output, const input_t& input)
                                                 return (he_src == m0_edge_he_src && he_tgt == m0_edge_he_tgt /*|| (he_src == m0_edge_he_tgt && he_tgt == m0_edge_he_src*/);
                                             });
 
-                                        MCUT_ASSERT(matching_he_find_iter != halfedge_sequence.cend()); // does the potential halfedge actually point in the correct direction or not
+                                        MCUT_CHECK(matching_he_find_iter != halfedge_sequence.cend()); // does the potential halfedge actually point in the correct direction or not
                                         {
                                             first_boundary_halfedge = *matching_he_find_iter;
                                             break;
@@ -5281,7 +5296,7 @@ void dispatch(output_t& output, const input_t& input)
 
                             {
                                 std::vector<hd_t>::iterator find_iter = std::find(incident_halfedges_to_be_walked.begin(), incident_halfedges_to_be_walked.end(), current_halfedge);
-                                MCUT_ASSERT(find_iter != incident_halfedges_to_be_walked.cend());
+                                MCUT_CHECK(find_iter != incident_halfedges_to_be_walked.cend());
                                 incident_halfedges_to_be_walked.erase(find_iter); // remove
                             }
 
@@ -5614,7 +5629,7 @@ void dispatch(output_t& output, const input_t& input)
             // now we gather the intersection-points on the face
             const std::unordered_map<fd_t, std::vector<vd_t>>::const_iterator ireg_entry_iter = ps_iface_to_ivtx_list.find(ps_face);
 
-            MCUT_ASSERT(ireg_entry_iter != ps_iface_to_ivtx_list.cend());
+            MCUT_CHECK(ireg_entry_iter != ps_iface_to_ivtx_list.cend());
 
             // const int coincident_ps_vertex_count = (int)coincident_vertices.size();
             const std::vector<vd_t>& intersection_points_on_face = ireg_entry_iter->second;
@@ -6056,7 +6071,7 @@ void dispatch(output_t& output, const input_t& input)
                     // remove next halfedge so that we dont walk it again
                     {
                         std::vector<hd_t>::iterator find_iter = std::find(incident_halfedges_to_be_walked.begin(), incident_halfedges_to_be_walked.end(), current_halfedge);
-                        MCUT_ASSERT(find_iter != incident_halfedges_to_be_walked.end());
+                        MCUT_CHECK(find_iter != incident_halfedges_to_be_walked.end());
                         incident_halfedges_to_be_walked.erase(find_iter); // remove
                     }
 
@@ -6606,7 +6621,7 @@ void dispatch(output_t& output, const input_t& input)
                         });
                 }
 
-                MCUT_ASSERT(tested_face != registry_entry_faces.cend()); // "registry_entry_faces" must have at least one face from cm and at least one from sm
+                MCUT_CHECK(tested_face != registry_entry_faces.cend()); // "registry_entry_faces" must have at least one face from cm and at least one from sm
                 MCUT_ASSERT(ps_tested_face_to_plane_normal.find(*tested_face) != ps_tested_face_to_plane_normal.cend());
 
                 // get normal of face
@@ -6756,7 +6771,7 @@ void dispatch(output_t& output, const input_t& input)
                     });
             }
 
-            MCUT_ASSERT(tested_face != registry_entry_faces.cend()); // "registry_entry_faces" must have at least one face from cm and at least one from sm
+            MCUT_CHECK(tested_face != registry_entry_faces.cend()); // "registry_entry_faces" must have at least one face from cm and at least one from sm
             MCUT_ASSERT(ps_tested_face_to_plane_normal.find(*tested_face) != ps_tested_face_to_plane_normal.cend());
 
             // get normal of face
@@ -6816,7 +6831,7 @@ void dispatch(output_t& output, const input_t& input)
                     [&](const int& e) { return (e < traced_sm_polygon_count); });
 
                 // must always exist since "opp_of_sm_poly_next_he" is an interior ihalfedge
-                MCUT_ASSERT(find_iter != coincident_polys.cend());
+                MCUT_CHECK(find_iter != coincident_polys.cend());
 
                 // we have found the other source-mesh polygon which is "below" (inside) the cut-mesh
                 const int coincident_sm_poly_idx = *find_iter;
@@ -7544,7 +7559,7 @@ void dispatch(output_t& output, const input_t& input)
                         // get the traced polygon which uses the current halfedge
                         const std::vector<std::vector<int>>::const_iterator coincident_poly_find_iter = m0_h_to_ply.cbegin() + m0_ihe; /* m0_h_to_ply.find(m0_ihe);*/
 
-                        MCUT_ASSERT(coincident_poly_find_iter != m0_h_to_ply.end());
+                        MCUT_CHECK(coincident_poly_find_iter != m0_h_to_ply.end());
                         MCUT_ASSERT(coincident_poly_find_iter->size() == 1); // polygon-exterior interior-ihalfedges are incident to exactly one polygon
 
                         const bool is_used_to_trace_src_mesh_polygon = (coincident_poly_find_iter->front() < traced_sm_polygon_count);
@@ -7842,7 +7857,7 @@ void dispatch(output_t& output, const input_t& input)
                 [&](const int& e) {
                     return e >= traced_sm_polygon_count; // match cutmesh polygon!
                 });
-            MCUT_ASSERT(h_cutmesh_polygon_find_iter != h_polygons.cend()); // cut path halfedge are always used by 2 polygons (for tracing)
+            MCUT_CHECK(h_cutmesh_polygon_find_iter != h_polygons.cend()); // cut path halfedge are always used by 2 polygons (for tracing)
             const int h_polygon_idx = *h_cutmesh_polygon_find_iter;
             // the actual polygon
             MCUT_ASSERT(h_polygon_idx < (int)m0_polygons.size());
@@ -8459,7 +8474,7 @@ void dispatch(output_t& output, const input_t& input)
                         // reference to the neighbour/adjacent polygon
                         std::vector<traced_polygon_t>::const_iterator opp_of_cur_he_poly_iter = m0_polygons.cbegin() + (opp_of_cur_he_poly_idx);
 
-                        MCUT_ASSERT(opp_of_cur_he_poly_iter != m0_polygons.cend());
+                        MCUT_CHECK(opp_of_cur_he_poly_iter != m0_polygons.cend());
 
                         // get the neighbouring polygon itself
                         const traced_polygon_t& opp_of_cur_he_poly = *opp_of_cur_he_poly_iter;
@@ -8502,7 +8517,7 @@ void dispatch(output_t& output, const input_t& input)
                             const int& poly_idx = SAFE_ACCESS(m0_h_to_ply, opp_of_next_of_opp_of_cur_he).front(); // NOTE: class-2 or class-1 ihalfedges are incident to only one polygon
                             //
                             next_he_poly_iter = m0_polygons.cbegin() + (poly_idx);
-                            MCUT_ASSERT(next_he_poly_iter != m0_polygons.cend());
+                            MCUT_CHECK(next_he_poly_iter != m0_polygons.cend());
                             const traced_polygon_t& poly = *next_he_poly_iter;
                             const traced_polygon_t::const_iterator he_find_iter = std::find(poly.cbegin(), poly.cend(), opp_of_next_of_opp_of_cur_he);
                             MCUT_ASSERT(he_find_iter != poly.cend());
@@ -8617,7 +8632,7 @@ void dispatch(output_t& output, const input_t& input)
                 return std::find(e.second.cbegin(), e.second.cend(), patch_idx) != e.second.cend();
             });
 
-        MCUT_ASSERT(color_to_ccw_patches_find_iter != color_to_patch.cend());
+        MCUT_CHECK(color_to_ccw_patches_find_iter != color_to_patch.cend());
 
         // thus, the color of the patch means it is an "exterior" patch because it contains an exterior
         // polygon
@@ -8654,7 +8669,7 @@ void dispatch(output_t& output, const input_t& input)
                         return std::find(e.second.cbegin(), e.second.cend(), patch_idx) != e.second.cend();
                     });
 
-                MCUT_ASSERT(color_to_ccw_patches_find_iter != color_to_patch.cend());
+                MCUT_CHECK(color_to_ccw_patches_find_iter != color_to_patch.cend());
 
                 // thus, the color of the patch means it is an "exterior" patch because it contains an exterior
                 // polygon
@@ -8807,7 +8822,7 @@ void dispatch(output_t& output, const input_t& input)
                             [&](const int &e)
                             { return e >= traced_sm_polygon_count && e < traced_polygon_count; });
 
-                        MCUT_ASSERT(coincident_polys_find_iter != coincident_polys.cend());
+                        MCUT_CHECK(coincident_polys_find_iter != coincident_polys.cend());
 
                         const int patch_poly_opp = *coincident_polys_find_iter;
                         cw_poly_idx = patch_poly_opp; // found opposite polygon
@@ -9357,7 +9372,7 @@ void dispatch(output_t& output, const input_t& input)
                     }
                 });
 
-            MCUT_ASSERT(find_iter != coincident_polys.cend());
+            MCUT_CHECK(find_iter != coincident_polys.cend());
 
             // the index of the seed polygon of the current reversed patch
             const int cw_patch_seed_poly_idx = *find_iter;

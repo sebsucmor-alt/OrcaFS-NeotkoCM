@@ -47,6 +47,7 @@ namespace NeoDebug {
         { "ORCA_DEBUG_NEOSTROKE",   "NEOSTROKE"    }, // NEOTKO_NEOSTROKE_TAG s335
         { "ORCA_DEBUG_PRINTORDER",  "PRINTORDER"   }, // NEOTKO_PRINTORDER_TAG 2_49
         { "ORCA_DEBUG_FRAMEPROBE",  "FRAMEPROBE"   }, // NEOTKO_FRAMEPROBE_TAG 4-nov
+        { "ORCA_DEBUG_LZRING",      "LZRING"       }, // optional private Local-Z extension
     };
 
     const char* channel_name(Channel c) { return k_chans[static_cast<int>(c)].name; }
@@ -93,7 +94,7 @@ namespace NeoDebug {
                 // ORCA_DEBUG_ALL: asking for it explicitly still works, and the console can arm
                 // it as a conscious decision instead of it being impossible.
                 // NEOTKO_FRAMEPROBE_TAG 4-nov — FRAMEPROBE igual: una línea por fotograma llena el disco.
-                s_on[i].store((i == GRAVITY || i == FRAMEPROBE) ? own : (own || all), std::memory_order_relaxed);
+                s_on[i].store((i == GRAVITY || i == FRAMEPROBE || i == LZRING) ? own : (own || all), std::memory_order_relaxed);
             }
         });
     }

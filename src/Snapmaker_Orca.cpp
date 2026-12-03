@@ -57,6 +57,8 @@ using namespace nlohmann;
 #include "libslic3r/ModelArrange.hpp"
 #include "libslic3r/Platform.hpp"
 #include "libslic3r/Print.hpp"
+#include "libslic3r/MixedFilament.hpp"
+#include <sstream>
 #include "libslic3r/SLAPrint.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/Format/AMF.hpp"
@@ -4988,6 +4990,26 @@ int CLI::run(int argc, char **argv)
                         DynamicPrintConfig new_print_config = m_print_config;
                         new_print_config.apply(*part_plate->config());
                         new_print_config.apply(m_extra_config, true);
+                        // NEOTKO 24-nov-2026 — the GUI seeds MixedFilamentManager's auto-generation from the user's
+                        // "auto_generate_gradients" preference; the CLI never did, so it was always OFF here. A project
+                        // saved with auto rows (field 4 = custom flag = 0) then lost them on load and every mixed id after
+                        // them shifted down (objects on mixed 13 sliced as T0). The project is the truth: turn it on when
+                        // the saved definitions carry auto rows, off otherwise.
+                        if (const ConfigOptionString *defs = new_print_config.option<ConfigOptionString>("mixed_filament_definitions")) {
+                            bool has_auto_rows = false;
+                            std::stringstream rows(defs->value);
+                            std::string row;
+                            while (!has_auto_rows && std::getline(rows, row, ';')) {
+                                std::vector<std::string> fields;
+                                std::stringstream rs(row);
+                                std::string fld;
+                                while (fields.size() < 4 && std::getline(rs, fld, ','))
+                                    fields.push_back(fld);
+                                has_auto_rows = fields.size() == 4 && fields[3] == "0";
+                            }
+                            MixedFilamentManager::set_auto_generate_enabled(has_auto_rows);
+                            BOOST_LOG_TRIVIAL(info) << "CLI: mixed filament auto rows in project = " << has_auto_rows;
+                        }
                         print->apply(model, new_print_config);
                         BOOST_LOG_TRIVIAL(info) << boost::format("set no_check to %1%:")%no_check;
                         print->set_no_check_flag(no_check);//BBS

@@ -13,6 +13,7 @@
 
 #include "GCode.hpp"           // WipeTowerIntegration, GCode, NeoTower (via GCode.hpp)
 #include "ColorStitch.hpp" // NEOTKO_LOG / NeoDebug (brings <limits>)
+#include "libslic3r/format.hpp" // NEOTKO_NEOTOWER_TAG 18-nov — Slic3r::format en append_tcr2_neo
 
 #include <algorithm>
 #include <string>
@@ -75,7 +76,7 @@ std::string WipeTowerIntegration::dispatch_neotower_real_layer_tc(
             double emit_z = wipe_tower_z;
             if (wipe_tower_z >= 0. && use.print_z > ref_z + NeoTowerZ::Z_EPS_PLAN)
                 emit_z = wipe_tower_z + ((double)use.print_z - (double)ref_z);
-            return PRIV_APPEND(append_tcr2, use, extruder_id, emit_z);
+            return PRIV_APPEND(append_tcr2_route, use, extruder_id, emit_z);
         }
         NEOTKO_LOG(WIPETOWER, "WT_OVERFLOW_MISS layer=" << m_layer_idx << " tc_idx=" << m_tool_change_idx
             << " ref_z=" << ref_z << " cur=T" << cur << " req=T" << extruder_id
@@ -124,7 +125,7 @@ std::string WipeTowerIntegration::dispatch_neotower_real_layer_tc(
         double emit_z = wipe_tower_z;
         if (wipe_tower_z >= 0. && tcr_opt->print_z > layer_z + NeoTowerZ::Z_EPS_PLAN)
             emit_z = wipe_tower_z + ((double)tcr_opt->print_z - (double)layer_z);
-        gcode += PRIV_APPEND(append_tcr2, *tcr_opt, extruder_id, emit_z);
+        gcode += PRIV_APPEND(append_tcr2_route, *tcr_opt, extruder_id, emit_z);
     } else if (slot_idx >= 0 && slot_idx < (int)m_tool_changes[m_layer_idx].size()) {
         // get_tcr MISS → planned slot. Identity-request guard (fork s104):
         // for an identity request (cur==req) only emit the slot when it IS
@@ -134,13 +135,13 @@ std::string WipeTowerIntegration::dispatch_neotower_real_layer_tc(
         const bool  identity_req = (cur_tool == (size_t)extruder_id);
         if (identity_req) {
             if (fb.initial_tool == fb.new_tool && (int)fb.new_tool == extruder_id) {
-                gcode += PRIV_APPEND(append_tcr2, fb, extruder_id, wipe_tower_z);
+                gcode += PRIV_APPEND(append_tcr2_route, fb, extruder_id, wipe_tower_z);
                 // NEOTKO_NEOTOWER_TAG s205-5b.2b — shadow the identity/structural
                 // fallback emission (finish channel; structural slot is si=0).
                 gcodegen.m_neo_tower->record_shadow_slot(false, /*from_finish=*/true, (size_t)m_layer_idx, 0);
             }
         } else if ((int)fb.new_tool == extruder_id) {
-            gcode += PRIV_APPEND(append_tcr2, fb, extruder_id, wipe_tower_z);
+            gcode += PRIV_APPEND(append_tcr2_route, fb, extruder_id, wipe_tower_z);
             // NEOTKO_NEOTOWER_TAG s205-5b.2b — shadow the non-identity planned-slot
             // fallback emission (tcr channel, physical slot actually emitted).
             gcodegen.m_neo_tower->record_shadow_slot(false, /*from_finish=*/false, (size_t)m_layer_idx, (size_t)slot_idx);
@@ -166,7 +167,7 @@ std::string WipeTowerIntegration::dispatch_neotower_real_layer_tc(
                     << " req=T" << extruder_id
                     << " slot=T" << fb.initial_tool << "->T" << fb.new_tool
                     << " realigned=T" << it->initial_tool << "->T" << it->new_tool);
-                gcode += PRIV_APPEND(append_tcr2, *it, extruder_id, wipe_tower_z);
+                gcode += PRIV_APPEND(append_tcr2_route, *it, extruder_id, wipe_tower_z);
                 // NEOTKO_NEOTOWER_TAG s205-5b.2b — shadow the realign emission
                 // (physical slot found = distance from layer's slot 0).
                 gcodegen.m_neo_tower->record_shadow_slot(false, /*from_finish=*/false,
@@ -240,7 +241,7 @@ std::optional<std::string> WipeTowerIntegration::dispatch_neotower_structural_tc
     if (struct_tcr) {
         NEOTKO_LOG(WIPETOWER, "TOOL_CHANGE_nonBBL structural: layer="
             << m_layer_idx << " z=" << layer_z);
-        std::string gcode = PRIV_APPEND(append_tcr2, *struct_tcr, extruder_id, (double)layer_z);
+        std::string gcode = PRIV_APPEND(append_tcr2_route, *struct_tcr, extruder_id, (double)layer_z);
         ++m_tool_change_idx;
         m_last_wipe_tower_print_z = layer_z;
         return gcode;
@@ -375,7 +376,7 @@ std::string WipeTowerIntegration::emit_sublayer_plane_structural_finish(
     const int _emit_tool = (int)struct_tcr->new_tool;
     gcode += gcodegen.is_BBL_Printer()
              ? PRIV_APPEND(append_tcr, *struct_tcr, _emit_tool, (double)plane_z)
-             : PRIV_APPEND(append_tcr2, *struct_tcr, _emit_tool, (double)plane_z);
+             : PRIV_APPEND(append_tcr2_route, *struct_tcr, _emit_tool, (double)plane_z);
     return gcode;
 }
 
@@ -415,7 +416,7 @@ std::optional<std::string> WipeTowerIntegration::dispatch_neotower_sublayer_prim
                 << " emit_z=" << emit_z);
             return gcodegen.is_BBL_Printer()
                        ? PRIV_APPEND(append_tcr, *tcr_opt, extruder_id, emit_z)
-                       : PRIV_APPEND(append_tcr2, *tcr_opt, extruder_id, emit_z);
+                       : PRIV_APPEND(append_tcr2_route, *tcr_opt, extruder_id, emit_z);
         }
         NEOTKO_LOG(WIPETOWER, "SUB_PRIME_MISS z=" << toolchange_print_z
             << " old=" << current_tool << " new=" << extruder_id
@@ -458,7 +459,7 @@ std::optional<std::string> WipeTowerIntegration::dispatch_local_z_planned(
             << " idx=" << (local_z_tool_change_idx - 1) << "/" << layer_local_z_tool_changes.size()
             << " T" << current_tool << ">T" << extruder_id << " tcr_z=" << local_z_tcr.print_z);
         return gcodegen.is_BBL_Printer() ? PRIV_APPEND(append_tcr, local_z_tcr, extruder_id, tower_z) :
-                                           PRIV_APPEND(append_tcr2, local_z_tcr, extruder_id, tower_z);
+                                           PRIV_APPEND(append_tcr2_route, local_z_tcr, extruder_id, tower_z);
     }
 
     BOOST_LOG_TRIVIAL(warning) << "Local-Z preplanned wipe tower sequence mismatch, falling back"
@@ -529,7 +530,7 @@ std::string WipeTowerIntegration::emit_orphan_finish_layers_until_z(GCode& gcode
             + " layer_idx=" + std::to_string(i)
             + " T" + std::to_string(tcr.initial_tool)
             + "->T" + std::to_string(tcr.new_tool));
-        gcode += PRIV_APPEND(append_tcr2, tcr, tcr.new_tool, pz);
+        gcode += PRIV_APPEND(append_tcr2_route, tcr, tcr.new_tool, pz);
         // NEOTKO_NEOTOWER_TAG s205-5b.2b — shadow the orphan-finish emission (front slot,
         // si=0). Identity front = structural finish channel; otherwise the tcr channel.
         gcodegen.m_neo_tower->record_shadow_slot(false,
@@ -557,5 +558,262 @@ std::string WipeTowerIntegration::emit_orphan_finish_layers_until_z(GCode& gcode
     m_orphan_floor_z = next_visited_z;
     return gcode;
 }
+
+// ---------------------------------------------------------------------------
+// NEOTKO_NEOTOWER_TAG — append_tcr2_neo (18-nov-2026, independencia de torres).
+// Copia LITERAL de WipeTowerIntegration::append_tcr2 (GCode.cpp, base Snapmaker 2.4.0) con
+// todos los ganchos de NeoTower (Z-restore s44, libro de Z s159, aparcado en seco
+// s357, boquilla arriba s356). NeoTower emite SOLO por aquí (append_tcr2_route);
+// la append_tcr2 de GCode.cpp queda para la Classic y puede cambiarse entera por la de
+// Snapmaker al portar (2.4.1+). G-code idéntico al de antes de la separación.
+// Plan: docs/WIP/TORRE_INDEPENDENCIA_PREPLAN.md
+// ---------------------------------------------------------------------------
+static inline Point neo_wt_point_to_object_point(GCode& gcodegen, const Vec2f& wipe_tower_pt)
+{
+    return Point(scale_(wipe_tower_pt.x() - gcodegen.origin()(0)), scale_(wipe_tower_pt.y() - gcodegen.origin()(1)));
+}
+
+static inline void neo_check_add_eol(std::string& gcode)
+{
+    if (!gcode.empty() && gcode.back() != '\n')
+        gcode += '\n';
+}
+
+std::string WipeTowerIntegration::append_tcr2_route(GCode& gcodegen, const WipeTower::ToolChangeResult& tcr, int new_extruder_id, double z) const
+{
+    return gcodegen.m_neo_tower != nullptr ? append_tcr2_neo(gcodegen, tcr, new_extruder_id, z)
+                                           : append_tcr2(gcodegen, tcr, new_extruder_id, z);
+}
+
+std::string WipeTowerIntegration::append_tcr2_neo(GCode& gcodegen, const WipeTower::ToolChangeResult& tcr, int new_extruder_id, double z) const
+{
+    if (new_extruder_id != -1 && new_extruder_id != tcr.new_tool) {
+        // NEOTKO s136-dbg — plan↔emisión desync forensic dump (behavior-neutral). Logs the full
+        // planned TC sequence for this layer before throwing, so the painter(T2)+ColorStitch
+        // sublayer entry-tool divergence is captured in /tmp/neotko_wipetower.log.
+        if (NeoDebug::enabled(NeoDebug::WIPETOWER)
+            && m_layer_idx >= 0 && m_layer_idx < (int)m_tool_changes.size()) {
+            std::ostringstream _d;
+            _d << "APPEND_TCR2_DESYNC layer_idx=" << m_layer_idx
+               << " tc_idx=" << m_tool_change_idx
+               << " req=T" << new_extruder_id
+               << " got=T" << tcr.initial_tool << "->T" << tcr.new_tool
+               << " plan=[";
+            for (const auto& _t : m_tool_changes[m_layer_idx])
+                _d << "T" << _t.initial_tool << "->T" << _t.new_tool << "@z" << _t.print_z << ",";
+            _d << "]";
+            NeoDebug::write(NeoDebug::WIPETOWER, _d.str());
+        }
+        throw Slic3r::InvalidArgument(Slic3r::format(
+            "Error: WipeTowerIntegration::append_tcr unexpected toolchange: layer_idx=%1% tool_change_idx=%2% requested=%3% expected=%4% initial=%5%",
+            m_layer_idx, m_tool_change_idx, new_extruder_id, tcr.new_tool, tcr.initial_tool));
+    }
+
+    std::string gcode;
+
+    // Toolchangeresult.gcode assumes the wipe tower corner is at the origin (except for priming lines)
+    // We want to rotate and shift all extrusions (gcode postprocessing) and starting and ending position
+    float alpha = m_wipe_tower_rotation / 180.f * float(M_PI);
+
+    auto transform_wt_pt = [&alpha, this](const Vec2f& pt) -> Vec2f {
+        Vec2f out = Eigen::Rotation2Df(alpha) * pt;
+        out += m_wipe_tower_pos;
+        return out;
+    };
+
+    Vec2f start_pos = tcr.start_pos;
+    Vec2f end_pos   = tcr.end_pos;
+    if (!tcr.priming) {
+        start_pos = transform_wt_pt(start_pos);
+        end_pos   = transform_wt_pt(end_pos);
+    }
+
+    Vec2f wipe_tower_offset   = tcr.priming ? Vec2f::Zero() : m_wipe_tower_pos;
+    float wipe_tower_rotation = tcr.priming ? 0.f : alpha;
+    Vec2f plate_origin_2d(m_plate_origin(0), m_plate_origin(1));
+
+    // For Snapmaker Artision
+    gcodegen.m_next_wipe_x = 0;
+    gcodegen.m_next_wipe_y = 0;
+    auto transformed_pos   = Eigen::Rotation2Df(wipe_tower_rotation) * tcr.start_pos + wipe_tower_offset;
+    gcodegen.m_next_wipe_x = transformed_pos(0);
+    gcodegen.m_next_wipe_y = transformed_pos(1);
+
+    std::string tcr_rotated_gcode = post_process_wipe_tower_moves(tcr, wipe_tower_offset, wipe_tower_rotation);
+
+    gcode += gcodegen.writer().unlift(); // Make sure there is no z-hop (in most cases, there isn't).
+
+    double current_z = gcodegen.writer().get_position().z();
+
+    if (z == -1.) // in case no specific z was provided, print at current_z pos
+        z = current_z;
+
+    // NEOTKO_NEOTOWER_TAG s159-dbg — per-TCR Z ledger entry snapshot (behaviour-neutral).
+    // Captured before any travel/toolchange/macro mutates Z; emitted at the end of the fn.
+    const double _zl_emit_z   = z;
+    const double _zl_cur_z    = current_z;
+    bool         _zl_restored = false;
+
+    const bool needs_toolchange = gcodegen.writer().need_toolchange(new_extruder_id);
+    const bool will_go_down     = !is_approx(z, current_z);
+    const bool is_ramming       = (gcodegen.config().single_extruder_multi_material) ||
+                            (!gcodegen.config().single_extruder_multi_material &&
+                             get_value_at(gcodegen.config(), gcodegen.config().filament_multitool_ramming, ConfigFlowDomain::Filament, tcr.initial_tool));
+    // Optional private tower type: the outgoing tool may arrive at the tower retracted and wipe
+    // towards tcr.priv_park during the toolchange retraction.
+    const bool priv_dry_park = gcodegen.m_neo_tower != nullptr &&
+        NeoTower::private_dry_arrival(gcodegen.config(), gcodegen.writer(), tcr, new_extruder_id, needs_toolchange);
+    bool priv_arrived = false;   // the nozzle stands on start_pos (the wipe starts from last_pos)
+    const bool should_travel_to_tower = !tcr.priming && (tcr.force_travel     // wipe tower says so
+                                                         || !needs_toolchange // this is just finishing the tower with no toolchange
+                                                         || is_ramming);
+
+    if (should_travel_to_tower || gcodegen.m_need_change_layer_lift_z) {
+        // FIXME: It would be better if the wipe tower set the force_travel flag for all toolchanges,
+        // then we could simplify the condition and make it more readable.
+        auto type = ZHopType(get_value_at(gcodegen.m_config, gcodegen.m_config.z_hop_types, ConfigFlowDomain::Filament, gcodegen.m_writer.extruder()->id()));
+        if (type == ZHopType::zhtAuto) {
+            type = ZHopType::zhtSpiral;
+        }
+        auto lift_type = gcodegen.to_lift_type(type);
+
+        if (gcodegen.m_config.z_hop_when_prime.get_at(gcodegen.m_writer.extruder()->id())) {
+            gcode += gcodegen.retract(false, false, lift_type);
+        }
+
+        gcodegen.m_avoid_crossing_perimeters.use_external_mp_once();
+        gcode += gcodegen.travel_to(neo_wt_point_to_object_point(gcodegen, start_pos + plate_origin_2d), erMixed,
+                                    "Travel to a Wipe Tower");
+        if (priv_dry_park) {
+            gcode += gcodegen.writer().unlift();   // stays retracted
+            priv_arrived = true;
+        } else
+            gcode += gcodegen.unretract();
+    } else {
+        // When this is multiextruder printer without any ramming, we can just change
+        // the tool without travelling to the tower.
+    }
+
+    if (will_go_down && priv_dry_park) {
+        gcode += gcodegen.writer().travel_to_z(z, "Travel down to the last wipe tower layer.");
+    } else if (will_go_down) {
+        gcode += gcodegen.writer().retract();
+        gcode += gcodegen.writer().travel_to_z(z, "Travel down to the last wipe tower layer.");
+        gcode += gcodegen.writer().unretract();
+    }
+
+    std::string toolchange_gcode_str;
+    std::string deretraction_str;
+    if (tcr.priming || (new_extruder_id >= 0 && needs_toolchange)) {
+        if (priv_dry_park && priv_arrived && tcr.priv_has_park) {
+            gcodegen.m_wipe.path = Polyline{ neo_wt_point_to_object_point(gcodegen, start_pos + plate_origin_2d),
+                                             neo_wt_point_to_object_point(gcodegen, transform_wt_pt(tcr.priv_park) + plate_origin_2d) };
+        } else
+        if (is_ramming)
+            gcodegen.m_wipe.reset_path();                                           // We don't want wiping on the ramming lines.
+        toolchange_gcode_str = gcodegen.set_extruder(new_extruder_id, tcr.print_z); // TODO: toolchange_z vs print_z
+        // NEOTKO_NEOTOWER_TAG — s44 Z-restore must also fire under NeoTower (enable_prime_tower
+        // is OFF when NeoTower owns the tower). Without this, the machine change_filament_gcode
+        // macro (position[2]+=2.0 + G1 Z1.5) leaves Z shifted/lifted and the sublayer extrusions
+        // float. Matches fork GCode.cpp:1107. Additive gate → Classic path byte-identical.
+        if (gcodegen.config().enable_prime_tower || gcodegen.m_neo_tower != nullptr) {
+            deretraction_str += gcodegen.writer().travel_to_z(z, "Force restore layer Z", true);
+            Vec3d position{gcodegen.writer().get_position()};
+            position.z() = z;
+            gcodegen.writer().set_position(position);
+            deretraction_str += gcodegen.unretract();
+            _zl_restored = true;   // NEOTKO_NEOTOWER_TAG s159-dbg — s44 Z-restore fired
+        }
+    }
+
+    // Insert the toolchange and deretraction gcode into the generated gcode.
+
+    DynamicConfig config;
+    config.set_key_value("change_filament_gcode", new ConfigOptionString(toolchange_gcode_str));
+    config.set_key_value("deretraction_from_wipe_tower_generator", new ConfigOptionString(deretraction_str));
+    config.set_key_value("layer_num", new ConfigOptionInt(gcodegen.m_layer_index));
+    config.set_key_value("layer_z", new ConfigOptionFloat(tcr.print_z));
+    config.set_key_value("toolchange_z", new ConfigOptionFloat(z));
+
+    std::string tcr_gcode,
+        tcr_escaped_gcode = gcodegen.placeholder_parser_process("tcr_rotated_gcode", tcr_rotated_gcode, new_extruder_id, &config);
+    unescape_string_cstyle(tcr_escaped_gcode, tcr_gcode);
+    gcode += tcr_gcode;
+    neo_check_add_eol(toolchange_gcode_str);
+
+    // SoftFever: set new PA for new filament
+    if (new_extruder_id != -1 && get_value_at(gcodegen.config(), gcodegen.config().enable_pressure_advance, ConfigFlowDomain::Filament, new_extruder_id)) {
+        gcode += gcodegen.writer().set_pressure_advance(get_value_at(gcodegen.config(), gcodegen.config().pressure_advance, ConfigFlowDomain::Filament, new_extruder_id));
+        // Orca: Adaptive PA
+        // Reset Adaptive PA processor last PA value
+        gcodegen.m_pa_processor->resetPreviousPA(get_value_at(gcodegen.config(), gcodegen.config().pressure_advance, ConfigFlowDomain::Filament, new_extruder_id));
+    }
+
+    // A phony move to the end position at the wipe tower.
+    gcodegen.writer().travel_to_xy((end_pos + plate_origin_2d).cast<double>());
+    gcodegen.set_last_pos(neo_wt_point_to_object_point(gcodegen, end_pos + plate_origin_2d));
+    // Optional private tower type: it may leave the nozzle at the toolchange Z; the next
+    // extrusion lowers it at its own start point (GCode::_extrude brings Z back to m_nominal_z
+    // after the travel).
+    const bool priv_stay_up = gcodegen.m_neo_tower != nullptr &&
+        NeoTower::private_keeps_nozzle_up(gcodegen.config(), gcodegen.writer(), tcr.gcode, z, current_z);
+    if (priv_stay_up) {
+    } else if (!is_approx(z, current_z)) {
+        gcode += gcodegen.writer().retract();
+        gcode += gcodegen.writer().travel_to_z(current_z, "Travel back up to the topmost object layer.");
+        gcode += gcodegen.writer().unretract();
+    }
+
+    else {
+        // Prepare a future wipe.
+        gcodegen.m_wipe.reset_path();
+        for (const Vec2f& wipe_pt : tcr.wipe_path)
+            gcodegen.m_wipe.path.points.emplace_back(neo_wt_point_to_object_point(gcodegen, transform_wt_pt(wipe_pt)));
+    }
+
+    // Let the planner know we are traveling between objects.
+    gcodegen.m_avoid_crossing_perimeters.use_external_mp_once();
+    // NEOTKO_SANDWICH_TAG s119 (port s127) — width/role tag desync fix. The prime-tower
+    // TCR is spliced as raw gcode (its own ;WIDTH:0.5 / ;TYPE:Prime tower text) and does
+    // NOT update m_last_processor_extrusion_role. When the object resumes at the SAME path
+    // width as before the tower (sandwich ColorStitch buckets share width across passes),
+    // _extrude sees role unchanged + width unchanged → SKIPS re-emitting ;WIDTH/;HEIGHT →
+    // the viewer renders the resumed path at the tower's 0.5 width (looks massively
+    // over-extruded; flow E is actually identical). Mark the role erWipeTower so
+    // last_was_wipe_tower forces the resuming path to re-declare its tags. Verified s127:
+    // object cap E identical fork↔SNAP, only the WIDTH/HEIGHT tags were missing in SNAP.
+    if (!gcode.empty())
+        gcodegen.m_last_processor_extrusion_role = erWipeTower;
+
+    // NEOTKO_NEOTOWER_TAG s159-dbg — per-TCR Z ledger. One line per DISPATCHED TCR, in
+    // physical emission order, into /tmp/neotko_wipetower.log (gated ORCA_DEBUG_WIPETOWER).
+    // Exposes the full Z round-trip so the macro-induced desync (change_filament_gcode does
+    // position[2]+=2.0 + G91 G1 Z1.5) and any negative emit-Z / carried-in Z (physical -Z
+    // crash) are visible without dumping the multi-MB object gcode. `emit_z` is the value the
+    // s44 restore forces the nozzle to (851-854); `writer_z_in` is what a previous TCR left
+    // behind (chain of custody — watch it drift TCR→TCR); `writer_z_out` should return to
+    // writer_z_in (round-trip via the travel-back at ~887). Join to
+    // /tmp/neotko_wipetower_tcrs.txt by (print_z, T_init->T_new). Behaviour-neutral.
+    if (NeoDebug::enabled(NeoDebug::WIPETOWER)) {
+        const double _zl_out  = gcodegen.writer().get_position().z();
+        const double _zl_zoff = gcodegen.config().z_offset.value;
+        std::ostringstream _zl;
+        _zl << "ZTRACE T" << tcr.initial_tool << "->T" << tcr.new_tool
+            << " print_z=" << tcr.print_z
+            << " emit_z=" << _zl_emit_z
+            << " z_offset=" << _zl_zoff
+            << " writer_z_in=" << _zl_cur_z
+            << " will_go_down=" << (int)(! is_approx(_zl_emit_z, _zl_cur_z))
+            << " restore_fired=" << (int)_zl_restored
+            << " writer_z_out=" << _zl_out;
+        if (_zl_emit_z < 0.0 || _zl_cur_z < 0.0 || _zl_out < 0.0)
+            _zl << "  [NEG_Z_CRASH]";
+        if (! _zl_restored && new_extruder_id >= 0 && needs_toolchange)
+            _zl << "  [RESTORE_SKIPPED]";
+        NeoDebug::write(NeoDebug::WIPETOWER, _zl.str());
+    }
+    return gcode;
+}
+
 
 } // namespace Slic3r

@@ -543,6 +543,23 @@ struct PaintDecal
     bool operator!=(const PaintDecal& o) const { return !(*this == o); }
 };
 
+// NEOTKO_SURFACE_AREA_TAG (23-nov) — a Surface Area: a zone picked from the painting (Effects > Pick area, trimmed
+// with Keep / Remove inside) saved with the object, to use again later as the Effects zone or to repaint it in
+// another filament. Stored as its own surface (the picked sub-facets, welded), in the OBJECT frame (an effect's Apply
+// makes a new, re-centred part), and found again by distance on whichever model part lies under it.
+struct PaintSurfaceArea
+{
+    std::string           name;
+    int                   part = 0;      // hint: index among the object's model parts when saved / last found
+    std::vector<float>    vertices;      // x y z per vertex, object frame
+    std::vector<uint32_t> indices;       // 3 per triangle
+    size_t triangles() const { return indices.size() / 3; }
+    bool   empty() const { return indices.size() < 3; }
+    template<class Archive> void serialize(Archive& ar) { ar(name, part, vertices, indices); }
+    bool operator==(const PaintSurfaceArea& o) const { return name == o.name && part == o.part && vertices == o.vertices && indices == o.indices; }
+    bool operator!=(const PaintSurfaceArea& o) const { return !(*this == o); }
+};
+
 // NEOTKO_SVGDECAL_TAG — F5: the object's symmetry for painting, shared by every decal (and later the
 // brush): the mirror planes cross at `centre` (object frame) when custom_centre, else at the centre
 // of the object's mesh box.
@@ -739,6 +756,9 @@ public:
     // 3mf (neotko_paint_decals_b64). Not part of slicing: what prints is the baked paint.
     std::vector<PaintDecal> paint_decals;
     PaintSymmetry           paint_symmetry;   // F5: where the mirror planes cross (3mf neotko_paint_symmetry)
+    // NEOTKO_SURFACE_AREA_TAG (23-nov): saved Surface Areas (Effects); copied, undo/redo, 3mf neotko_paint_areas_b64
+    std::vector<PaintSurfaceArea> paint_areas;
+    void paint_areas_transform(const Transform3d &m);   // when the object frame changes under them
 
     // NEOTKO_TEXTUREBUMP_TAG — Fase 4.2 (docs/ATTRIBUTION_TEXTURE_BUMP.md §5 point 4): the base
     // (non-painted-zone) Texture Bump projection plane, orientable beyond the 3 fixed X/Y/Z axes.
@@ -1052,6 +1072,7 @@ private:
             m_raw_bounding_box, m_raw_bounding_box_valid, m_raw_mesh_bounding_box, m_raw_mesh_bounding_box_valid,
             cut_connectors, cut_id, colorstitch_stickers, // NEOTKO_STICKER_TAG — undo/redo covers the sticker pile
             paint_decals, paint_symmetry, // NEOTKO_SVGDECAL_TAG — F3/F5, undo/redo
+            paint_areas, // NEOTKO_SURFACE_AREA_TAG (23-nov), undo/redo
             texture_bump_plane_transform, // NEOTKO_TEXTUREBUMP_TAG — Fase 4.2, undo/redo
             neotko_print_rank); // NEOTKO_PRINTORDER_TAG 2_49, undo/redo
     }
@@ -1068,6 +1089,7 @@ private:
             m_raw_bounding_box, m_raw_bounding_box_valid, m_raw_mesh_bounding_box, m_raw_mesh_bounding_box_valid,
             cut_connectors, cut_id, colorstitch_stickers, // NEOTKO_STICKER_TAG — undo/redo covers the sticker pile
             paint_decals, paint_symmetry, // NEOTKO_SVGDECAL_TAG — F3/F5, undo/redo
+            paint_areas, // NEOTKO_SURFACE_AREA_TAG (23-nov), undo/redo
             texture_bump_plane_transform, // NEOTKO_TEXTUREBUMP_TAG — Fase 4.2, undo/redo
             neotko_print_rank); // NEOTKO_PRINTORDER_TAG 2_49, undo/redo
         std::vector<ObjectID> volume_ids2;
@@ -1459,6 +1481,7 @@ private:
     // Is it an object to be printed, or a modifier volume?
     ModelVolumeType                 	m_type;
     t_model_material_id             	m_material_id;
+    mutable bool m_mmuseg_extruders_has_0_extruder{ true };
     // The convex hull of this model's mesh.
     std::shared_ptr<const TriangleMesh> m_convex_hull;
     //BBS: add convex hull 2d related logic

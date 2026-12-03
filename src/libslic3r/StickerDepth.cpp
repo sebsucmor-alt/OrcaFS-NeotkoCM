@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <sstream>
 
 namespace Slic3r {
 
@@ -143,6 +144,45 @@ static int tool_at(const std::vector<ColorStitchDepthBlock>& blocks, double offs
     return -1;
 }
 
+// 15-nov-2026 — Depth + Multipass: los trozos de receta que caen DENTRO de esta capa (de `offset_mm` a
+// offset_mm + layer_h desde la cara), de ABAJO a ARRIBA, como (herramienta, grosor en mm). Con recetas de capas
+// enteras sale uno solo; con pases finos, varios. Trozos de < 0,01 mm (redondeo) se ignoran.
+static std::vector<std::pair<int, double>> portions_at(const std::vector<ColorStitchDepthBlock>& blocks, double offset_mm,
+                                                       double layer_h, double max_mm)
+{
+    std::vector<std::pair<int, double>> out;   // de arriba abajo mientras se recorre; se da la vuelta al final
+    const double d0 = std::max(0., offset_mm), d1 = std::min(offset_mm + layer_h, max_mm + 1e-6);
+    double acc = 0.;
+    for (auto it = blocks.rbegin(); it != blocks.rend() && acc < d1; ++it) {
+        const double a = acc, b = acc + std::max(0.f, it->mm);
+        acc = b;
+        const double lo = std::max(a, d0), hi = std::min(b, d1);
+        if (hi - lo < 0.01)
+            continue;
+        if (!out.empty() && out.back().first == it->tool) out.back().second += hi - lo;
+        else out.push_back({ it->tool, hi - lo });
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+
+// Escala caudal y altura de un trozo de relleno a una fracción de la capa (la cuenta del estadio de Fill.cpp,
+// neotko_mp_scale_perim, la misma que usa Sandwich para sus pases).
+static void scale_to_ratio(ExtrusionEntity* e, double ratio)
+{
+    constexpr double k_mp = 1.0 - 0.25 * M_PI;
+    auto one = [ratio](ExtrusionPath& p) {
+        const double W = p.width, H = p.height, H_sub = H * ratio;
+        const double A_orig = H * (W - k_mp * H), A_sub = H_sub * (W - k_mp * H_sub);
+        p.mm3_per_mm = float(p.mm3_per_mm * ((A_orig > 1e-9 && W > H + 1e-6) ? (A_sub / A_orig) : ratio));
+        p.height     = float(H_sub);
+    };
+    if (auto* path = dynamic_cast<ExtrusionPath*>(e)) one(*path);
+    else if (auto* mp = dynamic_cast<ExtrusionMultiPath*>(e)) for (ExtrusionPath& p : mp->paths) one(p);
+    else if (auto* loop = dynamic_cast<ExtrusionLoop*>(e)) for (ExtrusionPath& p : loop->paths) one(p);
+    else if (auto* coll = dynamic_cast<ExtrusionEntityCollection*>(e)) for (ExtrusionEntity* ee : coll->entities) scale_to_ratio(ee, ratio);
+}
+
 static const std::vector<ColorStitchDepthBlock>* blocks_of(const ColorStitchSticker& st, int color_idx)
 {
     if (color_idx >= 0 && size_t(color_idx) < st.colors.size())
@@ -163,6 +203,21 @@ int optional_depth_tool_at(const PrintObject& po, const ColorStitchSticker& st, 
         return -1;
     const double off = offset_from_face(*face, ColorStitch::sticker_faces_down(st), layer_print_z, layer_height);
     return tool_at(*blocks, off, layer_height, st.depth_max_mm);
+}
+
+std::vector<std::pair<int, double>> optional_depth_passes_at(const PrintObject& po, const ColorStitchSticker& st, int color_idx,
+                                                            double layer_print_z, double layer_height)
+{
+    if (!st.depth_mode || st.hidden)
+        return {};
+    const std::vector<ColorStitchDepthBlock>* blocks = blocks_of(st, color_idx);
+    if (!blocks || blocks->empty())
+        return {};
+    const Layer* face = face_layer(po, st);
+    if (!face)
+        return {};
+    const double off = offset_from_face(*face, ColorStitch::sticker_faces_down(st), layer_print_z, layer_height);
+    return portions_at(*blocks, off, layer_height, st.depth_max_mm);
 }
 
 // Corta las líneas de relleno SÓLIDO interno (erSolidInfill) de `coll`: lo que cae dentro de `mask` se mueve a
@@ -491,6 +546,8 @@ void optional_extra_sublayers(Layer& layer)
 
     // Máscara por herramienta en ESTA capa (colores con la misma herramienta a esta profundidad se juntan).
     std::map<int, ExPolygons> by_tool;
+    // 15-nov-2026 — Depth + Multipass: zonas cuya capa lleva varios pases (clave: herramienta y µm de abajo a arriba).
+    std::map<std::vector<std::pair<int, int>>, ExPolygons> fine_parts;
     // 4-nov-2026 — MixedFilament depth recipe: las zonas ya vienen resueltas por herramienta.
     if (has_mf_depth)
         for (const PrintObject::MixedDepthZone& z : po->mixed_depth_zones()[li])
@@ -509,12 +566,19 @@ void optional_extra_sublayers(Layer& layer)
             const std::vector<ColorStitchDepthBlock>* blocks = blocks_of(st, cm.color_idx);
             if (!blocks || blocks->empty() || cm.mask.empty())
                 continue;
+            const std::vector<std::pair<int, double>> parts = portions_at(*blocks, off, layer.height, st.depth_max_mm);
+            if (parts.size() >= 2) {   // 15-nov-2026: pases finos dentro de esta capa
+                std::vector<std::pair<int, int>> key;
+                for (const auto& [t, mm] : parts) key.push_back({ t, int(std::lround(mm * 1000.)) });
+                expolygons_append(fine_parts[key], std::move(cm.mask));
+                continue;
+            }
             const int t = tool_at(*blocks, off, layer.height, st.depth_max_mm);
             if (t >= 0)
                 expolygons_append(by_tool[t], std::move(cm.mask));
         }
     }
-    if (by_tool.empty())
+    if (by_tool.empty() && fine_parts.empty())
         return;
 
     std::vector<MultiPassSubLayer>& slot = po->multipass_sublayers()[li];
@@ -544,6 +608,43 @@ void optional_extra_sublayers(Layer& layer)
         slot.push_back(std::move(sub));
         NEOTKO_LOG(PROFILE, "DEPTH_FILL layer=" << layer.id() << " z=" << layer.print_z
             << " T" << tool << " paths=" << n);
+    }
+
+    // 15-nov-2026 — Depth + Multipass: el relleno sólido de la zona se corta una vez y se emite una copia por pase,
+    // con el caudal y la altura de su grosor, apiladas de abajo a arriba (el de arriba termina en la Z de la capa).
+    for (auto& [key, mask_ex] : fine_parts) {
+        const Polygons mask = to_polygons(union_ex(mask_ex));
+        const BoundingBox mask_bb = get_extents(mask);
+        ExtrusionEntityCollection inside;
+        for (LayerRegion* layerm : layer.regions())
+            split_solid(layerm->fills, mask, mask_bb, inside);
+        if (inside.entities.empty())
+            continue;
+        double total = 0.;
+        for (const auto& [t, um] : key) total += um * 1e-3;
+        const double scale = total > 1e-6 ? layer.height / total : 1.;   // los pases llenan la capa entera
+        double z = layer.bottom_z();
+        std::ostringstream os;
+        for (size_t i = 0; i < key.size(); ++i) {
+            const int    tool = key[i].first;
+            const double h    = key[i].second * 1e-3 * scale;
+            z += h;
+            ExtrusionEntityCollection copy(inside);
+            scale_to_ratio(&copy, h / layer.height);
+            MultiPassSubLayer sub;
+            sub.island_key = -1000 - tool;
+            sub.print_z    = (i + 1 == key.size() ? layer.print_z - 2. * EPSILON : z) - 0.001 * k++;
+            sub.height     = float(h);
+            sub.pass_idx   = next_pass++;
+            sub.role       = erSolidInfill;
+            sub.effect     = SurfacePassKind::Solid;
+            sub.tool_id    = tool;
+            sub.fills      = std::move(copy);
+            slot.push_back(std::move(sub));
+            os << " T" << tool << "=" << h << "mm@z" << sub.print_z;
+        }
+        NEOTKO_LOG(PROFILE, "DEPTH_FINE layer=" << layer.id() << " z=" << layer.print_z << os.str()
+            << " paths=" << inside.entities.size());
     }
 }
 

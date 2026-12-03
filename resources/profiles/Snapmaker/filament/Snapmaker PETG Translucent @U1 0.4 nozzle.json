@@ -64,12 +64,8 @@
   "filament_z_hop_types": [
     "Slope Lift"
   ],
-  "graphic_effect_plate_temp": [
-    "80"
-  ],
-  "graphic_effect_plate_temp_initial_layer": [
-    "80"
-  ],
+  "graphic_effect_plate_temp": ["0"],
+  "graphic_effect_plate_temp_initial_layer": ["0"],
   "hot_plate_temp": [
     "80"
   ],
@@ -85,7 +81,7 @@
   "overhang_fan_threshold": [
     "10%"
   ],
-  "pressure_advance": ["0.04", "0.05"],
+  "pressure_advance": ["0.04","0.038"],
   "slow_down_min_speed": [
     "10"
   ],

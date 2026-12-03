@@ -1464,7 +1464,9 @@ struct ResamplePlanner
         bool  uniform  = true;
         float min_leaf = 0.f;
         for (const S *s : { &centre, &sa, &sb, &sc, &sab, &sbc, &sca }) {
-            uniform = uniform && s->state == centre.state && (s->leaf_area <= 0.f || area <= s->leaf_area);
+            // NEOTKO_COLORIZE_GRADIENT_TAG (24-nov): a negative leaf_area = "keep splitting while bigger than this", without
+            // the stop on a border below (a gradient's thin bands must not hide inside a big facet whose samples all miss them)
+            uniform = uniform && s->state == centre.state && (s->leaf_area == 0.f || area <= std::abs(s->leaf_area));
             if (s->leaf_area > 0.f && (min_leaf <= 0.f || s->leaf_area < min_leaf))
                 min_leaf = s->leaf_area;
         }

@@ -81,7 +81,9 @@ namespace NeoDebug {
         FRAMEPROBE  = 24, // NEOTKO_FRAMEPROBE_TAG 4-nov — tiempo de cada fotograma del 3D (una línea por
                           // fotograma) + contador amarillo en pantalla. Como GRAVITY: arranca APAGADO
                           // incluso con ORCA_DEBUG_ALL; se enciende con su casilla o ORCA_DEBUG_FRAMEPROBE.
-        CH_COUNT    = 25
+        LZRING      = 25, // optional private Local-Z extension: its plan/emission/tower probe AND its
+                          // switch (it changes the G-code). Like GRAVITY it starts OFF even with ORCA_DEBUG_ALL.
+        CH_COUNT    = 26
     };
     // NEOTKO_SMOOTHNORMALS_TAG s229 — gate for the on-screen render tuning panels (RealColor and
     // Shading), as opposed to log channels. Deliberately NOT covered by ORCA_DEBUG_ALL: that var

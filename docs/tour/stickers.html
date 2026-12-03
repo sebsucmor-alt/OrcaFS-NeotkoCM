@@ -68,7 +68,7 @@
     <ul class="badges">
       <li class="badge badge--free">no gate</li>
       <li class="badge badge--risk">experimental</li>
-      <li class="badge badge--ver badge--plain">2.3.8, own tab and multicolour 2.4.8, Depth recipe and Select area 2.5.0</li>
+      <li class="badge badge--ver badge--plain">2.3.8, own tab and multicolour 2.4.8, Depth recipe and Select area 2.5.0, Fine top passes 2.5.1</li>
     </ul>
 
     <p class="where">
@@ -251,8 +251,11 @@
 
     <ul>
       <li><b>Where:</b> the sticker's <b>Colours</b> tab, check box <b>Depth recipe</b>, with how deep it may
-        go (5 mm by default, 0.2 to 10 mm). The recipes are searched with the same TD per channel model as
-        RealView, so what RealView shows is what the recipe aims at.</li>
+        go (5 mm by default, 0.2 to 10 mm). From 2.5.1 the recipes are searched with a better colour model and
+        never go thinner than 1 mm, so a colour never hangs on one or two layers.</li>
+      <li><b>Fine top passes</b> <span class="badge badge--ver badge--plain">2.5.1</span>, next to the depth: the top
+        layer and the one below it can be split into 0.08 mm passes of two filaments, the way Sandwich splits a
+        layer. Colour steps get finer than whole layers allow. Off, every pass is a whole layer.</li>
       <li><b>Deeper means more tool changes.</b> More layers of colour under the face is a closer colour and
         more swaps on those layers. For one piece the extra time shows. For production, many copies of the same
         part on the plate, it spreads over all of them and the difference is small.</li>
@@ -317,6 +320,8 @@
         aside to see the face you pick. A later build hides it while picking.</li>
       <li><strong>Depth recipe is the experimental part of the experimental tool.</strong> The cloud
         above printed well; other drawings and other filament packs are not proven yet.</li>
+      <li><strong>The 2.5.1 recipes and Fine top passes are waiting for your prints.</strong> They look
+        clearly better in our tests so far; photos of your results help.</li>
       <li><strong>Gradients:</strong> linear ones are read. Radial gradients, which many emoji
         sets use, are not a promise; try the SVG first.</li>
       <li><strong>Wall recolouring recipes don't recolour walls on a sticker.</strong> The Place
