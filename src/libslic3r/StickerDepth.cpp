@@ -170,7 +170,7 @@ static std::vector<std::pair<int, double>> portions_at(const std::vector<ColorSt
 // neotko_mp_scale_perim, la misma que usa Sandwich para sus pases).
 static void scale_to_ratio(ExtrusionEntity* e, double ratio)
 {
-    constexpr double k_mp = 1.0 - 0.25 * M_PI;
+    static constexpr double k_mp = 1.0 - 0.25 * M_PI;   // static: MSVC will not use a non-static local in the lambda without capturing it
     auto one = [ratio](ExtrusionPath& p) {
         const double W = p.width, H = p.height, H_sub = H * ratio;
         const double A_orig = H * (W - k_mp * H), A_sub = H_sub * (W - k_mp * H_sub);
