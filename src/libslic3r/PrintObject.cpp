@@ -25,6 +25,7 @@
 #include "Format/STL.hpp"
 #include "format.hpp"
 
+#include "SolidContinuity.hpp"
 #include <atomic> // NEOTKO_PAINTERPRO_TAG (Idea A) — apply_painted_surface_depth counter
 #include <float.h>
 #include <oneapi/tbb/blocked_range.h>
@@ -634,6 +635,11 @@ void PrintObject::prepare_infill()
     this->combine_infill();
     m_print->throw_if_canceled();
 
+    // NEOTKO_SOLID_CONTINUITY_TAG — «Force solid continuity»: top surface + the solid under the next layer
+    // become ONE surface (SolidContinuity.cpp). LibreMode only; off = stock.
+    SolidContinuity::merge(*this, [this] { m_print->throw_if_canceled(); });
+    m_print->throw_if_canceled();
+
 #ifdef SLIC3R_DEBUG_SLICE_PROCESSING
     for (size_t region_id = 0; region_id < this->num_printing_regions(); ++ region_id) {
         for (const Layer *layer : m_layers) {
@@ -1136,8 +1142,10 @@ bool PrintObject::invalidate_state_by_config_options(
         } else if (
                opt_key == "wall_loops"
             || opt_key == "alternate_extra_wall"
+            || opt_key == "inner_face_wall_loops" // NEOTKO_FACEWALLS_TAG
             || opt_key == "top_one_wall_type"
             || opt_key == "min_width_top_surface"
+            || opt_key == "neotko_force_solid_continuity" // it also decides the walls
             || opt_key == "only_one_wall_first_layer"
             || opt_key == "extra_perimeters_on_overhangs"
             || opt_key == "detect_overhang_wall"
@@ -1373,6 +1381,7 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "bottom_shell_thickness"
             || opt_key == "top_shell_thickness"
             || opt_key == "minimum_sparse_infill_area"
+            || opt_key == "neotko_disable_min_sparse_area"
             || opt_key == "sparse_infill_filament"
             || opt_key == "solid_infill_filament"
             || opt_key == "sparse_infill_line_width"
@@ -1389,6 +1398,9 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "bridge_density"
             || opt_key == "internal_bridge_density") {
             steps.emplace_back(posPrepareInfill);
+            // NEOTKO_SOLID_CONTINUITY_TAG — the listed layers also decide the walls when the option is on.
+            if (opt_key == "extra_solid_infills" && m_config.neotko_libre_mode.value)
+                steps.emplace_back(posPerimeters);
         } else if (
                opt_key == "top_surface_pattern"
             // NEOTKO_MULTIPASS_TAG — TEST s155: penu pattern was falling to the `else`

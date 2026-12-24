@@ -639,6 +639,9 @@ private:
     // s344e — la caché del pincel de pantalla: centroide y normal.z de cada cara en mundo.
     mutable std::vector<Vec3f> m_cp_centroid;
     mutable std::vector<float> m_cp_nz;
+    // 19dic — caché perezosa «cara interior del ensamblado» (−1 sin medir, 0 no, 1 sí).
+    mutable std::vector<signed char> m_cp_interior;
+    bool facet_is_interior(int f) const;
     mutable Transform3d        m_cp_trafo { Transform3d::Identity() };
     void               render_choose_cursor();
     bool  m_painting     = false;   // botón abajo y pintando (no orbitando)
@@ -946,6 +949,11 @@ private:
     void    render_reach();
     // Adds the pillar as a SUPPORT_ENFORCER volume of the current object.
     void create_pillar();
+    // 19dic — Choose: un pilar a plomo por cada isla pintada, cada uno su propia zona editable.
+    const std::vector<std::vector<int>> &painted_islands() const;
+    void create_pillars_per_island();
+    mutable size_t                         m_islands_stamp = size_t(-1);
+    mutable std::vector<std::vector<int>>  m_islands;
     // ------------------------------------------------------------------------
     // NEOTKO_SUPPORTZONES_TAG s343e — EL CORTE («cut supports»)
     // ------------------------------------------------------------------------

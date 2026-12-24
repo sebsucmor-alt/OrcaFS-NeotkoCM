@@ -174,6 +174,57 @@
     </p>
 
     <!-- ================================================================= -->
+    <h2 id="solid" data-short="Solid continuity">A solid layer printed as one solid</h2>
+
+    <p>
+      A layer can be solid from side to side and still come out split in two. The slicer looks at what each
+      spot has <strong>on top</strong>. Nothing on top makes it <em>top surface</em>, the next layer on top
+      makes it <em>internal solid</em>, and each area is filled on its own. The border prints as a groove with
+      the outline of whatever rests on it: letters in an assembly, or a step in a single part.
+    </p>
+
+    <figure>
+      <img src="../images/LibreMode-252-solid-continuity.webp" width="1688" height="921" loading="lazy"
+           alt="The same layer of an assembled keychain twice. Off: broken seams follow the letters that rest on it. On: one continuous solid fill">
+      <figcaption>An assembled keychain with letters on top. Off, the seams follow the letters. On, one fill.</figcaption>
+    </figure>
+
+    <p>
+      <b>Only one wall on top surfaces</b> adds to it: it moves the other walls to that same border, inside the
+      solid. It does so when the visible rim is wider than <b>One wall threshold</b>, a percentage of the line
+      width. That is why the same icon splits at one size and not at another, and zigzags in between.
+    </p>
+
+    <figure>
+      <img src="../images/LibreMode-252-solid-continuity-walls.webp" width="1680" height="1160" loading="lazy"
+           alt="A wave icon sliced six times with only one wall on top surfaces. Off: yellow inner walls trace the step inside the solid, with zigzags at 0.8 mm lines and at half size. On: one fill, with the walls only on the outside">
+      <figcaption>Drawn from real G-code, one layer of an icon with a step. Orange is the outer wall, yellow the inner walls, red top surface, purple internal solid.</figcaption>
+    </figure>
+
+    <p class="where">Object, part or height range settings › Strength › Advanced › <b>Force solid continuity</b></p>
+
+    <ul>
+      <li><strong>It finds those layers by itself.</strong> An area with top surface and internal solid and no
+        sparse infill is filled as one surface.</li>
+      <li><strong>Sparse infill is left alone.</strong> To make a layer solid, list it in
+        <b>Insert solid layers</b>, right above the switch.</li>
+      <li><strong>No walls inside the solid.</strong> With <b>Only one wall on top surfaces</b>, listed layers
+        with visible top surface get one outer wall. The other layers keep all their walls on the outside.</li>
+      <li><strong>Sandwich stickers and paint are safe.</strong> An area with a
+        <a href="stickers.html">sticker</a> or Sandwich paint, or inside the depth of a Depth recipe, stays as
+        it was.</li>
+    </ul>
+
+    <div class="note note--warn">
+      <span class="note__t">Good to know</span>
+      <p style="margin:0">
+        The covered part takes the pattern and speed of the top surface, and ironing covers it too. Parts of an
+        assembly are only joined when they share the same settings. It is off by default and it is not in the
+        global settings.
+      </p>
+    </div>
+
+    <!-- ================================================================= -->
     <h2 id="floating" data-short="Floating objects">Floating objects</h2>
 
     <div class="note">
@@ -288,6 +339,8 @@
         <tr><td><a href="realcolor.html#prepare">Photo Mode in Prepare</a></td><td>Libre Mode active</td></tr>
         <tr><td>Realistic shading in Prepare</td><td>Libre Mode active</td></tr>
         <tr><td><a href="relief.html">Bump Mapping Editor</a></td><td>Libre Mode active <b>plus</b> an environment variable</td></tr>
+        <tr><td><a href="#solid">Force solid continuity</a></td><td>Libre Mode active, per object</td></tr>
+        <tr><td><b>Disable minimum sparse infill threshold</b> (2.5.2): small sparse areas stay sparse instead of turning solid without telling you</td><td>Libre Mode active, where it is on by default. Strength › Advanced</td></tr>
         <tr><td>Assembled Boolean mode, per-volume XY, full part options, Copy/Paste process settings</td><td>Libre Mode active</td></tr>
       </tbody>
     </table>

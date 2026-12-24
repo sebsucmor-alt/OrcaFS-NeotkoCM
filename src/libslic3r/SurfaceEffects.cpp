@@ -14,6 +14,10 @@
 #include <queue>
 #include <unordered_map>
 
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+#include <tbb/parallel_sort.h>
+
 namespace Slic3r {
 namespace SurfaceEffects {
 
@@ -194,8 +198,11 @@ double polygon_area_seen(const std::vector<Vec3d> &curve, const Vec3d &centre, c
 void split_faces(indexed_triangle_set &its, std::vector<char> &zone, const std::unordered_map<uint64_t, int> &mid)
 {
     const size_t nf = its.indices.size();
+    std::vector<char> end(its.vertices.size(), 0);   // corners of a marked edge: most faces have none and skip the look-up
+    for (const auto &kv : mid) { end[size_t(kv.first >> 32)] = 1; end[size_t(kv.first & 0xffffffffu)] = 1; }
     for (size_t f = 0; f < nf; ++f) {
         const stl_triangle_vertex_indices t = its.indices[f];
+        if (int(end[t[0]]) + int(end[t[1]]) + int(end[t[2]]) < 2) continue;
         int m[3], cnt = 0;
         for (int i = 0; i < 3; ++i) {
             auto it = mid.find(ekey(t[i], t[(i + 1) % 3]));
@@ -333,6 +340,281 @@ double fbm(const Vec3d &p, int s)
 
 // Flood first (exact on one shell); if what it calls inside is far from the outline's area as seen from the shape,
 // the line left the surface open somewhere (it ran over another shell) and the zone is taken as a decal sees it.
+// NEOTKO_SURFACE_TAG 2_52 (22-dic-2026) — Clean edges. An effect only moves corners, so an edge of the drawing that falls between
+// corners came out as a staircase as big as Detail, and long CAD slivers made hairs of it; a finer Detail made four times the
+// triangles and hardly fewer steps. Here the faces of the zone (still flat, nothing has moved yet) are made to follow the drawing:
+//  1. of each two coplanar faces, the diagonal that leaves no slivers; 2. the zone cut along the shape's own line; 3. edges halved
+//  only where the drawing bends between their ends; 4. faces cut where it crosses its foot, middle and top; 5. the diagonal that
+//  follows it best. The surface itself does not change: every new point lies on an old face.
+// Study and measures: reports/surface_effects/bordes_limpios_22dic.
+struct Cleaner
+{
+    using Field = std::function<double(const Vec3d &, const Vec3d &)>;
+    indexed_triangle_set &m;
+    std::vector<char>    &zone;
+    std::vector<Vec3d>    n;   // a normal per corner
+    std::vector<double>   g;   // the drawing at each corner, 0..1
+
+    Cleaner(indexed_triangle_set &mesh, std::vector<char> &z) : m(mesh), zone(z)
+    {
+        // a corner of the zone leans as the zone does: with the faces outside too, the rim of a cube's side leaned 45 degrees and
+        // passed it on to the points cut next to it
+        n.assign(m.vertices.size(), Vec3d::Zero());
+        std::vector<char> in(m.vertices.size(), 0);
+        for (size_t f = 0; f < zone.size(); ++f) if (zone[f]) for (int i = 0; i < 3; ++i) in[m.indices[f][i]] = 1;
+        for (size_t f = 0; f < zone.size(); ++f) {
+            const auto &t = m.indices[f];
+            const Vec3d a = at(t[0]), fn = (at(t[1]) - a).cross(at(t[2]) - a);
+            for (int i = 0; i < 3; ++i) if (zone[f] || !in[t[i]]) n[t[i]] += fn;
+        }
+        for (Vec3d &v : n) if (v.squaredNorm() > 1e-30) v.normalize();
+    }
+    Vec3d at(int v) const { return m.vertices[size_t(v)].cast<double>(); }
+    Vec3d normal(int a, int b, double x) const { const Vec3d q = n[a] * (1. - x) + n[b] * x; return q.squaredNorm() > 1e-20 ? Vec3d(q.normalized()) : n[a]; }
+    double value(const Field &f, int a, int b, double x) const { return f(at(a) + (at(b) - at(a)) * x, normal(a, b, x)); }
+
+    // every edge of the zone once
+    std::vector<uint64_t> edges() const
+    {
+        std::vector<uint64_t> e;
+        for (size_t f = 0; f < zone.size(); ++f)
+            if (zone[f])
+                for (int i = 0; i < 3; ++i) e.push_back(ekey(m.indices[f][i], m.indices[f][(i + 1) % 3]));
+        tbb::parallel_sort(e.begin(), e.end());
+        e.erase(std::unique(e.begin(), e.end()), e.end());
+        return e;
+    }
+    // a new corner at `x` of each edge that has one (x < 0 = none), worth `gv`
+    size_t split(const std::vector<uint64_t> &e, const std::vector<float> &x, const std::vector<float> &gv)
+    {
+        std::unordered_map<uint64_t, int> mid;
+        for (size_t i = 0; i < e.size(); ++i) {
+            if (x[i] < 0.f) continue;
+            const int   a = int(e[i] >> 32), b = int(e[i] & 0xffffffffu);
+            const Vec3d q = at(a) + (at(b) - at(a)) * double(x[i]), nn = normal(a, b, x[i]);
+            mid[e[i]] = int(m.vertices.size());
+            m.vertices.emplace_back(q.cast<float>());
+            n.push_back(nn);
+            g.push_back(gv[i]);
+        }
+        if (!mid.empty()) split_faces(m, zone, mid);
+        return mid.size();
+    }
+    // Cuts the faces along field = level. `val` = the field at each corner. A corner on the line (within `eps`) stays as it is.
+    size_t cut(const Field &f, double level, const std::vector<double> &val, double eps, bool level_is_value)
+    {
+        const std::vector<uint64_t> e = edges();
+        std::vector<float> x(e.size(), -1.f), gv(e.size(), 0.f);
+        tbb::parallel_for(tbb::blocked_range<size_t>(0, e.size()), [&](const tbb::blocked_range<size_t> &r) {
+            for (size_t i = r.begin(); i != r.end(); ++i) {
+                const int    a = int(e[i] >> 32), b = int(e[i] & 0xffffffffu);
+                const double va = val[a] - level, vb = val[b] - level;
+                if (std::abs(va) < eps || std::abs(vb) < eps || (va > 0.) == (vb > 0.)) continue;
+                // never nearer than this to a corner: closer, rounding turns the sliver over
+                const double gap = 0.004 / std::max((at(a) - at(b)).norm(), 1e-9);
+                if (gap > 0.34) continue;
+                double lo = 0., hi = 1.;
+                for (int k = 0; k < 14; ++k) { const double c = 0.5 * (lo + hi); ((value(f, a, b, c) - level > 0.) == (va > 0.) ? lo : hi) = c; }
+                x[i]  = float(std::clamp(0.5 * (lo + hi), std::max(gap, 0.02), 1. - std::max(gap, 0.02)));
+                gv[i] = float(level_is_value ? level : 0.);
+            }
+        });
+        return split(e, x, gv);
+    }
+    // Halves the edges longer than `fine` whose inside is not the straight line between their ends (by more than `tol`).
+    size_t refine(const Field &f, double fine, double tol, size_t max_tris)
+    {
+        const std::vector<uint64_t> e = edges();
+        std::vector<float> x(e.size(), -1.f), gv(e.size(), 0.f);
+        tbb::parallel_for(tbb::blocked_range<size_t>(0, e.size()), [&](const tbb::blocked_range<size_t> &r) {
+            for (size_t i = r.begin(); i != r.end(); ++i) {
+                const int a = int(e[i] >> 32), b = int(e[i] & 0xffffffffu);
+                if ((at(a) - at(b)).norm() < 1.5 * fine) continue;
+                const double c = value(f, a, b, 0.5);
+                bool bad = std::abs(c - 0.5 * (g[a] + g[b])) > tol;
+                for (double k : { 0.25, 0.75 }) if (!bad) bad = std::abs(value(f, a, b, k) - (g[a] * (1. - k) + g[b] * k)) > tol;
+                if (bad) { x[i] = 0.5f; gv[i] = float(c); }
+            }
+        });
+        const size_t cnt = size_t(std::count_if(x.begin(), x.end(), [](float v) { return v >= 0.f; }));
+        if (cnt == 0 || m.indices.size() + 3 * cnt > max_tris) return 0;
+        return split(e, x, gv);
+    }
+    // Of each two nearly coplanar faces of the zone, the better diagonal: with `f`, the one the drawing runs straighter along;
+    // else (or a draw) the Delaunay one. Works from a queue, so it costs what it changes.
+    size_t flip(const Field *f)
+    {
+        std::vector<std::pair<uint64_t, uint32_t>> e;
+        for (size_t q = 0; q < zone.size(); ++q)
+            if (zone[q])
+                for (int i = 0; i < 3; ++i) e.emplace_back(ekey(m.indices[q][i], m.indices[q][(i + 1) % 3]), uint32_t(q * 3 + i));
+        tbb::parallel_sort(e.begin(), e.end());
+        std::vector<std::array<int, 3>> nb(zone.size(), { -1, -1, -1 });
+        std::vector<uint32_t> todo;
+        for (size_t i = 0; i < e.size();) {
+            size_t j = i;
+            while (j < e.size() && e[j].first == e[i].first) ++j;
+            if (j - i == 2) {
+                nb[e[i].second / 3][e[i].second % 3]         = int(e[i + 1].second / 3);
+                nb[e[i + 1].second / 3][e[i + 1].second % 3] = int(e[i].second / 3);
+                todo.push_back(e[i].second);
+            }
+            i = j;
+        }
+        auto err = [&](int a, int b) {
+            double w = 0.;
+            for (double k : { 0.5, 0.25, 0.75 }) w = std::max(w, std::abs(value(*f, a, b, k) - (g[a] * (1. - k) + g[b] * k)));
+            return w;
+        };
+        auto angle = [](const Vec3d &o, const Vec3d &x, const Vec3d &y) { return std::atan2((x - o).cross(y - o).norm(), (x - o).dot(y - o)); };
+        auto swap_nb = [&](int face, uint64_t key, int now) {
+            if (face < 0) return;
+            for (int k = 0; k < 3; ++k) if (ekey(m.indices[face][k], m.indices[face][(k + 1) % 3]) == key) nb[face][k] = now;
+        };
+        size_t done = 0;
+        const size_t most = todo.size() * 6 + 100;
+        for (size_t s = 0; s < todo.size() && s < most; ++s) {
+            const int p = int(todo[s] / 3), i = int(todo[s] % 3), h = nb[p][i];
+            if (h < 0) continue;
+            const auto t = m.indices[p], u = m.indices[h];
+            const int  a = t[i], b = t[(i + 1) % 3], c = t[(i + 2) % 3];
+            int j = 0;
+            while (j < 3 && !(u[j] == b && u[(j + 1) % 3] == a)) ++j;
+            if (j == 3) continue;
+            const int d = u[(j + 2) % 3];
+            if (c == d) continue;
+            const Vec3d A = at(a), B = at(b), C = at(c), D = at(d), n1 = (B - A).cross(C - A), n2 = (A - B).cross(D - B);
+            const double l1 = n1.norm(), l2 = n2.norm();
+            if (n1.dot(n2) < 0.9997 * l1 * l2) continue;   // 1.4 degrees: the shape of the part is not touched
+            const Vec3d  nn = (n1 + n2).normalized();
+            const double least = 1e-3 * (l1 + l2);
+            if ((A - C).cross(D - C).dot(nn) < least || (D - C).cross(B - C).dot(nn) < least) continue;
+            bool better = angle(C, A, B) + angle(D, A, B) > M_PI + 1e-6;
+            if (f != nullptr && std::max({ g[a], g[b], g[c], g[d] }) - std::min({ g[a], g[b], g[c], g[d] }) > 0.02) {
+                const double e0 = err(a, b), e1 = err(c, d);
+                if (std::abs(e0 - e1) > 0.02) better = e1 < e0;
+            }
+            if (!better) continue;
+            // height of the thinnest face: a flip may not leave one thinner than 0.0005 mm (rounding would turn it over)
+            auto thin = [](const Vec3d &x, const Vec3d &y, const Vec3d &z) { return (y - x).cross(z - x).norm() / std::sqrt(std::max({ (y - x).squaredNorm(), (z - y).squaredNorm(), (x - z).squaredNorm(), 1e-20 })); };
+            const double now = std::min(thin(C, A, D), thin(D, B, C));
+            if (now < 5e-4 && now < std::min(thin(A, B, C), thin(B, A, D))) continue;
+            const int X = nb[p][(i + 1) % 3], Y = nb[p][(i + 2) % 3], Z = nb[h][(j + 1) % 3], W = nb[h][(j + 2) % 3];
+            m.indices[p] = { c, a, d };
+            m.indices[h] = { d, b, c };
+            nb[p] = { Y, Z, h };
+            nb[h] = { W, X, p };
+            swap_nb(X, ekey(b, c), h);
+            swap_nb(Z, ekey(a, d), p);
+            ++done;
+            for (uint32_t q : { uint32_t(p * 3), uint32_t(p * 3 + 1), uint32_t(h * 3), uint32_t(h * 3 + 1) }) todo.push_back(q);
+        }
+        return done;
+    }
+};
+
+// The side of the shape's line a point is on: + inside (once `sign` is right), and how far.
+double beside(const std::vector<Vec3d> &curve, const Vec3d &q, const Vec3d &n)
+{
+    double best = 1e30; size_t bi = 0; double bt = 0.;
+    const size_t c = curve.size();
+    for (size_t i = 0; i < c; ++i) {
+        const Vec3d  a = curve[i], e = curve[(i + 1) % c] - a;
+        const double t = std::clamp((q - a).dot(e) / std::max(e.squaredNorm(), 1e-20), 0., 1.), d = (q - a - e * t).squaredNorm();
+        if (d < best) { best = d; bi = i; bt = t; }
+    }
+    auto dir = [&](size_t i) { const Vec3d e = curve[(i + 1) % c] - curve[i % c]; const double l = e.norm(); return l > 1e-9 ? Vec3d(e / l) : Vec3d(Vec3d::Zero()); };
+    Vec3d t = dir(bi);
+    if (bt <= 1e-9) t += dir(bi + c - 1); else if (bt >= 1. - 1e-9) t += dir((bi + 1) % c);
+    const Vec3d at = curve[bi] + (curve[(bi + 1) % c] - curve[bi]) * bt;
+    return (n.cross(t).dot(q - at) >= 0. ? 1. : -1.) * std::sqrt(best);
+}
+
+// Runs the five steps. `values` = the drawing at every corner of the new mesh, `way` = where it moves: the normals of the mesh as it
+// was, carried to the new points. (Measured again on it, two corners 0.02 mm apart could lean apart by more than that and fold.)
+// False = the mesh would not stay closed (put back).
+bool clean_zone(indexed_triangle_set &mesh, std::vector<char> &zone, std::vector<char> &border, const std::vector<Vec3d> *outline, const Cleaner::Field &field,
+                double depth, double detail, size_t max_tris, std::vector<double> &values, std::vector<Vec3d> &way, const std::function<bool(int)> &go_on, std::string &log)
+{
+    const indexed_triangle_set mesh0 = mesh;
+    const std::vector<char>    zone0 = zone, border0 = border;
+    const size_t               open0 = its_num_open_edges(mesh);
+    const double               fine  = std::max(0.05, 0.4 * detail);
+    Cleaner c(mesh, zone);
+    c.g.assign(mesh.vertices.size(), 0.);
+    size_t flips = c.flip(nullptr), rim = 0, cuts = 0;
+    if (!go_on(62)) return true;
+    if (outline != nullptr && outline->size() >= 3) {
+        // the faces the line crosses and two rings round them; the rest of the zone stays as found
+        std::vector<char> band = border, tv(mesh.vertices.size(), 0);
+        for (int k = 0; k < 2; ++k) {
+            for (size_t f = 0; f < band.size(); ++f) if (band[f]) for (int i = 0; i < 3; ++i) tv[mesh.indices[f][i]] = 1;
+            for (size_t f = 0; f < band.size(); ++f) for (int i = 0; i < 3; ++i) if (tv[mesh.indices[f][i]]) band[f] = 1;
+        }
+        double vote = 0.;
+        for (size_t f = 0; f < band.size(); ++f)
+            if (band[f] && !border[f]) {
+                const auto &t = mesh.indices[f];
+                const Vec3d q = (c.at(t[0]) + c.at(t[1]) + c.at(t[2])) / 3.;
+                vote += (beside(*outline, q, c.n[t[0]]) > 0.) == (zone[f] != 0) ? 1. : -1.;
+            }
+        const double sign = vote >= 0. ? 1. : -1.;
+        const Cleaner::Field side = [&](const Vec3d &q, const Vec3d &nn) { return sign * beside(*outline, q, nn); };
+        std::vector<double> val(mesh.vertices.size(), 1.);
+        std::vector<int> who;
+        for (size_t v = 0; v < tv.size(); ++v) tv[v] = 0;
+        for (size_t f = 0; f < band.size(); ++f) if (band[f]) for (int i = 0; i < 3; ++i) if (!tv[mesh.indices[f][i]]) { tv[mesh.indices[f][i]] = 1; who.push_back(mesh.indices[f][i]); }
+        tbb::parallel_for(tbb::blocked_range<size_t>(0, who.size()), [&](const tbb::blocked_range<size_t> &r) { for (size_t i = r.begin(); i != r.end(); ++i) val[who[i]] = side(c.at(who[i]), c.n[who[i]]); });
+        std::vector<char> keep = zone;
+        zone = band;                      // cut only there
+        const size_t nf = zone.size();
+        rim = c.cut(side, 0., val, 1e-4, false);
+        // split_faces left each piece where its face was or at the end, with its face's flag: ask the band's faces again
+        std::vector<char> z(zone.size(), 0);
+        for (size_t f = 0; f < zone.size(); ++f) {
+            if (!zone[f]) { z[f] = f < nf ? keep[f] : 0; continue; }
+            const auto &t = mesh.indices[f];
+            z[f] = side((c.at(t[0]) + c.at(t[1]) + c.at(t[2])) / 3., (c.n[t[0]] + c.n[t[1]] + c.n[t[2]]).normalized()) > 0.;
+        }
+        zone.swap(z);
+        border.assign(zone.size(), 0);
+    }
+    if (!go_on(66)) return true;
+    // the drawing at each corner
+    {
+        std::vector<char> in(mesh.vertices.size(), 0);
+        for (size_t f = 0; f < zone.size(); ++f) if (zone[f]) for (int i = 0; i < 3; ++i) in[mesh.indices[f][i]] = 1;
+        c.g.assign(mesh.vertices.size(), 0.);
+        tbb::parallel_for(tbb::blocked_range<size_t>(0, in.size()), [&](const tbb::blocked_range<size_t> &r) { for (size_t v = r.begin(); v != r.end(); ++v) if (in[v]) c.g[v] = field(c.at(int(v)), c.n[v]); });
+    }
+    const double tol = std::max(0.05, 0.025 / std::max(std::abs(depth), 1e-3));   // 0.025 mm of height, never finer than 5 % of the drawing
+    size_t       halved = 0;
+    if (tol < 0.5) {
+        for (int k = 0; k < 6; ++k) {
+            const size_t s = c.refine(field, fine, tol, max_tris);
+            halved += s;
+            if (s == 0) break;
+            flips += c.flip(nullptr);
+            if (!go_on(68 + 3 * k)) return true;
+        }
+        for (double level : { 0.06, 0.5, 0.94 }) {
+            if (mesh.indices.size() > max_tris) break;
+            cuts += c.cut(field, level, c.g, std::min(0.02, 0.4 * tol), true);
+        }
+        if (!go_on(88)) return true;
+        flips += c.flip(&field);
+    }
+    const size_t open1 = its_num_open_edges(mesh);
+    char buf[200];
+    std::snprintf(buf, sizeof(buf), " clean edges: %zu -> %zu tris (rim %zu, halved %zu, cut %zu, turned %zu)%s", mesh0.indices.size(), mesh.indices.size(), rim, halved, cuts, flips, open1 > open0 ? " NOT CLOSED, put back" : "");
+    log += buf;
+    if (open1 > open0) { mesh = mesh0; zone = zone0; border = border0; return false; }
+    border.resize(zone.size(), 0);
+    values = c.g;
+    way    = c.n;
+    return true;
+}
+
 bool pick_zone(const indexed_triangle_set &its, const std::vector<Vec3d> &curve, const Params &p, std::vector<char> &zone,
                std::vector<char> &border, std::string &err, std::string *dbg)
 {
@@ -386,7 +668,9 @@ using ZonePicker = std::function<bool(const indexed_triangle_set &, std::vector<
 
 // The work after the zone is known is the same for a Surface shape and a painted mask: `near_pts` = what the zone is
 // around (for the split-first box), `pick` = how the zone is found (`loose` = the Round pre-pass on the coarse mesh).
-static Result apply_impl(const indexed_triangle_set &part, const std::vector<Vec3d> &near_pts, const ZonePicker &pick, const Params &p)
+// `outline` = the Surface shape's line, to cut the zone along it (nullptr for a painted mask: its edge is kept as painted).
+static double rust_value(const Params &p, const Vec3d &q);
+static Result apply_impl(const indexed_triangle_set &part, const std::vector<Vec3d> &near_pts, const ZonePicker &pick, const Params &p, const std::vector<Vec3d> *outline)
 {
     Result r;
     r.mesh        = part;
@@ -484,6 +768,17 @@ static Result apply_impl(const indexed_triangle_set &part, const std::vector<Vec
     if (!pick(r.mesh, zone, border, r.error, &r.log, false))
         return r;
     if (!go_on(60)) return r;
+    std::vector<double> drawn;   // Clean edges: the drawing at each corner, measured before the cuts, and its normal
+    std::vector<Vec3d>  way;
+    if (p.clean && p.kind != Kind::Smooth && p.detail > 0.) {
+        const bool texture = p.kind == Kind::Texture;
+        const Cleaner::Field field = [&p, texture](const Vec3d &q, const Vec3d &n) { return texture ? std::max(0., texture_value(p, q, n)) : rust_value(p, q); };
+        // the zone taken as seen from the shape has no line on this surface to cut along
+        const bool by_view = r.log.find("zone as seen from the shape") != std::string::npos;
+        const bool has = !texture || (p.pattern >= 0 && p.pattern < SurfacePatterns::count()) || (p.image != nullptr && !p.image->empty());
+        if (has) clean_zone(r.mesh, zone, border, by_view ? nullptr : outline, field, texture ? p.depth : p.rust_depth, p.detail, std::min(p.max_tris, r.mesh.indices.size() + p.clean_tris), drawn, way, go_on, r.log);
+        if (!r.error.empty()) return r;
+    }
     for (size_t f = 0; f < zone.size(); ++f)
         if (zone[f]) r.zone_faces.push_back(int(f));
     indexed_triangle_set &m = r.mesh;
@@ -544,6 +839,35 @@ static Result apply_impl(const indexed_triangle_set &part, const std::vector<Vec
         return n;
     };
 
+    // Clean edges: a face that would come out turned over (a steep wall between corners a hair apart, each leaning its own way)
+    // makes its corners lean alike, and, if that is not enough, rise alike.
+    if (!way.empty()) {
+        const double depth = p.kind == Kind::Texture ? p.depth : -p.rust_depth;
+        size_t folded = 0, first = 0;
+        for (int it = 0; it < 40; ++it) {
+            std::vector<int> bad;
+            auto moved = [&](int v) { return Vec3d(m.vertices[v].cast<double>() + way[v] * (std::max(0., drawn[v]) * depth * wgt[v])); };
+            for (size_t f = 0; f < nf; ++f) {
+                if (!zone[f]) continue;
+                const auto &t = m.indices[f];
+                if (drawn[t[0]] == drawn[t[1]] && drawn[t[1]] == drawn[t[2]] && way[t[0]] == way[t[1]] && way[t[1]] == way[t[2]]) continue;
+                const Vec3d a = m.vertices[t[0]].cast<double>(), n0 = (m.vertices[t[1]].cast<double>() - a).cross(m.vertices[t[2]].cast<double>() - a);
+                const Vec3d b = moved(t[0]), n1 = (moved(t[1]) - b).cross(moved(t[2]) - b);
+                if (n0.dot(n1) <= 0.02 * n0.squaredNorm()) bad.push_back(int(f));
+            }
+            folded = bad.size();
+            if (it == 0) first = folded;
+            if (bad.empty()) break;
+            for (int f : bad) {
+                const auto &t = m.indices[f];
+                const Vec3d s = way[t[0]] + way[t[1]] + way[t[2]];
+                if (s.squaredNorm() > 1e-12) for (int i = 0; i < 3; ++i) way[t[i]] = s.normalized();
+                if (it >= 4) { const double g = (drawn[t[0]] + drawn[t[1]] + drawn[t[2]]) / 3.; for (int i = 0; i < 3; ++i) drawn[t[i]] = g; }
+            }
+        }
+        if (first > 0) { char b[80]; std::snprintf(b, sizeof(b), " folds %zu -> %zu", first, folded); r.log += b; }
+    }
+
     if (p.kind == Kind::Smooth) {
         std::unique_ptr<AABBMesh> orig;
         if (p.keep) orig = std::make_unique<AABBMesh>(part);
@@ -581,33 +905,39 @@ static Result apply_impl(const indexed_triangle_set &part, const std::vector<Vec
     } else if (p.kind == Kind::Texture) {
         const bool use_pattern = p.pattern >= 0 && p.pattern < SurfacePatterns::count();
         if (!use_pattern && (p.image == nullptr || p.image->empty())) { r.error = "no image loaded"; return r; }
-        const auto n = normals();
+        const auto n = way.empty() ? normals() : way;
         for (int v : free_v) {
             const Vec3d  q = m.vertices[v].cast<double>();
-            const double g = texture_value(p, q, n[v]);
+            const double g = drawn.empty() ? texture_value(p, q, n[v]) : drawn[v];
             if (g < 0.) continue;
             m.vertices[v] = (q + n[v] * (g * p.depth * wgt[v])).cast<float>();
         }
     } else {   // Rust
-        const auto   n     = normals();
-        const double pit   = std::max(p.pit, 0.05);
-        const double amt   = std::clamp(p.amount, 0.01, 1.);
+        const auto n = way.empty() ? normals() : way;
         for (int v : free_v) {
             const Vec3d  q = m.vertices[v].cast<double>();
-            const double f = fbm(q / pit, p.seed);
-            const double t = (f - (1. - amt)) / amt;   // only the top `amount` of the noise pits
-            if (t <= 0.) continue;
-            const double s = std::min(1., t * 3.);   // steep pit wall, flat-ish bottom
-            m.vertices[v] = (q - n[v] * (p.rust_depth * s * s * (3. - 2. * s) * wgt[v])).cast<float>();
+            const double s = drawn.empty() ? rust_value(p, q) : drawn[v];
+            if (s > 0.) m.vertices[v] = (q - n[v] * (p.rust_depth * s * wgt[v])).cast<float>();
         }
     }
     if (!go_on(95)) return r;
+    r.flat = before;
     for (int v : free_v) r.max_move = std::max(r.max_move, double((m.vertices[v] - before[v]).norm()));
     r.open_edges = its_num_open_edges(m);
     char buf[160];
     std::snprintf(buf, sizeof(buf), " zone %zu tris / %zu free verts, max move %.3f mm, open edges %zu", r.zone_tris, r.zone_verts, r.max_move, r.open_edges);
     r.log += buf;
     return r;
+}
+
+// How deep Rust bites at a point: 0..1 of Depth.
+static double rust_value(const Params &p, const Vec3d &q)
+{
+    const double amt = std::clamp(p.amount, 0.01, 1.);
+    const double t   = (fbm(q / std::max(p.pit, 0.05), p.seed) - (1. - amt)) / amt;   // only the top `amount` of the noise pits
+    if (t <= 0.) return 0.;
+    const double s = std::min(1., t * 3.);   // steep pit wall, flat-ish bottom
+    return s * s * (3. - 2. * s);
 }
 
 double texture_value(const Params &p, const Vec3d &q, const Vec3d &n)
@@ -673,7 +1003,7 @@ Result apply(const indexed_triangle_set &part, const std::vector<Vec3d> &curve, 
     if (curve.size() < 3) { Result r; r.mesh = part; r.error = "the shape has too few points"; return r; }
     return apply_impl(part, curve, [&](const indexed_triangle_set &m, std::vector<char> &z, std::vector<char> &b, std::string &e, std::string *d, bool) {
         return pick_zone(m, curve, p, z, b, e, d);
-    }, p);
+    }, p, &curve);
 }
 
 // NEOTKO_SURFACE_TAG (20-nov) — the zone is a painted mask (sub-facets of the painter picked by the user).
@@ -706,7 +1036,19 @@ Result apply_mask(const indexed_triangle_set &part, const indexed_triangle_set &
             // 20-nov: always by the centre. Taking any face it touches (as a Surface shape does for Round) put the
             // side walls of a painted cube top into the zone and Round blew the box up.
             (void)loose;
-            const bool  inside = cc;
+            bool inside = cc;
+            // 2_52, Clean edges: nor the sliver of a side that turns away from the painting, though it is within `tol` of it
+            // (a painted side of a cube took 0.07 mm of the four next to it)
+            if (inside && p.clean) {
+                int i = -1; Vec3d c;
+                aabb.squared_distance(((m.vertices[t[0]] + m.vertices[t[1]] + m.vertices[t[2]]) / 3.f).cast<double>(), i, c);
+                if (i >= 0) {
+                    const auto &k = mask.indices[size_t(i)];
+                    const Vec3d a = (mask.vertices[k[1]] - mask.vertices[k[0]]).cast<double>().cross((mask.vertices[k[2]] - mask.vertices[k[0]]).cast<double>());
+                    const Vec3d b = (m.vertices[t[1]] - m.vertices[t[0]]).cast<double>().cross((m.vertices[t[2]] - m.vertices[t[0]]).cast<double>());
+                    inside = a.dot(b) > 0.5 * a.norm() * b.norm();
+                }
+            }
             if (!inside) continue;
             z[f] = 1; ++nz;
             b[f] = !(c0 && c1 && c2);
@@ -714,7 +1056,7 @@ Result apply_mask(const indexed_triangle_set &part, const indexed_triangle_set &
         if (d) { char bb[80]; std::snprintf(bb, sizeof(bb), " zone from paint: %zu faces", nz); *d += bb; }
         if (nz == 0) { e = "the painted area is not on this part"; return false; }
         return true;
-    }, p);
+    }, p, nullptr);
     out.log = std::string(buf) + out.log;
     return out;
 }

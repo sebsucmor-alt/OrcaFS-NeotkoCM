@@ -533,6 +533,9 @@ public:
     // `edge_limit`) and sampled again. Facets flagged in `skip` are left unpainted and unsampled
     // (their painting is copied in by the caller).
     void resample(const std::function<SampledState(const Vec3f &)> &sampler, float edge_limit, const std::vector<bool> *skip = nullptr);
+    // The same, the sampler also told the facet of the mesh the point is asked for: on an edge between two faces the point
+    // alone cannot say which of the two colours is meant.
+    void resample_facets(const std::function<SampledState(const Vec3f &, int)> &sampler, float edge_limit, const std::vector<bool> *skip = nullptr);
     // NEOTKO_PAINTCARRY_TAG_END
 
     // Select all triangles fully inside the circle, subdivide where needed.

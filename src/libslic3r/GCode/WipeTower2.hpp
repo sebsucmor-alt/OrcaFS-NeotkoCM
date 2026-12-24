@@ -337,6 +337,9 @@ private:
     Vec2f m_bed_bottom_left; // bottom-left corner coordinates (for rectangular beds)
 
 	float m_perimeter_width = 0.4f * Width_To_Nozzle_Ratio; // Width of an extrusion line, also a perimeter spacing for 100% infill.
+
+	bool  m_neotko_vn_width_set = false; // NEOTKO_VNOZZLE_TAG: widest tool for the structure
+	bool  m_neotko_vn = false;           // NEOTKO_VNOZZLE_TAG: virtual nozzles on (per-tool purge width)
 	float m_extrusion_flow = 0.038f; //0.029f;// Extrusion flow is derived from m_perimeter_width, layer height and filament diameter.
 
 	// Extruder specific parameters.
@@ -485,6 +488,28 @@ private:
 
     WipeTowerInfo::ToolChange set_toolchange(int old_tool, int new_tool, float layer_height, float wipe_volume);
 
+    // NEOTKO_VNOZZLE_TAG — the base of a tool's RAMMING line (× ramming_line_width_ratio): its own
+    // structure-equivalent line (1.25 × its nozzle) when it is narrower than the tower's line, so a
+    // 0.2 rams 0.5 instead of 1.0. Used by the plan (set_toolchange, local-Z reserve, block gap) and
+    // by the emission (toolchange_Unload / unload_new) alike, so reserved depth == emitted depth.
+    // A narrower tool rams on a line of Ram_Narrow_Ratio x its own line (0.2: 0.25 x 1.2 = 0.30 mm)
+    // whatever ramming_line_width_ratio says: the stock 200 % gave a 0.2 a 0.5 line (2.5 x nozzle),
+    // too wide for what it can lay (user, 16-dic). Returned as the BASE, so base x ratio = that width.
+    float neotko_ram_base_width(size_t tool) const {
+        if (m_neotko_vn && tool < m_filpar.size()) {
+            const float w = m_filpar[tool].nozzle_diameter * Width_To_Nozzle_Ratio;
+            const float r = m_filpar[tool].ramming_line_width_multiplicator;
+            if (w > 0.f && r > 0.f && w < m_perimeter_width - WT_EPSILON) return Ram_Narrow_Ratio * w / r;
+        }
+        return m_perimeter_width;
+    }
+    const float Ram_Narrow_Ratio = 1.2f;
+    // NEOTKO_VNOZZLE_TAG — a narrower tool's own tower line (purge, wall): 2 x its nozzle, as Bambu's
+    // multi-diameter rules (0.2 -> 0.4). U1-C flow test 16-dic: a 0.2 lays 0.4 lines cleanly up to 7 mm3/s
+    // at 215 C; the flow ceiling sets the speed. Capped by the tower line (never wider).
+    const float Narrow_Line_Ratio = 2.0f;
+    // NEOTKO_VNOZZLE_TAG — narrower tool: the wall as several of its own lines (same footprint).
+    bool neotko_vn_wall(WipeTowerWriter2& writer, const Polylines& wall, float feedrate, float retract_length, float retract_speed);
     Polygon generate_support_wall_new(WipeTowerWriter2& writer, const WipeTower::box_coordinates& wt_box,
         double feedrate, bool first_layer, bool rib_wall, bool extrude_perimeter, bool skip_points);
 

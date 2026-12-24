@@ -306,7 +306,7 @@ public:
     ModelObject*        neotko_add_primitive_parts(std::vector<NeoPrimPart> parts, const std::string &name,
                                                    const std::string &recipe, const std::string &script);
     ModelVolume*        neotko_add_mesh_part(int obj_idx, TriangleMesh mesh_world, const std::string &name,
-                                             bool negative = false, int extruder = -1); // NEOTKO_HOLLOW_TAG: a negative part; extruder >= 0 overrides the object's (Clay)
+                                             bool negative = false, int extruder = -1, const ModelVolume *like = nullptr); // NEOTKO_HOLLOW_TAG: a negative part; extruder >= 0 overrides the object's (Clay)
     // BBS
     void                switch_to_object_process();
     bool                del_object(const int obj_idx, bool refresh_immediately = true);

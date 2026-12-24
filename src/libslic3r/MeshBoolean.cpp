@@ -841,6 +841,9 @@ static bool bbox_overlap(const McutMesh &a, const McutMesh &b)
 // every cut, because mcut refuses a mesh of several pieces (as Orca's main does now).
 bool do_boolean(McutMesh& srcMesh, const McutMesh& cutMesh, const std::string& boolean_opts)
 {
+    // 2_52 (22-dic): by solids first. What follows is for inputs that are not closed solids.
+    if (! empty(srcMesh) && ! empty(cutMesh) && do_boolean_solids(srcMesh, cutMesh, boolean_opts))
+        return true;
     if (boolean_opts == "A_NOT_B") {
         if (empty(srcMesh))
             return true;
@@ -901,15 +904,15 @@ bool do_boolean(McutMesh& srcMesh, const McutMesh& cutMesh, const std::string& b
     // and do booleans seperately, then merge all the results.
     indexed_triangle_set all_its;
     if (boolean_opts == "UNION") {
-        // a failed union falls back to merging both meshes inside do_boolean_single
-        for (size_t i = 0; i < src_parts.size(); i++) {
-            auto src_part = triangle_mesh_to_mcut(src_parts[i]);
-            for (size_t j = 0; j < cut_parts.size(); j++) {
-                auto cut_part = triangle_mesh_to_mcut(cut_parts[j]);
-                do_boolean_single(*src_part, *cut_part, boolean_opts);
-            }
-            TriangleMesh tri_part = mcut_to_triangle_mesh(*src_part);
-            its_merge(all_its, tri_part.its);
+        // Only for inputs that are not sound solids (22-dic). One against one: mcut, which merges both meshes if it fails. More: the
+        // meshes together, each once (the slicer joins what overlaps). It used to join the tool to every part: as many tools as parts.
+        if (src_parts.size() == 1 && cut_parts.size() == 1) {
+            auto src_part = triangle_mesh_to_mcut(src_parts[0]);
+            do_boolean_single(*src_part, *triangle_mesh_to_mcut(cut_parts[0]), boolean_opts);
+            all_its = mcut_to_triangle_mesh(*src_part).its;
+        } else {
+            all_its = tri_src.its;
+            its_merge(all_its, tri_cut.its);
         }
     }
     else if (boolean_opts == "INTERSECTION") {

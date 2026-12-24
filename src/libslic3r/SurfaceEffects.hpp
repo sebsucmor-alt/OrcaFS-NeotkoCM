@@ -30,6 +30,7 @@ struct Params
     double detail = 0.2;   // mm: edges inside the zone longer than this are split first (0 = off)
     double blend  = 1.0;   // mm: the effect grows from 0 at the outline to full this far inside
     bool   round  = false; // Detail by Loop subdivision: big facets turn into a curve (else split straight)
+    bool   clean  = true;  // 2_52, Texture and Rust: the mesh is cut along the drawing's own edges (no staircase)
     // Smooth
     int  strength = 10;    // passes
     bool keep     = true;  // pull back softly to the original surface (repair) / free (sculpt)
@@ -50,6 +51,7 @@ struct Params
     int    seed       = 1;
     size_t max_tris   = 6000000;   // Detail stops here
     size_t round_tris = 1500000;   // Round stops here (20-nov: 3 passes on a 40k cube made 2.4 M tris, 78 s)
+    size_t clean_tris = 1500000;   // Clean edges stops halving once it has added these
     // 20-nov: how far it got, 0..100, called from the thread running it. Return false to stop (Cancel).
     std::function<bool(int)> progress;
 };
@@ -63,6 +65,7 @@ struct Result
     double      max_move = 0.;            // mm, the most any point moved
     std::string log;                      // what each step did, for the [EFFECTS] line
     std::string error;                    // empty = ok
+    std::vector<Vec3f> flat;              // 22-dic: where each corner of `mesh` was before the effect moved it (PaintTransfer::transfer_displaced)
     std::vector<int> zone_faces;          // faces of `mesh` in the zone (Preview draws only these)
 };
 

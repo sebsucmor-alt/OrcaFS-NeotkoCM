@@ -2,8 +2,44 @@
 #include "Print.hpp"
 
 #include <cmath>
+#include <mutex>
+#include <set>
+#include <sstream>
+#include "NeoDebug.hpp"
 
 namespace Slic3r {
+
+// NEOTKO_VNOZZLE_TAG — neotko_vnozzle_width lives in NeotkoVNozzle.cpp (light .cpp: Flow.cpp calls it
+// and the profile validator links Flow.cpp; keeping it here dragged PrintRegion/MixedFilament in).
+
+size_t neotko_vnozzle_width_tool(const Print& print, unsigned int extruder_1based)
+{
+    const PrintConfig& cfg = print.config();
+    const size_t n_phys    = cfg.nozzle_diameter.values.size();
+    const size_t fallback  = extruder_1based > 0 ? size_t(extruder_1based - 1) : 0;
+    if (!cfg.neotko_vnozzle_enabled.value || extruder_1based == 0 || extruder_1based <= n_phys)
+        return fallback;
+    const MixedFilament* mf = print.mixed_filament_manager().mixed_filament_from_id(extruder_1based, n_phys);
+    if (mf == nullptr)
+        return fallback;
+    std::vector<unsigned int> ids{ mf->component_a, mf->component_b };
+    for (unsigned int id : MixedFilamentManager::decode_gradient_component_ids(mf->gradient_component_ids, n_phys))
+        ids.push_back(id);
+    // A manual pattern may name any physical head (per-wall groups split by ','): count them too.
+    if (!mf->manual_pattern.empty()) {
+        std::string group;
+        std::istringstream groups(mf->manual_pattern);
+        while (std::getline(groups, group, ','))
+            for (const std::string& token : MixedFilamentManager::split_pattern_group_to_tokens(group, n_phys))
+                ids.push_back(MixedFilamentManager::physical_filament_from_token(token, *mf, n_phys));
+    }
+    size_t best = size_t(-1); double best_d = 1e9;
+    for (unsigned int id : ids)
+        if (id >= 1 && id <= n_phys && cfg.nozzle_diameter.values[id - 1] < best_d) {
+            best_d = cfg.nozzle_diameter.values[id - 1]; best = id - 1;
+        }
+    return best == size_t(-1) ? fallback : best;
+}
 
 namespace {
 
@@ -59,6 +95,10 @@ Flow PrintRegion::flow(const PrintObject &object, FlowRole role, double layer_he
     // Get the configured nozzle_diameter for the extruder associated to the flow role requested.
     // Here this->extruder(role) - 1 may underflow to MAX_INT, but then the get_at() will follback to zero'th element, so everything is all right.
     auto nozzle_diameter = float(print_config.nozzle_diameter.get_at(this->extruder(role) - 1));
+    // NEOTKO_VNOZZLE_TAG — Virtual nozzles on: automatic width per tool (see neotko_vnozzle_width).
+    if (const double vn_w = neotko_vnozzle_width(print_config, neotko_vnozzle_width_tool(*object.print(), this->extruder(role)),
+                                                 role, config_width.percent ? 0. : config_width.value, layer_height, "PrintRegion::flow"); vn_w > 0.)
+        config_width = ConfigOptionFloatOrPercent(vn_w, false);
     return Flow::new_from_config_width(role, config_width, nozzle_diameter, float(layer_height));
 }
 

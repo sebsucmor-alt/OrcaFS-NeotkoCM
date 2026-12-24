@@ -80,7 +80,9 @@ public:
     void    slices_to_fill_surfaces_clipped();
     void    prepare_fill_surfaces();
     //BBS
-    void    make_perimeters(const SurfaceCollection &slices, const LayerRegionPtrs &compatible_regions, SurfaceCollection* fill_surfaces, ExPolygons* fill_no_overlap);
+    // NEOTKO_VNOZZLE_TAG — vn_tool >= 0: build the walls as tool vn_tool would lay them (its physical
+    // nozzle, same wall thickness); see Layer::neotko_walls_for_tool. -1 = stock.
+    void    make_perimeters(const SurfaceCollection &slices, const LayerRegionPtrs &compatible_regions, SurfaceCollection* fill_surfaces, ExPolygons* fill_no_overlap, int vn_tool = -1);
     void    process_external_surfaces(const Layer *lower_layer, const Polygons *lower_layer_covered);
     // NEOTKO_LIBRE_ANCHOR_TAG — previous routine (fixed 3 mm anchor), used in LibreMode.
     void    process_external_surfaces_legacy(const Layer *lower_layer, const Polygons *lower_layer_covered);
@@ -189,6 +191,11 @@ public:
     // Whether two regions can be printed in a continues perimeter
     static bool             is_perimeter_compatible(const PrintRegion& a, const PrintRegion& b);
     void                    make_perimeters();
+    // NEOTKO_VNOZZLE_TAG — this layer's walls rebuilt for a pass printed by `tool` (0-based) whose
+    // physical nozzle differs from the regions' own (multipass / Sandwich perimeter override).
+    // Same outline, same wall thickness, its own line width. Appends clones to `out`; the layer
+    // itself is left untouched. Off, or same nozzle => clones of the walls already built.
+    void                    neotko_walls_for_tool(size_t tool, ExtrusionEntityCollection &out);
     // Phony version of make_fills() without parameters for Perl integration only.
     bool                    make_fills() { return this->make_fills(nullptr, nullptr); }
     bool                    make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive::Octree* support_fill_octree, FillLightning::Generator* lightning_generator = nullptr);

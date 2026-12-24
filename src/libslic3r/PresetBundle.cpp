@@ -240,6 +240,8 @@ static std::vector<std::string> s_project_options {
     // though it round-trips into Metadata/project_settings.config on save just fine (confirmed:
     // the saved JSON had the rule intact, project_config.has(...) was still false after reload).
     "expert_gcode_reprocessor_rules",
+    // NEOTKO_VNOZZLE_TAG — the Virtual nozzles panel travels with the project (18-dic).
+    "neotko_vnozzle_project",
 };
 
 // SM_FEATURE: add Snapmaker machine as default

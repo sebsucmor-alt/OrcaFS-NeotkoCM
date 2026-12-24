@@ -716,6 +716,7 @@ private:
     // most recently extruded path. Read in needs_retraction() to downgrade SpiralLift → LazyLift on
     // travel-after-NeoArachne, and in the Wipe pre-retract rebalance. Reset by any non-flagged path.
     bool                                m_last_path_force_no_spiral_lift = false;
+    NEOTKO_PRIVATE_GCODE_MEMBERS   // optional private extensions (PrintConfig.hpp); empty in the public build
     // How many times will change_layer() be called?
     // change_layer() will update the progress bar.
     unsigned int                        m_layer_count;
@@ -920,8 +921,12 @@ private:
     // capa 0 (sticker/pintura bottom en la cama) manda m_sub_on_first_layer (NEOTOWER.md §35.5).
     bool    on_first_layer() const {
         if (m_layer == nullptr) return m_sub_on_first_layer;
-        return m_layer->id() == 0 && abs(m_layer->bottom_z()) < EPSILON;
+        return (m_layer->id() == 0 && abs(m_layer->bottom_z()) < EPSILON) || neotko_vn_first_band(*m_layer);
     }
+    // NEOTKO_VNOZZLE_TAG — virtual nozzles split the first layer of a finer nozzle's object into
+    // equal layers (0.28 = 2 x 0.14). All of them up to the first layer height are first layer:
+    // speed, temperature, fan.
+    bool    neotko_vn_first_band(const Layer &l) const;
     bool    m_sub_on_first_layer = false;
     int layer_id() const {
         if (m_layer == nullptr)

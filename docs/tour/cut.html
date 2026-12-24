@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surface Cut — Neotko for Snapmaker Orca</title>
+<meta name="description" content="Split a model along a curve you draw on it. The cut finds a flat base so each piece prints lying down with little or no support, and joins it back with pins, clips that click, or magnets.">
+<link rel="stylesheet" href="assets/tour.css">
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="topbar__in">
+    <a class="brand" href="index.html"><span class="brand__mark"></span>Neotko<span class="brand__sub">tour</span></a>
+    <nav class="topnav" aria-label="Sections">
+      <a href="../index.html" class="topnav__home">Home</a>
+      <a href="index.html#colour">Colour</a>
+      <a href="index.html#output">Output</a>
+      <a href="index.html#build" aria-current="page">Build &amp; fix</a>
+      <a href="index.html#placing">Placing</a>
+      <a href="index.html#structure">Structure</a>
+      <a href="play.html">Playground</a>
+      <a href="map.html">Everything</a>
+    </nav>
+    <button class="iconbtn" data-theme-toggle type="button" aria-label="Change theme">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="4.2"/>
+        <path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2M5.4 5.4l1.4 1.4M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<div class="shell">
+<div class="page">
+
+  <nav class="rail" data-toc aria-label="On this page">
+    <p class="rail__title">On this page</p>
+  </nav>
+
+  <main class="article" id="main">
+
+    <p class="eyebrow">Build &amp; fix</p>
+    <h1>Surface Cut: pieces that print lying flat, and click together</h1>
+    <p class="lede">
+      Draw a line around a neck, an arm or a face, and the model comes apart there. The cut goes inside and ends
+      in a flat base, so the piece can lie on the bed with little or no support. Then it goes back together with
+      pins, clips that click, or magnets.
+    </p>
+
+    <ul class="badges">
+      <li class="badge badge--free">no gate</li>
+      <li class="badge badge--risk">experimental</li>
+      <li class="badge badge--ver badge--plain">2.5.2</li>
+    </ul>
+
+    <p class="where">Toolbar › <b>Surface Cut</b> (last icon)</p>
+
+    <figure class="bleed">
+      <img src="../images/SurfaceCut-252-bust.webp" width="1913" height="624" loading="lazy"
+           alt="Four steps on a bust: a yellow line drawn around the head in front of the ear, the back of the head with a flat face and four slots, the face lying down next to four clips, and one clip up close">
+      <figcaption>A real cut on a 160 mm bust, with its four clips. Bust: design by Neotko.</figcaption>
+    </figure>
+
+    <!-- ================================================================= -->
+    <h2 id="why" data-short="Without it">What you had to do without it</h2>
+    <div class="fold">
+      <div class="fold--before">
+        <h4>A plane</h4>
+        <p>The Cut tool slices with a plane. A neck or a face rarely ends on one, so you cut through an ear or a
+          chin, or you go back to a 3D program. The piece you get is often a shell with nothing flat to stand on.</p>
+      </div>
+      <div class="fold--after">
+        <h4>Your line</h4>
+        <p>The line follows the shape. The piece takes some of the inside with it, has a flat side to lie on, and
+          the seam sits where you drew it: under the hair, along a collar, behind an ear.</p>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <h2 id="line" data-short="★ Arms, hands, eyes">Arms, hands, eyes: draw the line</h2>
+    <p>
+      Anything you can draw a line around can be its own piece. For an arm, a hand or a neck, drag across it. For an
+      eye, an ear or a badge, go around it point by point.
+    </p>
+    <ul>
+      <li><b>Ring</b>: drag across a neck, an arm or a tail and you get the whole loop around it.</li>
+      <li><b>Draw</b>: click point by point around the zone, turning the view as you go. The first point closes it.</li>
+      <li><b>Edit it</b>: drag any point and the cut follows, or click on the line to add one. It works on both.</li>
+      <li>You can have several cuts at once, and each one can have its own settings.</li>
+    </ul>
+
+    <figure class="bleed">
+      <img src="../images/SurfaceCut-252-parts.webp" width="1508" height="1008" loading="lazy"
+           alt="Left, a figure with a yellow ring on the upper arm and another one on the wrist. Right, the arm and the hand cut off, with two loose clips on the bed">
+      <figcaption>Two rings, one Cut: arm and hand apart, each with its clip. Figure: design by Neotko.</figcaption>
+    </figure>
+
+    <figure class="bleed">
+      <img src="../images/SurfaceCut-252-points.webp" width="2329" height="748" loading="lazy"
+           alt="Four steps on a face: six points clicked around an eye, the loop closed on the first point, one point dragged towards the nose, and the eye cut out as its own piece with a flat bed behind it">
+      <figcaption>Point by point around an eye. Real cuts by the same engine, with the lines drawn on top. Bust: design by Neotko.</figcaption>
+    </figure>
+
+    <!-- ================================================================= -->
+    <h2 id="shape" data-short="★ The flat base">The flat base</h2>
+    <p>
+      <b>Easy print</b> is the default. It goes into the model and ends in a flat base, and it tries many depths
+      and directions until it finds the one with the least support and room for the connectors.
+      <b>Flat base</b> starts from that one and lets you move it: <b>Depth</b>, <b>Wall</b>, <b>Tilt up</b> and
+      <b>Tilt side</b>. <b>Curved</b> is the thinnest skin across your line, for pieces you will glue.
+    </p>
+    <table>
+      <thead><tr><th>Face of a 160 mm bust</th><th>Filament</th><th>Of it, support</th><th>Time</th></tr></thead>
+      <tbody>
+        <tr><td>Curved</td><td>70 g</td><td>12.8 g</td><td>4 h 17 min</td></tr>
+        <tr><td><b>Easy print</b></td><td>60 g</td><td>none</td><td>3 h 46 min</td></tr>
+      </tbody>
+    </table>
+    <p class="small muted">Sliced, 0.2 mm layers, tree supports.</p>
+
+    <!-- ================================================================= -->
+    <h2 id="connectors" data-short="Connectors">Connectors</h2>
+    <table>
+      <tbody>
+        <tr><td><b>None</b></td><td>A clean cut, to glue.</td></tr>
+        <tr><td><b>Pin</b></td><td>One piece has the pin, the other one its hole. Round, hex, square or triangle.</td></tr>
+        <tr><td><b>Dowel</b></td><td>A hole in both pieces and a loose pin, printed apart.</td></tr>
+        <tr><td><b>Clip</b></td><td>A loose clip with two arms at each end. Push it in and it clicks, no glue. It prints lying down, with its layers along the arms, and that makes it the strongest.</td></tr>
+        <tr><td><b>Snap</b></td><td>The same click, but the arms grow from one of the pieces. Nothing loose, and weaker if they print standing up.</td></tr>
+        <tr><td><b>Magnet</b></td><td>A round hole in both pieces for a disc magnet: 5 x 2, 6 x 2, 6 x 3, 8 x 3, 10 x 2, 10 x 3, or your own size. On and off as often as you like. Glue them or press them in. For the poles, stack your magnets and draw a mark on the top of each one: in the piece with a small dot next to the hole they go mark up, in the other piece mark down. A single magnet also gets a small <b>Guide pin</b>, so the piece does not turn.</td></tr>
+      </tbody>
+    </table>
+    <p>In the piece that prints standing up, the magnet holes end in a point and the clip slots go diagonal, so there is no support to dig out of them.</p>
+    <p>
+      Every cut can have several, spread out for you. Drag one to move it. Alt and click on the cut adds one, and
+      Alt and click on a connector removes it.
+    </p>
+
+    <figure class="bleed">
+      <img src="../images/SurfaceCut-252-steps.webp" width="2010" height="1606" loading="lazy"
+           alt="Four screens of the Surface Cut panel: the ring drawn on the side of a head, the green flat base with four magnets, the same base set by hand, and the two pieces on the plate next to four clips">
+      <figcaption>The panel, step by step. Pictures 2 and 3 have Magnet chosen, picture 4 was cut with Clip. Bust: design by Neotko.</figcaption>
+    </figure>
+
+    <h3 id="click" data-short="Will it break?">Will the clip break?</h3>
+    <p>
+      To click in, each arm has to bend a little. A short thick arm bends badly and the plastic cracks at the
+      root; a long one takes it well. The tool works the arm out for you from the size, the length and how firm
+      you want the click, and tells you if PLA can take it. Try it here.
+    </p>
+
+    <div class="demo bleed" id="clip-demo">
+      <div class="demo__head">
+        <span class="demo__tag">demo</span>
+        <span class="demo__title">A clip going in</span>
+        <span class="demo__hint">playing · touch anything to take over</span>
+      </div>
+      <div class="demo__body" data-demo="clip">
+        <noscript><p class="noscript">This demo needs JavaScript. It shows half a clip going into its slot, with the arms bending past the edge and springing back, and how much the plastic stretches for the size, length and click you choose.</p></noscript>
+      </div>
+      <div class="demo__foot"><span class="seal">real algorithm</span> The arm, the hook and the stretch come from
+        <code>Clip</code> in <code>SurfaceCutCore.hpp</code>, and so do the limits for PLA and PETG. The way the
+        arm curves while it goes in is a drawing.</div>
+    </div>
+
+    <!-- ================================================================= -->
+    <h2 id="catch" data-short="The catch">The catch</h2>
+    <ul>
+      <li>New in 2.5.2: the clips and the magnets are not print tested yet. The sizes come from calculation and were
+        checked in the sliced G-code. Print a small test before a big model, and tell us how they fit.</li>
+      <li><b>Red dots</b> mean the two sides are still joined somewhere, like a lock of hair or an ear. Move the line a
+        few millimetres or add a second cut.</li>
+      <li>A big head on a thin neck still asks for support, cut it as you like: the base is only as big as the neck.</li>
+      <li>In a model made of many separate shells only the one under your line is cut. Merge them first with
+        <a href="construct.html#ac-remesh">Remesh</a> or a union.</li>
+      <li>The lines are not saved in the project. The pieces are.</li>
+      <li>Colours, recipes, stickers and the rest of your painting stay on each piece.</li>
+    </ul>
+
+    <nav class="pager">
+      <a href="construct.html"><small>Previous</small><b>← Build &amp; fix</b></a>
+      <a class="is-next" href="draw.html"><small>Next</small><b>Draw &amp; sculpt →</b></a>
+    </nav>
+
+    <p class="small muted">Covers Surface Cut, release 2.5.2 (<code>NEOTKOCM_RELEASE_2_52.md</code>).</p>
+  </main>
+</div>
+</div>
+
+<script src="assets/optics.js"></script>
+<script src="assets/stitch.js"></script>
+<script src="assets/tour.js"></script>
+<script>
+/* clip — half a loose clip going into its slot.
+ * PORT of `Clip::Clip` (SurfaceCutCore.hpp): hook, arm thickness, neck, ramp and stretch, and of the limits
+ * the panel uses to say PLA or PETG (GLGizmoSurfaceCut.cpp). DRAWING: the shape of the bent arm. */
+var ClipCore = (function () {
+  function cl(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function make(size, length, clearance, strength, permanent) {
+    var hx = size / 2, c = clearance, L = length, q = strength;
+    var es = [0.35, 0.45, 0.55], fl = [1.0, 1.35, 1.8], em = [2.5, 5, 10];
+    var e = Math.min(es[q], 0.3 + 0.03 * Math.max(0, hx - 1.5)), hy = cl(hx, 3, 7) / 2, zb = 0.8, flat = 0.4;
+    var H = c + e, r = permanent ? 0 : H, t = 0.8, inn = 0, zl = 0, flex = 0;
+    for (var v = 0; v < 3; ++v) {
+      inn = cl(t - 0.5, 0.2, 0.5); zl = Math.max(zb + 1, L - (H + inn) / Math.tan(Math.PI / 6) - flat - r);
+      var b = zl + r + flat / 2 - zb;
+      t = cl(Math.min(fl[q] / 100 * b * b / (1.5 * e), b * Math.cbrt(2 * em[q] / (hy * 2300 * e))), 0.85, Math.max(0.85, hx - e - 0.35));
+      flex = 150 * t * e / (b * b);
+    }
+    var f = cl(0.5 * t, 0, Math.max(0, Math.min(hx - t - 0.3, 0.8 * (zl - zb))));
+    return { hx: hx, c: c, L: L, e: e, H: H, r: r, t: t, inn: inn, zl: zl, zb: zb, f: f, flat: flat, flex: flex,
+             fits: hx - t >= e + 0.2 && zl + r + flat < L && flex <= 3.6 };
+  }
+  function verdict(x) {
+    return x <= 1.25 ? ['good', 'fine in PLA and PETG, on and off'] : x <= 2.05 ? ['ok', 'PLA a few times, PETG on and off'] :
+           x <= 3.5 ? ['warn', 'PETG only, PLA could crack'] : ['bad', 'too much: make it longer, or a softer click'];
+  }
+  return { make: make, verdict: verdict };
+})();
+
+Tour.demo('clip', function (host) {
+  var el = Tour.el, S = { size: 8, len: 10, clr: 0.15, q: 1, perm: false, push: 0.35 };
+  var view = el('div'), out = el('p.small'), ctrls = el('div.ctrls');
+  host.appendChild(view); host.appendChild(out); host.appendChild(ctrls);
+  var cv = Tour.canvas(view, draw, { height: 330 });
+
+  function draw(ctx, w, h) {
+    var K = ClipCore.make(S.size, S.len, S.clr, S.q, S.perm), wide = K.hx + K.H + 3.2, tall = K.L * 2 + 3.4;
+    var s = Math.min(w / (2 * wide), h / tall), ox = w / 2, y0 = h - 1.2 * s;   // y0: bottom of the slot
+    var ink = Tour.token('--ink-soft'), body = Tour.token('--surface-2'), rule = Tour.token('--rule-firm'), acc = Tour.token('--accent'), warn = Tour.token('--alert');
+    ctx.clearRect(0, 0, w, h);
+    var bottom = K.L + 0.5, X = function (x) { return ox + x * s; }, Z = function (z) { return y0 - (bottom - z) * s; };   // z from the face down into the piece
+    // the piece with its slot: mouth, neck, step, pocket
+    var nx = K.hx + K.c, B = nx + K.e + 0.25, zp = K.r > 0 ? K.zl + K.c - 0.1 : K.zl - 0.1, zq = K.r > 0 ? zp + K.e + 0.25 : zp;
+    ctx.fillStyle = body; ctx.strokeStyle = rule; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(X(-wide), Z(0)); ctx.lineTo(X(-nx - 0.4), Z(0)); ctx.lineTo(X(-nx), Z(0.4)); ctx.lineTo(X(-nx), Z(zp)); ctx.lineTo(X(-B), Z(zq)); ctx.lineTo(X(-B), Z(bottom));
+    ctx.lineTo(X(B), Z(bottom)); ctx.lineTo(X(B), Z(zq)); ctx.lineTo(X(nx), Z(zp)); ctx.lineTo(X(nx), Z(0.4)); ctx.lineTo(X(nx + 0.4), Z(0)); ctx.lineTo(X(wide), Z(0));
+    ctx.lineTo(X(wide), h + 4); ctx.lineTo(X(-wide), h + 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+    // how far in, and how much the tip has to give there
+    var d = -1.2 + S.push * (K.L + 1.2);                              // depth of the tip
+    var hook = d - (K.L - K.zl - K.r - K.flat);                       // depth of the lower end of the hook
+    var top = d - K.L;                                                // the middle of the clip, over the face
+    function slot(z) { return z <= 0 ? nx + 0.4 : z < 0.4 ? nx + 0.4 - z : z < zp ? nx : z < zq ? nx + (z - zp) * (B - nx) / Math.max(1e-6, zq - zp) : B; }
+    var need = 0, tipLen = K.L - K.zl - K.r - K.flat;
+    for (var i = 0; i <= 24; ++i) { var u = i / 24, z1 = d - u * tipLen, x1 = K.hx - K.inn + (K.H + K.inn) * u; if (z1 > 0) need = Math.max(need, x1 - slot(z1)); }
+    if (hook > 0) need = Math.max(need, K.hx + K.H - slot(hook), K.hx + K.H - slot(Math.max(0, hook - K.flat)));
+    need = Math.max(0, Math.min(need, K.e));
+    var b = K.zl + K.r + K.flat / 2 - K.zb, bend = function (z) { var q = Math.max(0, z - K.zb) / b; return need * Math.min(1.35, q * q * (3 - Math.min(q, 1)) / 2); };
+    var hot = need / K.e, vd = ClipCore.verdict(K.flex);
+    [-1, 1].forEach(function (g) {
+      var p = [[K.hx, 0], [K.hx, K.zl], [K.hx + K.H, K.zl + K.r], [K.hx + K.H, K.zl + K.r + K.flat], [K.hx - K.inn, K.L], [K.hx - K.t, K.L], [K.hx - K.t, K.zb + K.f], [K.hx - K.t - K.f, K.zb], [0, K.zb], [0, 0]];
+      var fine = []; p.forEach(function (a, k) { var n = p[(k + 1) % p.length], m = Math.max(1, Math.round(Math.abs(n[1] - a[1]) / 0.35)); for (var j = 0; j < m; ++j) fine.push([a[0] + (n[0] - a[0]) * j / m, a[1] + (n[1] - a[1]) * j / m]); });
+      ctx.beginPath(); fine.forEach(function (a, k) { var x = X(g * (a[0] - bend(a[1]))), y = Z(top + a[1]); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath();
+      ctx.fillStyle = acc; ctx.globalAlpha = 0.9; ctx.fill(); ctx.globalAlpha = 1;
+      if (hot > 0.02) { ctx.beginPath(); ctx.arc(X(g * (K.hx - K.t / 2)), Z(top + K.zb + 0.4), (0.35 + 0.75 * hot) * s, 0, 7); ctx.fillStyle = warn; ctx.globalAlpha = 0.25 + 0.5 * hot * Math.min(1, K.flex / 2.4); ctx.fill(); ctx.globalAlpha = 1; }
+    });
+    ctx.fillStyle = ink; ctx.font = '12px ' + Tour.token('--sans'); ctx.textAlign = 'left';
+    ctx.fillText(S.push > 0.985 ? 'in: the hooks are past the step' : need > 0.02 ? 'the arms bend ' + need.toFixed(2) + ' mm' : 'going in', 10, 18);
+    out.textContent = K.fits ? 'Each arm stretches ' + K.flex.toFixed(1) + ' %: ' + vd[1] + '.  Arm ' + K.t.toFixed(2) + ' mm, hook ' + K.e.toFixed(2) + ' mm.'
+      : 'This one does not fit those numbers. The tool would make it smaller, or put a plain pin and say so.';
+  }
+  function redo() { cv.render(); }
+  ctrls.appendChild(Tour.segmented({ label: 'Click', value: 1, options: [[0, 'Soft'], [1, 'Medium'], [2, 'Firm']], onChange: function (v) { S.q = +v; redo(); } }));
+  ctrls.appendChild(Tour.slider({ label: 'Size', min: 4.5, max: 16, step: 0.5, value: S.size, format: function (v) { return v + ' mm'; }, onInput: function (v) { S.size = v; redo(); } }));
+  ctrls.appendChild(Tour.slider({ label: 'Length', min: 6, max: 18, step: 0.5, value: S.len, format: function (v) { return v + ' mm'; }, onInput: function (v) { S.len = v; redo(); } }));
+  var push = Tour.slider({ label: 'Push it in', min: 0, max: 1, step: 0.01, value: S.push, format: function (v) { return Math.round(v * 100) + ' %'; }, onInput: function (v) { S.push = v; redo(); } });
+  ctrls.appendChild(push);
+  ctrls.appendChild(Tour.toggle({ label: 'Comes apart', value: true, onChange: function (v) { S.perm = !v; redo(); } }));
+  Tour.attract({ host: host, period: 6800, hint: 'playing · touch anything to take over', idleHint: 'push it in', still: 0.62,
+    onFrame: function (k) { S.push = k; push.set(Math.round(k * 100) / 100); }, render: redo });
+});
+</script>
+</body>
+</html>

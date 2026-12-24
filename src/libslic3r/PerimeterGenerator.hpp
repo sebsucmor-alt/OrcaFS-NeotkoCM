@@ -1,6 +1,7 @@
 #ifndef slic3r_PerimeterGenerator_hpp_
 #define slic3r_PerimeterGenerator_hpp_
 
+#include "SolidContinuity.hpp"
 #include "libslic3r.h"
 #include <vector>
 #include "Layer.hpp"
@@ -159,6 +160,9 @@ public:
     // `PrintObject::trafo_centered()` (x' = a·x + b·y + c; y' = d·x + e·y + f). Las anclas viven en coordenadas del
     // objeto; las islas, en el marco de laminado. Identidad = nadie lo ha puesto (visor, tests).
     double                       ns_obj_to_slice[6] = { 1., 0., 0., 0., 1., 0. };
+    // NEOTKO_SOLID_CONTINUITY_TAG — «Force solid continuity» (SolidContinuity.hpp). Stock = option off.
+    SolidContinuity::WallMode    solid_continuity = SolidContinuity::WallMode::Stock;
+    const ExPolygons            *solid_continuity_blockers = nullptr;
     double                       layer_height;
     int                          layer_id;
     coordf_t                     slice_z;
@@ -268,6 +272,9 @@ public:
 
 private:
     std::vector<Polygons>     generate_lower_polygons_series(float width);
+    // NEOTKO_SOLID_CONTINUITY_TAG — wall mode of one island: Stock if a sticker / paint works on it, and
+    // Listed only if supported top surface shows inside its outer wall.
+    SolidContinuity::WallMode solid_continuity_mode(const ExPolygon &island) const;
     void split_top_surfaces(const ExPolygons &orig_polygons, ExPolygons &top_fills, ExPolygons &non_top_polygons, ExPolygons &fill_clip) const;
     void apply_extra_perimeters(ExPolygons& infill_area);
     void process_no_bridge(Surfaces& all_surfaces, coord_t perimeter_spacing, coord_t ext_perimeter_width);

@@ -7,6 +7,7 @@
 #include "slic3r/GUI/Plater.hpp"
 #include "slic3r/GUI/format.hpp"
 #include "slic3r/GUI/OpenGLManager.hpp"
+#include "libslic3r/PaintTransfer.hpp" // NEOTKO_PAINTCARRY_TAG
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/QuadricEdgeCollapse.hpp"
@@ -14,6 +15,8 @@
 #include <GL/glew.h>
 
 #include <thread>
+#include <wx/busyinfo.h>
+#include <wx/glcanvas.h> // NEOTKO_PAINTCARRY_TAG — wxBusyInfo needs the canvas as a wxWindow (after glew)
 
 namespace Slic3r::GUI {
 
@@ -535,12 +538,19 @@ void GLGizmoSimplify::apply_simplify() {
 
     auto plater = wxGetApp().plater();
     plater->take_snapshot(GUI::format("Simplify %1%", m_volume->name));
-    plater->clear_before_change_mesh(object_idx);
 
     ModelVolume* mv = get_model_volume(selection, wxGetApp().model());
     assert(mv == m_volume);
 
-    mv->set_mesh(std::move(*m_state.result));
+    // NEOTKO_PAINTCARRY_TAG 22-dic-2026 — the painting is looked up on the old skin (Orca removed it, and left ours pointing at
+    // facets that were gone). The reach only says when there is no old skin at all.
+    if (PaintTransfer::has_painting(*mv)) {
+        wxBusyInfo busy(_L("Keeping the painting..."), m_parent.get_wxglcanvas());
+        const Matrix3d lin   = mv->get_matrix().linear();
+        const double   scale = std::max({ lin.col(0).norm(), lin.col(1).norm(), lin.col(2).norm() });
+        PaintTransfer::set_mesh_keep_painting(*mv, TriangleMesh(std::move(*m_state.result)), float(0.05 * scale * mv->mesh().bounding_box().size().norm()));
+    } else
+        mv->set_mesh(std::move(*m_state.result));
     m_state.result.reset();
     mv->calculate_convex_hull();
     mv->invalidate_convex_hull_2d();

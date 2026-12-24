@@ -10,6 +10,10 @@
 #include "Layer.hpp"
 #include "ExtrusionEntity.hpp"
 #include "ExtrusionEntityCollection.hpp"
+#include "Fill/FillBase.hpp"
+#include "Surface.hpp"
+
+#include <memory>
 
 #include <algorithm>
 #include <cmath>
@@ -257,6 +261,59 @@ static void split_solid(ExtrusionEntityCollection& coll, const Polygons& mask, c
         }
     }
     coll.entities = std::move(keep);
+}
+
+// Fill.cpp: angle of the solid infill of a layer (rotation template aware).
+double calculate_infill_rotation_angle(const PrintObject* object, size_t layer_id, const double& fixed_infill_angle,
+                                       const std::string& template_string);
+
+// NEOTKO_VNOZZLE_TAG — the depth zone's lines were CUT from the base's solid fill, so they carry the
+// base nozzle's width and pitch (0.2 lines on a 0.4 sticker colour). With Virtual nozzles, when `tool`
+// lays another line, the zone is filled again with its own: same pattern and direction as the base
+// solid fill, the tool's width and pitch (neotko_vnozzle_pass_flow). Off, or same line => as cut.
+static void neotko_vn_refill(Layer& layer, int tool, const Polygons& mask, ExtrusionEntityCollection& inside)
+{
+    const PrintConfig& pc = layer.object()->print()->config();
+    if (!pc.neotko_vnozzle_enabled.value || tool < 0 || inside.entities.empty())
+        return;
+    ExtrusionEntityCollection out;
+    bool                      changed = false;
+    for (LayerRegion* lr : layer.regions()) {
+        const Flow base = lr->flow(frSolidInfill);
+        const Flow fl   = neotko_vnozzle_pass_flow(pc, base, frSolidInfill, size_t(tool));
+        if (std::abs(fl.width() - base.width()) > 1e-4f || std::abs(fl.nozzle_diameter() - base.nozzle_diameter()) > 1e-6f)
+            changed = true;
+        ExPolygons solid;
+        for (const Surface& sf : lr->fill_surfaces.surfaces)
+            if (sf.surface_type == stInternalSolid)   // what split_solid cut (erSolidInfill); top/bottom have their own passes
+                solid.push_back(sf.expolygon);
+        ExPolygons area = intersection_ex(solid, mask);
+        if (area.empty())
+            continue;
+        const PrintRegionConfig& rc = lr->region().config();
+        std::unique_ptr<Fill> f(Fill::new_from_type(rc.internal_solid_infill_pattern.value));
+        f->set_bounding_box(get_extents(area));
+        f->layer_id             = layer.id();
+        f->z                    = layer.print_z;
+        f->angle                = float(calculate_infill_rotation_angle(layer.object(), layer.id(), rc.solid_infill_direction.value,
+                                                                        rc.solid_infill_rotate_template.value));
+        f->spacing              = fl.spacing();
+        f->link_max_length      = coord_t(scale_(3. * f->spacing));
+        f->print_config         = &pc;
+        f->print_object_config  = &layer.object()->config();
+        f->print_region_config  = &rc;
+        FillParams fp;
+        fp.density        = 1.f;
+        fp.flow           = fl;
+        fp.extrusion_role = erSolidInfill;
+        fp.config         = &rc;
+        for (const ExPolygon& ex : area) {
+            Surface sf(stInternalSolid, ex);
+            f->fill_surface_extrusion(&sf, fp, out.entities);
+        }
+    }
+    if (changed && !out.entities.empty())
+        inside = std::move(out);   // the cut lines go; the same area comes back in the tool's own line
 }
 
 // ---------------------------------------------------------------------------
@@ -595,6 +652,7 @@ void optional_extra_sublayers(Layer& layer)
             split_solid(layerm->fills, mask, mask_bb, inside);
         if (inside.entities.empty())
             continue;
+        neotko_vn_refill(layer, tool, mask, inside);
         MultiPassSubLayer sub;
         sub.island_key = -1000 - tool;        // propia: no se funde con las del Sandwich
         sub.print_z    = layer.print_z - 2. * EPSILON - 0.001 * k++;   // la capa entera, justo bajo la Z real
@@ -630,6 +688,7 @@ void optional_extra_sublayers(Layer& layer)
             const double h    = key[i].second * 1e-3 * scale;
             z += h;
             ExtrusionEntityCollection copy(inside);
+            neotko_vn_refill(layer, tool, mask, copy);
             scale_to_ratio(&copy, h / layer.height);
             MultiPassSubLayer sub;
             sub.island_key = -1000 - tool;

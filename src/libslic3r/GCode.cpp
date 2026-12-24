@@ -1102,6 +1102,18 @@ Polyline WipeTowerIntegration::detour_around_wipe_tower(
         return result;
     }
 
+    // NEOTKO_DETOUR_TAG — no detour: straight back to the tower (17-dic-2026).
+    // Since 2.4.1 (b626b4be62, from Bambu Studio's get_wipe_avoid_pos_x / return detour) the
+    // return move after a tool change walks around the tower box. The box includes the rib arms,
+    // so the purge start sits half way up it and the walk is half the box: ~180 mm instead of
+    // ~45, on almost every tool change (509 loops in one file), with a loaded nozzle = strings
+    // around the tower. On the U1 this move runs while the head is still lifted by the
+    // change-filament macro (G91 G1 Z1.5) and before it drops to the layer, over a tower whose
+    // current layer is not printed yet, so the straight move hits nothing.
+    // See docs/SNAPMAKER/2026-12-17_DETOUR_TORRE/.
+    result.points.push_back(target_pos);
+    return result;
+
     // Ray-line intersection helper.
     auto ray_line_isect = [](const Vec2d &ro, const Vec2d &rd,
                               const Vec2d &a, const Vec2d &b) -> std::pair<bool, Vec2d> {
@@ -3011,7 +3023,7 @@ void GCode::_do_export(Print& print, GCodeOutputStream& file, ThumbnailsGenerato
     // m_volumetric_speed = DoExport::autospeed_volumetric_limit(print);
     print.throw_if_canceled();
 
-    if (print.config().spiral_mode.value)
+    if (print.config().spiral_mode.value && !NEOTKO_PRIVATE_SPECIAL_MODE_ON(print.config()))
         m_spiral_vase = make_unique<SpiralVase>(print.config());
 
     if (this->process_flow_value(m_config.max_volumetric_extrusion_rate_slope) > 0) {
@@ -6241,7 +6253,7 @@ LayerResult GCode::process_layer(const Print& print,
     // BBS: using layer id to judge whether the layer is first layer is wrong. Because if the normal
     // support is attached above the object, and support layers has independent layer height, then the lowest support
     // interface layer id is 0.
-    bool first_layer = (layer.id() == 0 && abs(layer.bottom_z()) < EPSILON);
+    bool first_layer = (layer.id() == 0 && abs(layer.bottom_z()) < EPSILON) || neotko_vn_first_band(layer); // NEOTKO_VNOZZLE_TAG
     m_writer.set_is_first_layer(first_layer);
     unsigned int first_extruder_id = layer_tools.extruders.front();
 
@@ -8662,7 +8674,7 @@ LayerResult GCode::process_layer(const Print& print,
 
     // Apply cooling logic; this may alter speeds.
     if (m_cooling_buffer)
-        gcode = m_cooling_buffer->process_layer(std::move(gcode), layer.id(),
+        gcode = m_cooling_buffer->process_layer(std::move(gcode), neotko_vn_first_band(layer) ? size_t(0) : layer.id(), // NEOTKO_VNOZZLE_TAG
             // Flush the cooling buffer at each object layer or possibly at the last layer, even if it contains just supports (This should not happen).
             object_layer || last_layer);
 
@@ -8808,6 +8820,15 @@ void GCode::append_full_config(const Print& print, std::string& str)
             }
             if (key == "extruder_colour")
                 ss << "; " << key << " = " << cfg.opt_serialize("filament_colour") << "\n";
+            // NEOTKO_VNOZZLE_TAG — virtual nozzles: the engine sliced with the physical nozzles,
+            // but the printer must keep reading the declared ones (Moonraker turns this line into
+            // NOZZLE_DIAMETER_LIST, and the U1 firmware rejects a list that differs from what it
+            // was told is mounted). The physical list goes on its own line for the record.
+            else if (key == "nozzle_diameter" && cfg.opt_bool("neotko_vnozzle_enabled") &&
+                     cfg.has("neotko_vnozzle_declared") && !cfg.option<ConfigOptionFloats>("neotko_vnozzle_declared")->values.empty()) {
+                ss << "; " << key << " = " << cfg.opt_serialize("neotko_vnozzle_declared") << "\n";
+                ss << "; neotko_virtual_nozzles = " << cfg.opt_serialize("nozzle_diameter") << "\n";
+            }
             else
                 ss << "; " << key << " = " << serialize_gcode_config_option(cfg, key) << "\n";
         }
@@ -9319,6 +9340,9 @@ std::string GCode::extrude_perimeters(const Print&                              
             if (!should_print)
                 continue;
 
+            // Optional private extension; always false in the public build.
+            if (NEOTKO_PRIVATE_EMIT_PERIMETERS(region.perimeters, gcode))
+                continue;
             for (const ExtrusionEntity* ee : region.perimeters)
                 gcode += this->extrude_entity(*ee, "perimeter", -1., region.perimeters);
         }
@@ -11368,5 +11392,12 @@ void GCode::ObjectByExtruder::Island::Region::append(const Type                 
 
 // Index into std::vector<LayerToPrint>, which contains Object and Support layers for the current print_z, collected for
 // a single object, or for possibly multiple objects with multiple instances.
+
+// NEOTKO_VNOZZLE_TAG — see GCode.hpp.
+bool GCode::neotko_vn_first_band(const Layer &l) const
+{
+    return m_config.neotko_vnozzle_enabled.value && l.id() > 0 && !m_config.neotko_vnozzle_first_layer.values.empty() &&
+           l.print_z <= m_config.initial_layer_print_height.value + EPSILON;
+}
 
 } // namespace Slic3r

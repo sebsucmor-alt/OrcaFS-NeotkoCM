@@ -1503,6 +1503,11 @@ struct ResamplePlanner
 
 void TriangleSelector::resample(const std::function<SampledState(const Vec3f &)> &sampler, float edge_limit, const std::vector<bool> *skip)
 {
+    resample_facets([&sampler](const Vec3f &pt, int) { return sampler(pt); }, edge_limit, skip);
+}
+
+void TriangleSelector::resample_facets(const std::function<SampledState(const Vec3f &, int)> &facet_sampler, float edge_limit, const std::vector<bool> *skip)
+{
     reset();
     set_edge_limit(edge_limit);
 
@@ -1517,6 +1522,7 @@ void TriangleSelector::resample(const std::function<SampledState(const Vec3f &)>
             }
             const std::array<int, 3> &vi = m_triangles[facet_idx].verts_idxs;
             const Vec3f a = m_vertices[vi[0]].v, b = m_vertices[vi[1]].v, c = m_vertices[vi[2]].v;
+            const std::function<SampledState(const Vec3f &)> sampler = [&facet_sampler, facet_idx](const Vec3f &pt) { return facet_sampler(pt, facet_idx); };
             ResamplePlanner planner{ sampler, m_edge_limit_sqr, plans[facet_idx] };
             planner.run(a, b, c, sampler(a), sampler(b), sampler(c), 0);
         }

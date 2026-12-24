@@ -1,7 +1,9 @@
 #include "libslic3r/libslic3r.h"
 #include "libslic3r/NeoDebug.hpp" // NEOTKO_LIBREMODE_TAG s228 DEBUG — _render_objects Prepare-tab trace
 #include "GLCanvas3D.hpp"
+#include "NeotkoBedNozzleExtras.hpp"   // NEOTKO_VNOZZLE_TAG — post-slice note
 #include "slic3r/GUI/Gizmos/GLGizmoSupportZones.hpp" // NEOTKO_SUPPORTZONES_TAG s344g
+#include "slic3r/GUI/Gizmos/GLGizmoSurfaceCut.hpp" // NEOTKO_SURFACECUT_TAG
 
 #include <igl/unproject.h>
 
@@ -3702,6 +3704,7 @@ void GLCanvas3D::load_gcode_preview(const GCodeProcessorResult& gcode_result, co
         _set_warning_notification_if_needed(EWarning::GCodeConflict);
         // NEOTKO_SPIRALGUARD_TAG — the measured verdict on spiral lifts, from the gcode we just loaded.
         _set_spiral_lift_notification(gcode_result);
+        neotko_vnozzle_notify();   // NEOTKO_VNOZZLE_TAG
     }
 
     m_gcode_viewer.refresh(gcode_result, str_tool_colors);
@@ -4034,6 +4037,10 @@ void GLCanvas3D::on_char(wxKeyEvent& evt)
                 m_dirty = true;
                 break;
             }   // NEOTKO_VECTORBRUSH_TAG: the unsaved stroke goes back, not the saved decal
+            if (auto *sc = dynamic_cast<GLGizmoSurfaceCut *>(m_gizmos.get_current()); sc != nullptr && sc->local_undo()) {
+                m_dirty = true;
+                break;
+            }   // NEOTKO_SURFACECUT_TAG: its last step, before the project's
             if (m_canvas_type == CanvasView3D || m_canvas_type == CanvasAssembleView) {
                 post_event(SimpleEvent(EVT_GLCANVAS_UNDO));
             }
@@ -5551,7 +5558,8 @@ void GLCanvas3D::on_mouse(wxMouseEvent& evt)
         }
         else if (evt.LeftUp() && !m_mouse.ignore_left_up && !m_mouse.dragging && m_hover_volume_idxs.empty() && m_hover_plate_idxs.empty() && !is_layers_editing_enabled()) {
             // deselect and propagate event through callback
-            if (!evt.ShiftDown() && (!any_gizmo_active || !evt.CmdDown()) && m_picking_enabled)
+            if (!evt.ShiftDown() && (!any_gizmo_active || !evt.CmdDown()) && m_picking_enabled &&
+                m_gizmos.get_current_type() != GLGizmosManager::SurfaceCut) // NEOTKO_SURFACECUT_TAG: a click off the object must not drop a curve half drawn
                 deselect_all();
         }
         //BBS Select plate in this 3D canvas.
@@ -5561,7 +5569,7 @@ void GLCanvas3D::on_mouse(wxMouseEvent& evt)
                 wxGetApp().plater()->select_plate_by_hover_id(hover_idx);
                 //wxGetApp().plater()->get_partplate_list().select_plate_view();
                 //deselect all the objects
-                if (m_gizmos.get_current_type() != GLGizmosManager::MeshBoolean && m_hover_volume_idxs.empty())
+                if (m_gizmos.get_current_type() != GLGizmosManager::MeshBoolean && m_gizmos.get_current_type() != GLGizmosManager::SurfaceCut && m_hover_volume_idxs.empty())
                     deselect_all();
         }
         else if (evt.RightUp() && !is_layers_editing_enabled()) {

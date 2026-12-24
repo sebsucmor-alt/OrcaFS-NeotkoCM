@@ -154,6 +154,8 @@ public:
     void update_all_preset_comboboxes(bool reload_printer_view = true);
     //void update_partplate(PartPlateList& list);
     void update_presets(Slic3r::Preset::Type preset_type);
+    // NEOTKO_VNOZZLE_TAG — refresh the «Bed and Nozzle Extras» button and the «Virtual nozzles ON» line.
+    void neotko_refresh_extras();
     //BBS
     void update_presets_from_to(Slic3r::Preset::Type preset_type, std::string from, std::string to);
 

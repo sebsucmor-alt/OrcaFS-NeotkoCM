@@ -1,4 +1,5 @@
 #include "MainFrame.hpp"
+#include "NeotkoBedNozzleExtras.hpp"   // NEOTKO_VNOZZLE_TAG — close the panel when leaving the plater
 
 #include <wx/panel.h>
 #include <wx/notebook.h>
@@ -1152,6 +1153,9 @@ void MainFrame::init_tabpanel() {
         int sel = m_tabpanel->GetSelection();
         //wxString page_text = m_tabpanel->GetPageText(sel);
         m_last_selected_tab = m_tabpanel->GetSelection();
+        // NEOTKO_VNOZZLE_TAG — the floating Bed and Nozzle Extras panel belongs to Prepare / Preview.
+        if (panel != m_plater)
+            neotko_close_bed_nozzle_extras();
         if (panel == m_plater) {
             if (sel == tp3DEditor) {
                 if (!m_plater || !m_plater->is_view3D_shown())

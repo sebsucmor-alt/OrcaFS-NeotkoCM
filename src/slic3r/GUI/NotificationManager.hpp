@@ -155,6 +155,9 @@ enum class NotificationType
 	// it can be closed by type before each push: the text carries counts, and plater warnings are
 	// closed by matching their text, which would leave a stale copy behind on every reslice.
 	NeotkoSpiralLift,
+	// NEOTKO_VNOZZLE_TAG — post-slice note on the virtual nozzles in use (what changed, why the
+	// header keeps the declared size). Closed by type before each push.
+	NeotkoVirtualNozzles,
 };
 
 class NotificationManager

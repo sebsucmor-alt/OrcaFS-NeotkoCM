@@ -6,6 +6,7 @@
 #include "TriangleSelector.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -36,7 +37,8 @@ int effective_filament(const ModelVolume &volume)
 
 bool has_painting(const ModelVolume &volume)
 {
-    return volume.is_fdm_support_painted() || volume.is_seam_painted() || volume.is_mm_painted() || volume.is_fuzzy_skin_painted();
+    return volume.is_fdm_support_painted() || volume.is_seam_painted() || volume.is_mm_painted() || volume.is_fuzzy_skin_painted() ||
+           ! volume.colorstitch_paint_facets.empty() || ! volume.texture_bump_paint_facets.empty();
 }
 
 bool worth_transferring(const std::vector<Source> &sources)
@@ -71,7 +73,78 @@ using Layer = FacetsAnnotation ModelVolume::*;
 // input goes.
 const Layer COLOUR_LAYER = &ModelVolume::mmu_segmentation_facets;
 const Layer LAYERS[]     = { &ModelVolume::supported_facets, &ModelVolume::seam_facets,
-                             &ModelVolume::mmu_segmentation_facets, &ModelVolume::fuzzy_skin_facets };
+                             &ModelVolume::mmu_segmentation_facets, &ModelVolume::fuzzy_skin_facets,
+                             &ModelVolume::colorstitch_paint_facets, &ModelVolume::texture_bump_paint_facets };
+
+// The last two do not paint with filaments but with slots: a table in the volume says what each slot is (a recipe, a zone), and a
+// fingerprint of those contents makes Print::apply see a change.
+constexpr int SLOTS = ModelVolume::COLORSTITCH_SLOT_COUNT;
+int      *slot_table(ModelVolume &v, const Layer layer)
+{
+    return layer == &ModelVolume::colorstitch_paint_facets ? v.colorstitch_slot_to_profile_id :
+           layer == &ModelVolume::texture_bump_paint_facets ? v.texture_bump_slot_to_zone_id : nullptr;
+}
+const int *slot_table(const ModelVolume &v, const Layer layer) { return slot_table(const_cast<ModelVolume &>(v), layer); }
+uint64_t &slot_fingerprint(ModelVolume &v, const Layer layer)
+{
+    return layer == &ModelVolume::colorstitch_paint_facets ? v.colorstitch_profiles_fingerprint : v.texture_bump_zones_fingerprint;
+}
+void copy_slots(const ModelVolume &from, ModelVolume &to, const Layer layer)
+{
+    if (slot_table(to, layer) == nullptr || &from == &to)
+        return;
+    std::copy(slot_table(from, layer), slot_table(from, layer) + SLOTS, slot_table(to, layer));
+    slot_fingerprint(to, layer) = slot_fingerprint(const_cast<ModelVolume &>(from), layer);
+}
+void clear_slots(ModelVolume &v, const Layer layer)
+{
+    if (int *t = slot_table(v, layer)) {
+        std::fill(t, t + SLOTS, 0);
+        slot_fingerprint(v, layer) = 0;
+    }
+}
+
+// Which slot of the target each slot of each source becomes. A slot keeps its number unless that number already means something
+// else, in the target or in another part of its object. No free slot left (254 different ones): 0, unpainted.
+std::vector<std::array<int, SLOTS>> match_slots(const std::vector<Source> &sources, ModelVolume &target, const Layer layer)
+{
+    std::vector<std::array<int, SLOTS>> map(sources.size());
+    int  out[SLOTS] = { 0 };
+    std::vector<const int *> others;
+    if (const ModelObject *object = target.get_object())
+        for (const ModelVolume *v : object->volumes)
+            if (v != &target && ! (v->*layer).empty())
+                others.push_back(slot_table(*v, layer));
+    auto fits = [&](int slot, int id) {
+        if (out[slot] != 0 && out[slot] != id)
+            return false;
+        return std::all_of(others.begin(), others.end(), [&](const int *t) { return t[slot] == 0 || t[slot] == id; });
+    };
+    uint64_t fingerprint = 0;
+    size_t   used_sources = 0;
+    for (size_t i = 0; i < sources.size(); ++i) {
+        map[i].fill(0);
+        const ModelVolume &v = *sources[i].volume;
+        if (sources[i].cutter || (v.*layer).empty())
+            continue;
+        const int *table = slot_table(v, layer);
+        for (int s = 1; s < SLOTS; ++s) {
+            if (table[s] == 0 || ! (v.*layer).has_facets(v, EnforcerBlockerType(s)))
+                continue;
+            const int id = table[s];
+            int       to = fits(s, id) ? s : 0;
+            for (int k = 1; k < SLOTS && to == 0; ++k) if (out[k] == id && fits(k, id)) to = k;
+            for (int k = 1; k < SLOTS && to == 0; ++k) if (out[k] == 0 && fits(k, id)) to = k;
+            if (to != 0) out[to] = id;
+            map[i][s] = to;
+        }
+        const uint64_t f = slot_fingerprint(const_cast<ModelVolume &>(v), layer);
+        fingerprint = used_sources++ == 0 ? f : fingerprint * 1099511628211ull ^ f;
+    }
+    std::copy(out, out + SLOTS, slot_table(target, layer));
+    slot_fingerprint(target, layer) = fingerprint;
+    return map;
+}
 
 struct PreparedSource
 {
@@ -175,10 +248,22 @@ Stats Transfer::to(ModelVolume &target, const Transform3d &target_to_world, int 
     // The result's skin lies on the skin of the sources (the boolean only nudges vertices a few
     // microns). Anything farther than this has no source and stays unpainted.
     const float         max_dist = std::max({ 0.05f, float(bbox.size().norm()) * 1e-3f, reach });
-    // How far off a remembered source facet a point may lie and still take it without a search
-    // (NEOTKO_REMESH_TAG: a remeshed skin never lies exactly on the old one).
-    const float         hint_tol = std::max(tie, reach);
+    // How far off a remembered source facet a point may lie and still take it without a search. NEVER `reach` (it was, until
+    // 22-dic-2026): on a skin that moved, a point of a side wall lies within `reach` of the plane of the top, and its foot falls on
+    // the very edge of it, so the wall took the colour of the top here and there, depending on what each thread had looked up
+    // before (the ragged paint round a deep texture). Off the old skin the nearest facet has to be searched for.
+    const float         hint_tol = tie;
     const Transform3f   t2w  = target_to_world.cast<float>();
+    // The way each facet of the target looks: two faces of a source meet on an edge, and a point there is on both.
+    const indexed_triangle_set &target_its = target.mesh().its;
+    std::vector<Vec3f>  facing(target_its.indices.size());
+    for (size_t i = 0; i < facing.size(); ++i) {
+        const auto &f = target_its.indices[i];
+        const Vec3f a = t2w * target_its.vertices[f[0]];
+        facing[i] = (t2w * target_its.vertices[f[1]] - a).cross(t2w * target_its.vertices[f[2]] - a).normalized();
+    }
+    if (target_to_world.linear().determinant() < 0.)
+        for (Vec3f &n : facing) n = -n;
     const float         world_to_target_area = 1.f / float(std::pow(std::abs(target_to_world.linear().determinant()), 2. / 3.));
 
     // The sampler runs in parallel (TriangleSelector::resample): everything it touches is read
@@ -293,13 +378,55 @@ Stats Transfer::to(ModelVolume &target, const Transform3d &target_to_world, int 
         return true;
     };
 
-    auto closest = [&](const Vec3f &target_pt) {
+    auto facet_normal = [&](int src, int facet) {
+        const PreparedSource              &p = prepared[src];
+        const stl_triangle_vertex_indices &f = p.world_its.indices[facet];
+        const Vec3f n = (p.world_its.vertices[f[1]] - p.world_its.vertices[f[0]]).cross(p.world_its.vertices[f[2]] - p.world_its.vertices[f[0]]).normalized();
+        return p.src->to_world.linear().determinant() < 0. ? Vec3f(-n) : n;
+    };
+    // The nearest point of a facet (world).
+    auto on_triangle = [&](int src, int facet, const Vec3f &p) {
+        const PreparedSource              &ps = prepared[src];
+        const stl_triangle_vertex_indices &f  = ps.world_its.indices[facet];
+        const Vec3f a = ps.world_its.vertices[f[0]], b = ps.world_its.vertices[f[1]], c = ps.world_its.vertices[f[2]];
+        return Vec3f(AABBTreeIndirect::detail::closest_point_to_triangle<Vec3f>(p, a, b, c));
+    };
+    // A hit on (or by) an edge: if a face across an edge or a corner is as near and looks where the target facet looks, it is meant.
+    auto face_it = [&](Hit &hit, const Vec3f &world, const Vec3f &look, float d, float slack) {
+        const PreparedSource &p = prepared[hit.source];
+        float best = facet_normal(hit.source, hit.facet).dot(look);
+        if (best > 0.7f)
+            return;
+        int seen[13], n_seen = 0;
+        seen[n_seen++] = hit.facet;
+        for (int k = 0; k < n_seen && n_seen < 10; ++k)
+            for (int e = 0; e < 3 && n_seen < 13; ++e) {
+                const int nb = p.neighbors[seen[k]](e);
+                if (nb < 0 || std::find(seen, seen + n_seen, nb) != seen + n_seen)
+                    continue;
+                seen[n_seen++] = nb;
+            }
+        for (int k = 1; k < n_seen; ++k) {
+            const float dot = facet_normal(hit.source, seen[k]).dot(look);
+            if (dot < best + 0.2f)
+                continue;
+            const Vec3f at = on_triangle(hit.source, seen[k], world);
+            if ((at - world).norm() > d + slack)
+                continue;
+            best      = dot;
+            hit.facet = seen[k];
+            hit.local = p.to_local * at;
+        }
+    };
+    auto closest = [&](const Vec3f &target_pt, int target_facet) {
         ++samples.local();
         const Vec3f world = t2w * target_pt;
         Hit         best;
         float       best_d = 0.f;
-        if (on_hint(world, best, best_d))
+        if (on_hint(world, best, best_d)) {
+            face_it(best, world, facing[target_facet], best_d, tie);
             return best;
+        }
         ++searches.local();
         best_d = std::numeric_limits<float>::max();
         for (size_t i = 0; i < prepared.size(); ++i) {
@@ -318,8 +445,10 @@ Stats Transfer::to(ModelVolume &target, const Transform3d &target_to_world, int 
         }
         if (best.source >= 0 && best_d > max_dist)
             best.source = -1;
-        if (best.source >= 0)
+        if (best.source >= 0) {
+            face_it(best, world, facing[target_facet], best_d, std::max(tie, 0.15f * reach));
             hint = HintCache{ &prepared, this_call, best.source, best.facet };
+        }
         return best;
     };
 
@@ -348,28 +477,42 @@ Stats Transfer::to(ModelVolume &target, const Transform3d &target_to_world, int 
                 anything = true;
         if (! anything) {
             (target.*layer).reset();
+            clear_slots(target, layer);
             continue;
         }
+        // Recipes and zones: what each slot of a source is called in the target.
+        const bool slots = slot_table(target, layer) != nullptr;
+        std::vector<std::array<int, SLOTS>> slot_map;
+        if (slots)
+            slot_map = match_slots(sources, target, layer);
+        // A facet copied bit by bit keeps its slot numbers: only if they did not change.
+        const std::vector<int> *layer_map = facet_map;
+        if (slots && layer_map)
+            for (int s = 1; s < SLOTS && layer_map; ++s)
+                if (slot_map[0][s] != 0 && slot_map[0][s] != s)
+                    layer_map = nullptr;
 
         const auto       t_resample = std::chrono::steady_clock::now();
         TriangleSelector selector(target.mesh());
-        selector.resample([&](const Vec3f &pt) {
+        selector.resample_facets([&](const Vec3f &pt, int target_facet) {
             TriangleSelector::SampledState out;
-            const Hit hit = closest(pt);
+            const Hit hit = closest(pt, target_facet);
             if (hit.source < 0 || sources[hit.source].cutter)
                 return out;
             if (selectors[hit.source]) {
                 out.state = selectors[hit.source]->leaf_state_at(hit.facet, hit.local, &out.leaf_area);
                 out.leaf_area *= prepared[hit.source].area_to_world * world_to_target_area;
             }
+            if (slots && out.state != EnforcerBlockerType::NONE)
+                out.state = int(out.state) < SLOTS ? EnforcerBlockerType(slot_map[hit.source][int(out.state)]) : EnforcerBlockerType::NONE;
             if (colour && out.state == EnforcerBlockerType::NONE && sources[hit.source].filament != base_filament)
                 out.state = EnforcerBlockerType(sources[hit.source].filament);
             return out;
-        }, EDGE_LIMIT, facet_map ? &copied : nullptr);
+        }, EDGE_LIMIT, layer_map ? &copied : nullptr);
         stats.resample_ms += ms_since(t_resample);
 
         const auto t_store = std::chrono::steady_clock::now();
-        if (facet_map) {
+        if (layer_map) {
             // Splice: copied facets take the source's bits, the others the resampled ones.
             const FacetsAnnotation &from = sources.front().volume->*layer;
             const TriangleSelector::TriangleSplittingData resampled = selector.serialize();
@@ -471,8 +614,10 @@ bool copy_painting(const ModelVolume &source, ModelVolume &target, const std::ve
         FacetsAnnotation       &to   = target.*layer;
         if (from.empty()) {
             to.reset();
+            clear_slots(target, layer);
             continue;
         }
+        copy_slots(source, target, layer);
         // Where the bits of each source facet are: from its start to the start of the next one.
         const TriangleSelector::TriangleSplittingData &data = from.get_data();
         const std::unordered_map<int, std::pair<int, int>> bits = bits_by_facet(data); // source facet -> [begin, end)
@@ -494,6 +639,67 @@ bool copy_painting(const ModelVolume &source, ModelVolume &target, const std::ve
         to.set(selector);
     }
     return true;
+}
+
+bool transfer_displaced(const std::vector<Source> &sources, ModelVolume &target, const indexed_triangle_set &flat, const Transform3d &flat_to_world,
+                        int base_filament)
+{
+    const std::vector<stl_triangle_vertex_indices> &faces = target.mesh().its.indices;
+    if (flat.indices.size() != faces.size() || ! std::equal(faces.begin(), faces.end(), flat.indices.begin()))
+        return false;
+    // Painted where the corners were, on a volume of its own; the split of each facet is kept in its own corners, so it holds
+    // wherever they go.
+    Model        tmp;
+    ModelVolume *still = tmp.add_object()->add_volume(TriangleMesh(flat), ModelVolumeType::MODEL_PART, false);
+    still->set_transformation(Transform3d::Identity());
+    if (still->mesh().its.indices.size() != faces.size())
+        return false;
+    Transfer(sources).to(*still, flat_to_world, base_filament);
+    for (const Layer layer : LAYERS) {
+        if ((still->*layer).empty()) {
+            (target.*layer).reset();
+            clear_slots(target, layer);
+            continue;
+        }
+        TriangleSelector selector(target.mesh());
+        selector.deserialize((still->*layer).get_data(), false);
+        (target.*layer).set(selector);
+        copy_slots(*still, target, layer);
+    }
+    return true;
+}
+
+void unify_slots(ModelObject &object)
+{
+    for (const Layer layer : { Layer(&ModelVolume::colorstitch_paint_facets), Layer(&ModelVolume::texture_bump_paint_facets) }) {
+        int meaning[SLOTS] = { 0 };
+        for (ModelVolume *v : object.volumes) {
+            if ((v->*layer).empty())
+                continue;
+            int *table = slot_table(*v, layer);
+            EnforcerBlockerStateMap map;
+            for (size_t i = 0; i < map.size(); ++i) map[i] = EnforcerBlockerType(i);
+            int  now[SLOTS] = { 0 };
+            bool moved      = false;
+            for (int s = 1; s < SLOTS; ++s) {
+                if (table[s] == 0)
+                    continue;
+                int to = meaning[s] == 0 || meaning[s] == table[s] ? s : 0;
+                for (int k = 1; k < SLOTS && to == 0; ++k) if (meaning[k] == table[s]) to = k;
+                // a free number: not one this volume still uses for something else
+                for (int k = 1; k < SLOTS && to == 0; ++k) if (meaning[k] == 0 && table[k] == 0) to = k;
+                if (to == 0) to = s;   // 254 different ones: as it was
+                if (meaning[to] == 0) meaning[to] = table[s];
+                now[to] = table[s];
+                map[s]  = EnforcerBlockerType(to);
+                moved   = moved || to != s;
+            }
+            if (moved) {
+                (v->*layer).remap_enforcer_block_types(*v, EnforcerBlockerType::ExtruderMax, map);
+                std::copy(now, now + SLOTS, table);
+            }
+        }
+    }
 }
 
 void set_mesh_keep_painting(ModelVolume &volume, TriangleMesh &&mesh, float reach)

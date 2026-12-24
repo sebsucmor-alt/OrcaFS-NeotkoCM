@@ -200,7 +200,7 @@
       <tbody>
         <tr><td>Height, Height per colour</td><td>How far the part rises. The general Height scales all the colours.</td></tr>
         <tr><td>Raise / Engrave / Off</td><td>Per colour. Engrave makes one negative part per decal, with a step where two depths meet.</td></tr>
-        <tr><td>Edge, Falloff</td><td>Flat, Chamfer or Round, and how soft. The edge follows the SVG exactly, so small text slices clean.</td></tr>
+        <tr><td>Edge, Falloff</td><td>Flat, Chamfer or Round, and how soft. The edge follows the SVG exactly, so small text slices clean. Since 2.5.2 the top is built from the drawing too, with <a href="surface.html#clean">no teeth on the ridges</a> and far fewer triangles.</td></tr>
         <tr><td>Surface smooth</td><td>Default 0.2 mm. Fills the grooves and sinks the bumps under the part, so the top doesn't copy every vein of the surface. The top always stays at least 0.4 mm over the real surface.</td></tr>
         <tr><td>Anchor raise to engrave</td><td>A raised colour inside an engrave goes down to the bottom of the hole instead of floating.</td></tr>
         <tr><td>Apply all engraves</td><td>Cuts every engrave into the object at once. If the fast boolean fails a slower one takes over, and a volume check makes sure nothing loses more than the engraves.</td></tr>
@@ -305,12 +305,12 @@
     </ul>
 
     <nav class="pager">
-      <a href="construct.html"><small>Previous</small><b>← Build &amp; fix</b></a>
+      <a href="cut.html"><small>Previous</small><b>← Surface Cut</b></a>
       <a class="is-next" href="primitives.html"><small>Next</small><b>Primitive Generator →</b></a>
     </nav>
 
     <p class="small muted">Covers the painter's Vector Brush, brush effects, Clay Tool and Draw on surface, release 2.5.0
-      (<code>NEOTKOCM_RELEASE_2_50.md</code>). Quill by Gabriel Suchowolski (microbians), MIT.</p>
+      (<code>NEOTKOCM_RELEASE_2_50.md</code>), and the clean Clay mesh, release 2.5.2 (<code>NEOTKOCM_RELEASE_2_52.md</code>). Quill by Gabriel Suchowolski (microbians), MIT.</p>
   </main>
 </div>
 </div>

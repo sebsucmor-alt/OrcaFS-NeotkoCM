@@ -55,9 +55,9 @@
     <p class="eyebrow">§8 · §13 · §14 · §26 — Structure</p>
     <h1>Walls</h1>
     <p class="lede">
-      Four separate things about the outside of a print: which engine generates the wall paths, a
+      Five separate things about the walls of a print: which engine generates the wall paths, a
       second engine that plans them as strokes for lettering, how precisely you can paint on them,
-      and an experiment in interlocking layers without ever moving Z.
+      an experiment in interlocking layers without ever moving Z, and a different number of walls inside and outside.
     </p>
 
     <!-- ================================================================= -->
@@ -486,6 +486,25 @@
       composition, so if either is active on the same wall NeoStitch skips that wall instead of
       stacking effects. And a cascade to neighbouring walls, so an interior wall follows the
       perturbed contour instead of keeping its original offset, is designed but not implemented.
+    </p>
+
+    <!-- ================================================================= -->
+    <h2 id="innerfaces" data-short="Walls on inner faces">Walls on inner faces <span class="badge badge--ver badge--plain" style="font-size:.62rem;vertical-align:middle">2.5.2</span></h2>
+    <p>
+      A hollow vase does not need the same walls inside and outside, and there was one number for both.
+      <b>Strength › Walls › Walls on inner faces</b> sets the number for the inside, also per object and per part.
+      0 means the same as <b>Wall loops</b>. It works with Classic walls.
+    </p>
+    <table>
+      <thead><tr><th>One bowl</th><th>Filament</th><th>Time</th></tr></thead>
+      <tbody>
+        <tr><td>3 walls outside, 3 inside</td><td>173 g</td><td>9 h 35 min</td></tr>
+        <tr><td><b>3 outside, 1 inside</b></td><td>137 g</td><td>8 h 45 min</td></tr>
+      </tbody>
+    </table>
+    <p class="small">
+      Inside means every hole of the layer, screw holes too. A cup sliced as one solid with no infill has no inside
+      face, and an opening through the side joins inside and outside, so there it does nothing.
     </p>
 
     <!-- ================================================================= -->

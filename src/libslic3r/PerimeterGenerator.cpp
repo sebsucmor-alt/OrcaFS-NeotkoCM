@@ -614,6 +614,21 @@ static ExtrusionEntityCollection traverse_extrusions(const PerimeterGenerator& p
     return extrusion_coll;
 }
 
+SolidContinuity::WallMode PerimeterGenerator::solid_continuity_mode(const ExPolygon &island) const
+{
+    using SolidContinuity::WallMode;
+    if (this->solid_continuity == WallMode::Stock || this->upper_slices == nullptr ||
+        (this->solid_continuity_blockers != nullptr && SolidContinuity::touches(island, *this->solid_continuity_blockers)))
+        return WallMode::Stock;
+    if (this->solid_continuity == WallMode::NormalWalls)
+        return WallMode::NormalWalls;
+    const coord_t ext_width = this->ext_perimeter_flow.scaled_width();
+    ExPolygons    visible   = diff_ex(offset_ex(island, -float(ext_width)), *this->upper_slices);
+    if (this->lower_slices != nullptr)
+        visible = intersection_ex(visible, *this->lower_slices); // bridges keep their walls
+    return offset_ex(visible, -0.25f * float(ext_width)).empty() ? WallMode::NormalWalls : WallMode::Listed;
+}
+
 void PerimeterGenerator::split_top_surfaces(const ExPolygons &orig_polygons, ExPolygons &top_fills,
                                             ExPolygons &non_top_polygons, ExPolygons &fill_clip) const {
     // other perimeters
@@ -1291,22 +1306,94 @@ void PerimeterGenerator::process_classic()
         // Set the topmost layer to be one wall
         if (loop_number > 0 && config->only_one_wall_top && this->upper_slices == nullptr)
             loop_number = 0;
+        // NEOTKO_SOLID_CONTINUITY_TAG
+        const SolidContinuity::WallMode continuity = loop_number > 0 && config->only_one_wall_top ?
+            this->solid_continuity_mode(surface.expolygon) : SolidContinuity::WallMode::Stock;
+        if (continuity == SolidContinuity::WallMode::Listed)
+            loop_number = 0;
         // NEOTKO_TEXTUREBUMP_TAG — no forced minimum wall count here: texture bump is disabled on
         // the Classic path entirely (see process_classic() comment above), and this function also
         // serves as NeoArachne's outer pass, which needs wall_loops to stay exactly as requested
         // (usually 1) regardless of texture bump.
+
+        // NEOTKO_FACEWALLS_TAG 22-dic — «Walls on inner faces» (docs/WIP/ZONAS_MUROS/ZONAS_MUROS.md). Los muros que tienen las dos
+        // caras (fw_common, 0-indexado) salen del bucle de siempre. Los de más son curvas a distancia fija SÓLO de la cara que
+        // los pide y se cortan al llegar a la banda de la otra. Se decide aquí, antes del relleno: no hay muros de frontera.
+        const int  fw_ask    = this->config->inner_face_wall_loops.value;
+        const bool fw_on     = fw_ask > 0 && loop_number >= 0 && fw_ask != this->config->wall_loops.value && !m_spiral_vase && !surface.expolygon.holes.empty() &&
+                               !(this->layer_id == object_config->raft_layers && this->config->only_one_wall_first_layer) &&
+                               !(config->only_one_wall_top && this->upper_slices == nullptr) && continuity != SolidContinuity::WallMode::Listed;
+        const int  fw_holes  = fw_on ? fw_ask + surface.extra_perimeters - 1 : loop_number;
+        const bool fw_outer_more = loop_number > fw_holes;           // ¿los de más son de fuera?
+        const int  fw_common = std::min(loop_number, fw_holes);
+        loop_number          = std::max(loop_number, fw_holes);
+        ExPolygons              fw_grow;                             // región que se va encogiendo (fuera) o creciendo (agujeros), sin mirar la otra cara
+        Polygons                fw_frozen;                           // último muro de la cara que ya terminó (relleno, en su línea central)
+        Polygons                fw_removed;                          // lo que quitó «only one wall on top surfaces»
+        std::vector<Polylines>  fw_open;                             // muros de más cortados: tramos abiertos por profundidad
 
         ExPolygons last        = union_ex(surface.expolygon.simplify_p(surface_simplify_resolution));
         ExPolygons gaps;
         ExPolygons top_fills;
         ExPolygons fill_clip;
         if (loop_number >= 0) {
+            fw_open.resize(size_t(loop_number) + 1);
             // In case no perimeters are to be generated, loop_number will equal to -1.
             std::vector<PerimeterGeneratorLoops> contours(loop_number+1);    // depth => loops
             std::vector<PerimeterGeneratorLoops> holes(loop_number+1);       // depth => loops
             ThickPolylines thin_walls;
             // we loop one time more than needed in order to find gaps after the last perimeter was applied
             for (int i = 0;; ++ i) {  // outer loop is 0
+                // NEOTKO_FACEWALLS_TAG — muros de más de una sola cara.
+                if (fw_on && i > fw_common && i <= loop_number) {
+                    const coord_t d     = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
+                    const coord_t sq    = coord_t(min_spacing / 2. - 1.);
+                    // Centro a centro con el último muro de la otra cara, y lo que ocupa su media anchura.
+                    const coord_t clear = coord_t(0.9 * (fw_common == 0 ? ext_perimeter_spacing2 : perimeter_spacing));
+                    const coord_t half  = (fw_common == 0 ? ext_perimeter_spacing : perimeter_spacing) / 2;
+                    ExPolygons next = fw_outer_more ? offset2_ex(fw_grow, -float(d + sq), float(sq)) : offset2_ex(fw_grow, float(d + sq), -float(sq));
+                    // Franja que ocuparía este muro, y zona que ya es de la otra cara.
+                    ExPolygons band = fw_outer_more ? diff_ex(offset_ex(fw_grow, -float(0.5 * d)), offset_ex(next, -float(0.5 * d))) :
+                                                      diff_ex(offset_ex(next, float(0.5 * d)), offset_ex(fw_grow, float(0.5 * d)));
+                    Polygons   lines = to_polygons(next);
+                    Polygons   kept_loops;
+                    for (Polygon &pg : lines) {
+                        Polylines pieces = fw_outer_more ? diff_pl(Polygons{pg}, offset(fw_frozen, float(clear))) : intersection_pl(Polygons{pg}, offset(fw_frozen, -float(clear)));
+                        if (!fw_removed.empty())
+                            pieces = diff_pl(pieces, fw_removed);
+                        double len = 0.;
+                        for (const Polyline &pl : pieces) len += pl.length();
+                        if (len > pg.length() - 10. * SCALED_EPSILON) {
+                            // Entero: vuelta cerrada normal. El borde de un hueco que crece es un muro de agujero.
+                            const bool contour = fw_outer_more ? pg.is_counter_clockwise() : pg.is_clockwise();
+                            Polygon    q       = pg;
+                            if (contour) { q.make_counter_clockwise(); contours[i].emplace_back(q, i, true); }
+                            else         { q.make_clockwise();         holes[i].emplace_back(q, i, false); }
+                            kept_loops.emplace_back(std::move(pg));
+                        } else
+                            for (Polyline &pl : pieces)
+                                if (pl.length() > 2. * perimeter_width)
+                                    fw_open[i].emplace_back(std::move(pl));
+                    }
+                    if (has_gap_fill) {
+                        // Lo que el muro cortado deja sin cubrir junto a la otra cara.
+                        ExPolygons left = fw_outer_more ? diff_ex(band, offset(fw_frozen, float(half))) : intersection_ex(band, offset(fw_frozen, -float(half)));
+                        if (!fw_removed.empty()) left = diff_ex(left, fw_removed);
+                        Polygons cover;
+                        for (const Polygon &pg : kept_loops) polygons_append(cover, offset(Polylines{pg.split_at_first_point()}, float(0.5 * d + 10)));
+                        if (!fw_open[i].empty()) polygons_append(cover, offset(fw_open[i], float(0.5 * d + 10)));
+                        append(gaps, diff_ex(left, cover));
+                    }
+                    fw_grow = std::move(next);
+                    // Región interior, medida a la línea central del último muro: el inset de más abajo quita su media anchura.
+                    const float fix = float(half - perimeter_spacing / 2);
+                    last = fw_outer_more ? diff_ex(fw_grow, offset(fw_frozen, fix)) : diff_ex(offset_ex(fw_frozen, -fix), fw_grow);
+                    if (!fw_removed.empty()) last = diff_ex(last, fw_removed);
+                    if (last.empty()) { loop_number = i; break; }
+                    if (i == loop_number && (!has_gap_fill || this->config->sparse_infill_density.value == 0))
+                        break;
+                    continue;
+                }
                 // Calculate next onion shell of perimeters.
                 ExPolygons offsets;
                 ExPolygons offsets_with_smaller_width;
@@ -1435,11 +1522,28 @@ void PerimeterGenerator::process_classic()
                 }
 
                 last = std::move(offsets);
+                // NEOTKO_FACEWALLS_TAG — la cara con menos muros termina aquí: se guarda su línea central.
+                if (fw_on && i == fw_common && fw_common < loop_number)
+                    for (const ExPolygon &ex : last) {
+                        if (fw_outer_more) for (const Polygon &h : ex.holes) { fw_frozen.emplace_back(h); fw_frozen.back().make_counter_clockwise(); }
+                        else               fw_frozen.emplace_back(ex.contour);
+                    }
+                const ExPolygons fw_before = fw_on && i == 0 && config->only_one_wall_top ? last : ExPolygons();
 
                 //BBS: refer to superslicer
                 //store surface for top infill if only_one_wall_top
-                if (i == 0 && i!=loop_number && config->only_one_wall_top && !surface.is_bridge() && this->upper_slices != NULL) {
+                if (i == 0 && i!=loop_number && config->only_one_wall_top && !surface.is_bridge() && this->upper_slices != NULL &&
+                    continuity == SolidContinuity::WallMode::Stock) {
                     this->split_top_surfaces(last, top_fills, last, fill_clip);
+                    if (fw_on) fw_removed = to_polygons(diff_ex(fw_before, last)); // NEOTKO_FACEWALLS_TAG
+                }
+                if (fw_on && i == fw_common && fw_common < loop_number) {
+                    // Punto de partida de los de más: sólo su cara, como si la otra no existiera.
+                    for (const ExPolygon &ex : last) {
+                        if (fw_outer_more) fw_grow.emplace_back(ex.contour);
+                        else for (const Polygon &h : ex.holes) { Polygon q = h; q.make_counter_clockwise(); fw_grow.emplace_back(std::move(q)); }
+                    }
+                    fw_grow = union_ex(fw_grow);
                 }
 
                 if (i == loop_number && (! has_gap_fill || this->config->sparse_infill_density.value == 0)) {
@@ -1518,6 +1622,19 @@ void PerimeterGenerator::process_classic()
                 reorient_perimeters(entities, steep_overhang_contour, steep_overhang_hole,
                                     // Reverse internal only if the wall direction is auto
                                     this->config->overhang_reverse_internal_only && wall_direction == WallDirection::Auto);
+            }
+
+            // NEOTKO_FACEWALLS_TAG — tramos abiertos de los muros de más: por dentro, antes que los demás.
+            {
+                ExtrusionEntitiesPtr fw_ents;
+                for (int d = int(fw_open.size()) - 1; d > 0; --d)
+                    for (Polyline &pl : fw_open[d]) {
+                        auto *path = new ExtrusionPath(erPerimeter, m_mm3_per_mm, this->perimeter_flow.width(), float(this->layer_height));
+                        path->polyline = std::move(pl);
+                        path->inset_idx = d;
+                        fw_ents.emplace_back(path);
+                    }
+                entities.entities.insert(entities.entities.begin(), fw_ents.begin(), fw_ents.end());
             }
 
             // if brim will be printed, reverse the order of perimeters so that
@@ -2240,6 +2357,12 @@ void PerimeterGenerator::process_arachne()
         const bool is_topmost_layer = (this->upper_slices == nullptr) ? true : false;
         if (is_topmost_layer && loop_number > 0 && config->only_one_wall_top)
             loop_number = 0;
+        // NEOTKO_SOLID_CONTINUITY_TAG
+        const SolidContinuity::WallMode continuity = loop_number > 0 && config->only_one_wall_top ?
+            this->solid_continuity_mode(surface.expolygon) : SolidContinuity::WallMode::Stock;
+        if (continuity == SolidContinuity::WallMode::Listed)
+            loop_number = 0;
+        const bool split_top = config->only_one_wall_top && continuity == SolidContinuity::WallMode::Stock;
         // NEOTKO_TEXTUREBUMP_TAG — Phase 2 (validated on real print, s178): with the position/width
         // blend in texture_bump_extrusion_line (Combined-style anchoring), the innermost wall stays
         // welded to infill even without a dedicated untouched middle wall, so 2 walls are enough —
@@ -2274,10 +2397,10 @@ void PerimeterGenerator::process_arachne()
         //PS: One wall top surface for Arachne
         ExPolygons top_expolygons;
         // Calculate how many inner loops remain when TopSurfaces is selected.
-        const int inner_loop_number = (config->only_one_wall_top && upper_slices != nullptr) ? loop_number - 1 : -1;
+        const int inner_loop_number = (split_top && upper_slices != nullptr) ? loop_number - 1 : -1;
 
         // Set one perimeter when TopSurfaces is selected.
-        if (config->only_one_wall_top && loop_number > 0)
+        if (split_top && loop_number > 0)
             loop_number = 0;
 
         Arachne::WallToolPathsParams input_params_tmp = input_params;

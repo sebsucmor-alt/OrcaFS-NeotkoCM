@@ -2622,7 +2622,7 @@ ModelObject* ObjectList::neotko_add_primitive_parts(std::vector<NeoPrimPart> par
 // NEOTKO_PRIMGEN_TAG_END
 
 // NEOTKO_CONSTRUCT_TAG_START s363
-ModelVolume* ObjectList::neotko_add_mesh_part(int obj_idx, TriangleMesh mesh_world, const std::string &name, bool negative, int extruder)
+ModelVolume* ObjectList::neotko_add_mesh_part(int obj_idx, TriangleMesh mesh_world, const std::string &name, bool negative, int extruder, const ModelVolume *like)
 {
     if (m_objects == nullptr || obj_idx < 0 || obj_idx >= (int)m_objects->size() || mesh_world.empty())
         return nullptr;
@@ -2636,6 +2636,18 @@ ModelVolume* ObjectList::neotko_add_mesh_part(int obj_idx, TriangleMesh mesh_wor
     const Transform3d placed = model_object.instances.front()->get_matrix().inverse() * new_volume->get_matrix();
     new_volume->set_transformation(placed);
     new_volume->name = name;
+    // 22-dic-2026 — the part it comes from, changed: with its own settings, and at its place in the object (where two parts
+    // overlap the order decides). It used to come out last and with the object's settings.
+    if (like != nullptr && !negative) {
+        new_volume->config.assign_config(like->config);
+        new_volume->neotko_print_rank = like->neotko_print_rank;
+        auto &vols = model_object.volumes;
+        const auto at = std::find(vols.begin(), vols.end(), like);
+        if (at != vols.end())
+            std::rotate(at + 1, vols.end() - 1, vols.end());
+        if (extruder < 0 && like->config.has("extruder"))
+            extruder = like->config.opt_int("extruder");
+    }
     // Set before the list rows are rebuilt below, or the list keeps showing the object's filament.
     const int extruder_id = extruder >= 0 ? extruder : (model_object.config.has("extruder") ? model_object.config.opt_int("extruder") : 0);
     if (!negative)
@@ -2991,9 +3003,10 @@ void ObjectList::split()
     // volume->split() renumbers triangles into new volumes, invalidating the old
     // per-facet paint indices. Warn up front rather than fix every code path.
     ModelObject* model_object_pre_split = (*m_objects)[obj_idx];
+    // 22-dic-2026: the recipes go with the pieces now (PaintTransfer), and the stickers belong to the object, which is the same.
     const bool had_paint    = ColorStitch::object_has_any_colorstitch_paint(model_object_pre_split);
     const bool had_stickers = ColorStitch::object_has_any_colorstitch_stickers(model_object_pre_split);
-    const bool had_sandwich_paint = had_paint || had_stickers;
+    const bool had_sandwich_paint = false;
     NEOTKO_LOG(PROFILE, "SPLIT_PARTS_WARN_CHECK obj='" << model_object_pre_split->name
         << "' volumes=" << model_object_pre_split->volumes.size()
         << " had_paint=" << had_paint << " had_stickers=" << had_stickers
@@ -3296,6 +3309,7 @@ void ObjectList::merge(bool to_multipart_object)
                 }
             }
             new_object->sort_volumes(true);
+            PaintTransfer::unify_slots(*new_object);   // 22-dic-2026: the same for the Texture Bump zones, which had no remap
 
             // NEOTKO_STICKER_TAG — merge Sandwich Stickers: transform is sticker-local(mm,z=0)->object
             // frame, so it needs the same instance transform baked into the volumes above (line ~2929)

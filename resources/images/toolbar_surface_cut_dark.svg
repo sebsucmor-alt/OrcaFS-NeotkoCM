@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- Surface Cut (NEOTKO_SURFACECUT_TAG 22-dic-2026): a head lifted off its neck along a curved cut, with its pin.
+       Fills only (nanosvg-safe); no pure black (RGB==0 is background for the icon recolor). -->
+  <path d="M20,3 C27,3 30,8 29,13 C28,17 26,18 26,20 C22,17 18,23 14,20 C14,18 12,17 11,13 C10,8 13,3 20,3 Z" style="fill:#c8d0d2"/>
+  <path d="M14,25 C18,28 22,22 26,25 C26,29 35,29 36,37 L4,37 C5,29 14,29 14,25 Z" style="fill:#8f989a"/>
+  <path d="M13,21.6 C18,25 22,19 27,21.6 L27,23.6 C22,21 18,27 13,23.6 Z" style="fill:#009688"/>
+</svg>

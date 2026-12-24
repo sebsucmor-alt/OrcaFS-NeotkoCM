@@ -583,11 +583,19 @@ enum NeoTowerType {
 #include "neotko_private/PrivateConfig.hpp"
 #else
 #define NEOTKO_PRIVATE_PRINT_CONFIG_OPTIONS
+#define NEOTKO_PRIVATE_REGION_CONFIG_OPTIONS
 #define NEOTKO_PRIVATE_TOWER_TYPE_KEY
 #define NEOTKO_PRIVATE_PRESET_KEYS
 #define NEOTKO_PRIVATE_TOWER_INVALIDATES(opt_key)
 #define NEOTKO_PRIVATE_TOWER_TAB_LINES(optgroup)
 #define NEOTKO_PRIVATE_TOWER_TOGGLE_LINES(config, is_private)
+#define NEOTKO_PRIVATE_SPECIAL_MODE_TAB_LINES(optgroup)
+#define NEOTKO_PRIVATE_SPECIAL_MODE_TOGGLE_LINES(config)
+#define NEOTKO_PRIVATE_SPECIAL_MODE_ON(cfg) false
+#define NEOTKO_PRIVATE_GCODE_MEMBERS
+#define NEOTKO_PRIVATE_EMIT_PERIMETERS(perimeters, gcode) false
+#define NEOTKO_PRIVATE_VALIDATE_PRINT
+#define NEOTKO_PRIVATE_WALLS_TAB_LINES(optgroup)
 #endif
 
 static std::string bed_type_to_gcode_string(const BedType type)
@@ -1399,7 +1407,10 @@ PRINT_CONFIG_CLASS_DEFINE(
     // Total number of perimeters.
     ((ConfigOptionInt, wall_loops))
     ((ConfigOptionBool, alternate_extra_wall))
+    ((ConfigOptionInt, inner_face_wall_loops)) // NEOTKO_FACEWALLS_TAG 22-dic
     ((ConfigOptionFloat, minimum_sparse_infill_area))
+    ((ConfigOptionBool, neotko_disable_min_sparse_area)) // NeotkoLIBRE 3-dic
+    ((ConfigOptionBool, neotko_force_solid_continuity)) // NeotkoLIBRE 10-dic
     ((ConfigOptionInt, solid_infill_filament))
     ((ConfigOptionFloatOrPercent, internal_solid_infill_line_width))
     ((ConfigOptionFloats, internal_solid_infill_speed))
@@ -1777,6 +1788,7 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
     ((ConfigOptionFloat,   zbump_relief_segment))
     ((ConfigOptionInt,     zbump_max_passes))
     // NEOTKO_ZBUMP_TAG_END
+    NEOTKO_PRIVATE_REGION_CONFIG_OPTIONS
 )
 
 PRINT_CONFIG_CLASS_DEFINE(
@@ -2163,6 +2175,20 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
     // Material[4] for the "MixedFilament Object" auto-sandwich without reaching
     // into app_config. 4 values, default 1.0 (opaque) each.
     ((ConfigOptionFloats,             neotko_td_mirror))
+    // NEOTKO_VNOZZLE_TAG — «Virtual nozzles (Experimental)», Bed and Nozzle Extras. Slice-time
+    // mirrors written by Plater::priv::neotko_full_config(), never in a preset. When enabled,
+    // nozzle_diameter already holds the PHYSICAL nozzles (the engine slices with them);
+    // _declared keeps what the profile/machine believe, so the G-code config block (read by
+    // Moonraker -> NOZZLE_DIAMETER_LIST -> firmware) still says the declared values.
+    // docs/FUTURE/MIXED_NOZZLE_02_04_PLAN.md. Disabled => stock, byte-identical G-code.
+    ((ConfigOptionBool,               neotko_vnozzle_enabled))
+    ((ConfigOptionFloats,             neotko_vnozzle_declared))
+    ((ConfigOptionFloats,             neotko_vnozzle_first_layer))
+    ((ConfigOptionFloats,             neotko_vnozzle_width_pct))
+    ((ConfigOptionFloat,              neotko_vnozzle_pass_pct))
+    ((ConfigOptionString,             neotko_vnozzle_project))
+    ((ConfigOptionBool,               neotko_vnozzle_auto))
+    ((ConfigOptionFloats,             neotko_vnozzle_ref_width))
     ((ConfigOptionInts, filament_adhesiveness_category))
 
     // BBS: wipe tower is only used for priming

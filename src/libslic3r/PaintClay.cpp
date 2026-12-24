@@ -13,6 +13,19 @@ namespace Slic3r {
 
 static const char *CLAY_PREFIX = "Clay \xC2\xB7 ";   // "Clay · "
 
+// NEOTKO_CLAY_TAG 2_52: meshed from the shape when the surface lets it, else the core as always.
+static clay::Mesh bake_best(const clay::Mesh &m, const AABBMesh &aabb, const clay::Card &card, const std::vector<clay::Ring> &rings, const clay::Params &q, clay::Log &log)
+{
+    clay::Mesh r = paint_clay_bake_clean(aabb, card, rings, q, log);
+    const bool clean = !r.f.empty();
+    if (!clean && !(q.cancelled && q.cancelled())) {
+        log = clay::Log();
+        r   = clay::bake(m, card, rings, q, log);
+    }
+    NeoDebug::write(NeoDebug::COLORSTITCH, clean ? "[CLAY] clean outline mesh" : "[CLAY] surface mesh (bake)");
+    return r;
+}
+
 indexed_triangle_set paint_clay_base(const ModelObject& mo)
 {
     indexed_triangle_set out;
@@ -360,7 +373,7 @@ std::vector<PaintClayPiece> bake_surface(const clay::Mesh &m, const AABBMesh &aa
         piece.group   = engrave ? -1 : 0;
         piece.state   = state;
         piece.engrave = engrave;
-        const clay::Mesh r = clay::bake(m, card, { ring }, q, piece.log);
+        const clay::Mesh r = bake_best(m, aabb, card, { ring }, q, piece.log);
         {
             std::ostringstream s;
             s << "[CLAY] surface piece " << i << ": ring " << ring.size() << " tris " << piece.log.part_tris << " open " << piece.log.open_edges
@@ -509,7 +522,7 @@ std::vector<PaintClayPiece> paint_clay_bake(const indexed_triangle_set& base, co
             piece.group  = int(g);
             piece.state  = groups.groups[g].state;
             piece.mirror = int(ci);
-            const clay::Mesh r = clay::bake(m, card, rings, q, piece.log);
+            const clay::Mesh r = bake_best(m, aabb, card, rings, q, piece.log);
             {
                 std::ostringstream s;
                 s << "[CLAY] decal '" << decal.name << "' copy " << ci << " group " << g << (persp ? " (perspective)" : "")
@@ -555,7 +568,7 @@ std::vector<PaintClayPiece> paint_clay_bake(const indexed_triangle_set& base, co
             piece.state   = groups.groups[size_t(first)].state;
             piece.mirror  = int(ci);
             piece.engrave = true;
-            const clay::Mesh r = outline.empty() ? clay::Mesh() : clay::bake(m, card, outline, e, piece.log);
+            const clay::Mesh r = outline.empty() ? clay::Mesh() : bake_best(m, aabb, card, outline, e, piece.log);
             {
                 std::ostringstream s;
                 s << "[CLAY] decal '" << decal.name << "' copy " << ci << " engrave (" << e.zones.size() << " colours): tris " << piece.log.part_tris

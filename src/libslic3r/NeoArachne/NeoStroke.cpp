@@ -2664,6 +2664,7 @@ void run_neostroke(PerimeterGenerator& g, const Config& cfg, const PrintRegionCo
     // 1. Muro exterior Classic, y sólo el exterior. Igual que la v3 (run_classic_spine).
     PrintRegionConfig modified_cfg = *original_cfg;
     modified_cfg.wall_loops.value           = 1;
+    modified_cfg.inner_face_wall_loops.value = 0;    // NEOTKO_FACEWALLS_TAG
     std::fill(modified_cfg.gap_infill_speed.values.begin(), modified_cfg.gap_infill_speed.values.end(), 0.); // Upstream Snapmaker #794: todas las variantes
     // (el interior por trazos sustituye al gap-fill)
     modified_cfg.alternate_extra_wall.value = false;

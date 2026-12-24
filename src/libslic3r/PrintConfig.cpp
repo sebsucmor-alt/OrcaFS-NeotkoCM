@@ -5023,6 +5023,26 @@ void PrintConfigDef::init_fff_params()
     def->max = 1000;
     def->set_default_value(new ConfigOptionInt(2));
     
+    // NEOTKO_FACEWALLS_TAG 22-dic — docs/WIP/ZONAS_MUROS/ZONAS_MUROS.md
+    def = this->add("inner_face_wall_loops", coInt);
+    def->label = L("Walls on inner faces");
+    def->category = L("Strength");
+    def->tooltip = L("Number of walls on the inside faces: the inside of a\n"
+                     "hollow vase or tube, and every other hole (screw holes\n"
+                     "too). The outside keeps 'Wall loops'.\n"
+                     "0 = same as 'Wall loops'.\n"
+                     "The walls are decided before the infill, so there are no\n"
+                     "walls in between and the infill is one single area.\n"
+                     "Where the wall is too thin for all of them, the extra\n"
+                     "walls stop next to the ones of the other face.\n"
+                     "A cup sliced without infill as one solid has no inside\n"
+                     "face, and an opening through the side joins inside and\n"
+                     "outside: both count as outside there. Classic only.");
+    def->min = 0;
+    def->max = 1000;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionInt(0));
+
     def = this->add("alternate_extra_wall", coBool);
     def->label = L("Alternate extra wall");
     def->category = L("Strength");
@@ -5294,12 +5314,13 @@ void PrintConfigDef::init_fff_params()
     def = this->add("raft_first_layer_expansion", coFloat);
     def->label = L("Initial layer expansion");
     def->category = L("Support");
-    def->tooltip = L("Expand the first raft or support layer to improve bed plate adhesion.");
+    def->tooltip = L("Expand the first raft or support layer to improve bed plate adhesion, -1 means auto");
     def->sidetext = "mm";	// milimeters, don't need translation
-    def->min = 0;
+    // Upstream Snapmaker 2.4.2: -1 = auto (SupportCommon.cpp / TreeSupport.cpp already port it). The
+    // 2.4.2 profiles ship -1, so min 0 made every U1 3MF report «Invalid values found in the 3mf».
+    def->min = -1;
     def->mode = comAdvanced;
-    //BBS: change from 3.0 to 2.0
-    def->set_default_value(new ConfigOptionFloat(2.0));
+    def->set_default_value(new ConfigOptionFloat(-1));
 
     def = this->add("raft_layers", coInt);
     def->label = L("Raft layers");
@@ -5789,6 +5810,35 @@ void PrintConfigDef::init_fff_params()
     def->min = 0;
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionFloat(15));
+
+    // NeotkoLIBRE — 3-dic: interruptor VISIBLE (solo en LibreMode) que apaga el umbral de arriba.
+    // Fuera de LibreMode no se ve ni se aplica: comportamiento de serie.
+    def = this->add("neotko_disable_min_sparse_area", coBool);
+    def->label = L("Disable minimum sparse infill threshold");
+    def->category = L("Strength");
+    def->tooltip = L("LibreMode only.\n"
+                     "On: small sparse infill areas keep your sparse infill density\n"
+                     "(they are NOT turned into internal solid infill).\n"
+                     "Off: stock behaviour, areas below \"Minimum sparse infill threshold\"\n"
+                     "become internal solid infill.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(true));
+
+    // NEOTKO_SOLID_CONTINUITY_TAG — SolidContinuity.hpp. LibreMode; object / part / height range, never Global.
+    def = this->add("neotko_force_solid_continuity", coBool);
+    def->label = L("Force solid continuity");
+    def->category = L("Strength");
+    def->tooltip = L("LibreMode only, per object.\n"
+                     "On: a layer that is solid all over is filled as ONE surface (as top surface),\n"
+                     "with no seam and no inner walls following the outline of what rests on it.\n"
+                     "It finds those layers by itself. Areas with sparse infill stay as they are:\n"
+                     "use \"Insert solid layers\" to make them solid too.\n"
+                     "With \"Only one wall on top surfaces\", the listed layers get one outer wall\n"
+                     "and the other layers keep their normal walls.\n"
+                     "Areas with a Sandwich sticker or Sandwich paint are left alone.\n"
+                     "Off: stock behaviour.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
 
     def = this->add("solid_infill_filament", coInt);
     def->gui_type = ConfigOptionDef::GUIType::i_enum_open;
@@ -8810,10 +8860,12 @@ void PrintConfigDef::init_fff_params()
                      "more material per millimeter (the excess hangs into the hollow tower interior), "
                      "reducing the wipe tower footprint. 1 disables compaction. "
                      "Requires test prints to find what your material tolerates.");
+    // 18-dic-2026: default 1 (no compaction). Compacted purges came out 0.8 wide on a 0.2 nozzle
+    // (Virtual nozzles); a bigger tower is the safe price, NeoTower is on its way out.
     def->mode = comAdvanced;
     def->min = 1.0;
     def->max = 5.0;
-    def->set_default_value(new ConfigOptionFloat(1.7));
+    def->set_default_value(new ConfigOptionFloat(1.));
 
     // tower type selector (decisión s103). Sandwich / single-filament MultiPass
     // still auto-promotes to NeoTower regardless (neotko_forces_tower in
@@ -8927,6 +8979,67 @@ void PrintConfigDef::init_fff_params()
                      "build ColorSci materials without reading app_config.");
     def->mode = comDevelop;
     def->set_default_value(new ConfigOptionFloats{1.f, 1.f, 1.f, 1.f});
+
+    // NEOTKO_VNOZZLE_TAG — slice-time mirrors of «Virtual nozzles (Experimental)» (Bed and
+    // Nozzle Extras). Hidden (comDevelop), never saved in a profile. Default off = stock.
+    def = this->add("neotko_vnozzle_enabled", coBool);
+    def->label = L("Virtual nozzles (slice-time)");
+    def->tooltip = L("Internal: true while \"Virtual nozzles\" is active. nozzle_diameter then holds "
+                     "the physical nozzles and the declared ones are kept for the G-code header.");
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("neotko_vnozzle_declared", coFloats);
+    def->label = L("Declared nozzle diameters (slice-time)");
+    def->tooltip = L("Internal: the nozzle diameters of the printer profile, written to the G-code "
+                     "header while \"Virtual nozzles\" is active.");
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionFloats());
+
+    def = this->add("neotko_vnozzle_width_pct", coFloats);
+    def->label = L("Per-nozzle line width (slice-time)");
+    def->tooltip = L("Internal: while \"Virtual nozzles\" is active every line width is automatic: "
+                     "Orca's auto width for the tool's physical nozzle times this percentage, per tool. "
+                     "The widths of the process and of the objects are ignored.");
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionFloats());
+
+    def = this->add("neotko_vnozzle_ref_width", coFloats);
+    def->label = L("Per-nozzle base widths (slice-time)");
+    def->tooltip = L("Internal: line widths of the process preset chosen as «Base» for each tool, 6 per tool "
+                     "(outer wall, inner wall, sparse infill, solid infill, top surface, support), in mm; "
+                     "0 = Orca's automatic width. They are the 100 % of the tool's width %.");
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionFloats());
+
+    def = this->add("neotko_vnozzle_auto", coBool);
+    def->label = L("Virtual nozzles automatic adjustment (slice-time)");
+    def->tooltip = L("Internal: on, every line width is automatic per tool and wall loops keep the wall "
+                     "thickness; off, the widths of the process and of the objects are used.");
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionBool(true));
+
+    def = this->add("neotko_vnozzle_pass_pct", coFloat);
+    def->label = L("Imaginary layers line width (slice-time)");
+    def->tooltip = L("Internal: while \"Virtual nozzles\" is active, extra percentage on the line width "
+                     "of sub-layers (MultiPass, Sandwich, ColorStitch, stickers) and their walls.");
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionFloat(100.));
+
+    // Project copy of the whole Virtual nozzles panel ("key=value" lines of its app_config keys),
+    // saved in the 3MF; restored into app_config when the project is opened. Never sliced.
+    def = this->add("neotko_vnozzle_project", coString);
+    def->label = L("Virtual nozzles (project)");
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionString(""));
+
+    def = this->add("neotko_vnozzle_first_layer", coFloats);
+    def->label = L("Per-nozzle first layer (slice-time)");
+    def->tooltip = L("Internal: highest first layer each nozzle may print while \"Virtual nozzles\" is "
+                     "active. An object whose nozzle is finer than the global first layer splits it "
+                     "into equal layers.");
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionFloats());
 
     def = this->add("idle_temperature", coInts);
     def->label = L("Idle temperature");

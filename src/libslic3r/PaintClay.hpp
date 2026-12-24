@@ -967,6 +967,10 @@ struct PaintClayPiece
     clay::Log            log;
 };
 
+// NEOTKO_CLAY_TAG 2_52 — one Clay part meshed from the shape's own outline (PaintClayClean.cpp): clean edges and ridges. `aabb` =
+// the object. Empty when the surface under the shape jumps or the settings need clay::bake; then call clay::bake.
+clay::Mesh paint_clay_bake_clean(const AABBMesh& aabb, const clay::Card& card, const std::vector<clay::Ring>& rings, const clay::Params& p, clay::Log& log);
+
 // The base the Clay sits on: the object's model parts in the object frame, without Clay parts.
 indexed_triangle_set paint_clay_base(const ModelObject& mo);
 // Every Clay part of `decal` (and its mirrored copies) over `base`, with decal.clay settings

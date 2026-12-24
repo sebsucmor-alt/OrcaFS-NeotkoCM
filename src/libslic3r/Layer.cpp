@@ -199,8 +199,16 @@ bool Layer::is_perimeter_compatible(const PrintRegion& a, const PrintRegion& b)
             return false;
     }
 
+    // NEOTKO_SOLID_CONTINUITY_TAG — with «Only one wall on top surfaces», these two decide the walls.
+    if ((config.neotko_force_solid_continuity.value || other_config.neotko_force_solid_continuity.value) &&
+        (config.only_one_wall_top.value || other_config.only_one_wall_top.value) &&
+        (config.neotko_force_solid_continuity.value != other_config.neotko_force_solid_continuity.value ||
+         config.extra_solid_infills.value != other_config.extra_solid_infills.value))
+        return false;
+
     return config.wall_filament             == other_config.wall_filament
 		&& config.wall_loops                  == other_config.wall_loops
+		&& config.inner_face_wall_loops       == other_config.inner_face_wall_loops // NEOTKO_FACEWALLS_TAG
 		&& config.wall_sequence               == other_config.wall_sequence
 		&& config.is_infill_first             == other_config.is_infill_first
 		&& config.inner_wall_speed             == other_config.inner_wall_speed
@@ -233,6 +241,54 @@ bool Layer::is_perimeter_compatible(const PrintRegion& a, const PrintRegion& b)
 // Here the perimeters are created cummulatively for all layer regions sharing the same parameters influencing the perimeters.
 // The perimeter paths and the thin fills (ExtrusionEntityCollection) are assigned to the first compatible layer region.
 // The resulting fill surface is split back among the originating regions.
+// NEOTKO_VNOZZLE_TAG — regions printed with one continuous wall (Layer::is_perimeter_compatible):
+// `owner` generates it from `slices` (the members' surfaces merged by type; for a lone region its
+// own slices are used). Same grouping as Layer::make_perimeters(), which is left as stock on
+// purpose: keep the two in step. Pure: reads the regions, changes nothing.
+namespace {
+struct PerimeterGroup {
+    LayerRegion      *owner = nullptr;
+    LayerRegionPtrs   members;  // owner's group, first region first (stock order)
+    SurfaceCollection slices;   // merged slices; empty when members.size() == 1
+};
+
+std::vector<PerimeterGroup> perimeter_groups(const LayerRegionPtrs &regions)
+{
+    std::vector<PerimeterGroup> groups;
+    std::vector<unsigned char>  done(regions.size(), false);
+    for (size_t region_id = 0; region_id < regions.size(); ++region_id) {
+        LayerRegion *layerm = regions[region_id];
+        if (layerm->slices.empty() || done[region_id])
+            continue;
+        done[region_id] = true;
+        PerimeterGroup group;
+        group.members.push_back(layerm);
+        for (size_t other = region_id + 1; other < regions.size(); ++other)
+            if (! regions[other]->slices.empty() && Layer::is_perimeter_compatible(layerm->region(), regions[other]->region())) {
+                group.members.push_back(regions[other]);
+                done[other] = true;
+            }
+        group.owner = layerm;
+        if (group.members.size() > 1) {
+            // Use the region with highest infill rate, as the make_perimeters() function below decides on the gap fill based on the infill existence.
+            // Keep surface typing intact when compatible regions are merged for perimeter generation.
+            std::map<SliceMergeKey, Surfaces> slices;
+            for (LayerRegion *member : group.members) {
+                for (const Surface &surface : member->slices.surfaces)
+                    slices[slice_merge_key(surface)].emplace_back(surface);
+                if (member->region().config().sparse_infill_density > group.owner->region().config().sparse_infill_density)
+                    group.owner = member;
+            }
+            // merge the surfaces assigned to each group
+            for (auto &entry : slices)
+                group.slices.append(offset_ex(entry.second, ClipperSafetyOffset), entry.second.front());
+        }
+        groups.push_back(std::move(group));
+    }
+    return groups;
+}
+} // namespace
+
 void Layer::make_perimeters()
 {
     BOOST_LOG_TRIVIAL(trace) << "Generating perimeters for layer " << this->id();
@@ -312,6 +368,42 @@ void Layer::make_perimeters()
 	        }
 	    }
     BOOST_LOG_TRIVIAL(trace) << "Generating perimeters for layer " << this->id() << " - Done";
+}
+
+void Layer::neotko_walls_for_tool(size_t tool, ExtrusionEntityCollection &out)
+{
+    // Region order is kept (it is the order the walls are printed in): a wall lives on its group's
+    // owner, the other members of a group carry none (make_perimeters cleared them).
+    const PrintConfig &cfg   = this->object()->print()->config();
+    const bool         vn_on = cfg.neotko_vnozzle_enabled.value && tool < cfg.nozzle_diameter.size();
+    std::vector<PerimeterGroup> groups;
+    if (vn_on)
+        groups = perimeter_groups(m_regions);
+    for (LayerRegion *layerm : m_regions) {
+        PerimeterGroup *group = nullptr;
+        for (PerimeterGroup &g : groups)
+            if (g.owner == layerm) { group = &g; break; }
+        const Flow own  = group != nullptr ? layerm->flow(frPerimeter) : Flow();
+        const bool rebuild = group != nullptr && ! layerm->perimeters.entities.empty() &&
+            neotko_vnozzle_pass_flow(cfg, own, frPerimeter, tool).width() != own.width();
+        if (! rebuild) {
+            for (const ExtrusionEntity *e : layerm->perimeters.entities)
+                out.entities.push_back(e->clone());
+            continue;
+        }
+        // make_perimeters() writes the owner's perimeters / thin_fills: build into them, take the
+        // result, then put the layer's own walls back. Fill surfaces go to throw-away buffers.
+        ExtrusionEntityCollection own_perimeters = std::move(layerm->perimeters);
+        ExtrusionEntityCollection own_thin_fills = std::move(layerm->thin_fills);
+        SurfaceCollection fill_surfaces;
+        ExPolygons        fill_no_overlap;
+        layerm->make_perimeters(group->members.size() == 1 ? layerm->slices : group->slices, group->members,
+                                &fill_surfaces, &fill_no_overlap, int(tool));
+        for (const ExtrusionEntity *e : layerm->perimeters.entities)
+            out.entities.push_back(e->clone());
+        layerm->perimeters = std::move(own_perimeters);
+        layerm->thin_fills = std::move(own_thin_fills);
+    }
 }
 
 void Layer::export_region_slices_to_svg(const char *path) const

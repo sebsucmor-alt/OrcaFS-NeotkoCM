@@ -33,6 +33,25 @@
 
 namespace Slic3r {
 
+// NEOTKO_VNOZZLE_TAG — «Virtual nozzles»: the line width (mm) of `role` on `tool`, or 0 = keep the set
+// width. Automatic adjustment on: Orca's auto width for the tool's PHYSICAL nozzle x its
+// neotko_vnozzle_width_pct (never below 1.05x the layer height); the set widths are not read.
+// Off (manual): `width_mm`, the set width in mm (0 if in %), is kept unless it is clearly meant for
+// the declared nozzle (> 1.3x the physical one), then scaled by physical/declared.
+// `where` names the caller for the VNOZZLE log channel. Virtual nozzles off => 0.
+double neotko_vnozzle_width(const class PrintConfig& cfg, size_t tool, FlowRole role, double width_mm, double layer_height, const char* where);
+// Width of the tool's «Base» process preset for `role` (neotko_vnozzle_ref_width, 6 per tool); 0 = none.
+double neotko_vnozzle_ref_width(const class PrintConfig& cfg, size_t tool, FlowRole role);
+// NEOTKO_VNOZZLE_TAG — 0-based physical tool whose nozzle sizes the width of `extruder_1based`.
+// Physical filament: itself. Mixed (virtual) filament: its finest component head, because any of
+// them may print it (a mix of a 0.2 and a 0.4 head must not get 0.4-wide lines on the 0.2).
+size_t neotko_vnozzle_width_tool(const class Print& print, unsigned int extruder_1based);
+// NEOTKO_VNOZZLE_TAG — `flow` of an imaginary layer (MultiPass / Sandwich / ColorStitch pass, and
+// its walls) laid by tool `tool` (0-based): the automatic width of `role` on that tool (see
+// neotko_vnozzle_width) times neotko_vnozzle_pass_pct, same height; a bridge is re-sized to the
+// tool's nozzle. Off, or nothing changes => `flow` unchanged.
+Flow neotko_vnozzle_pass_flow(const class PrintConfig& cfg, const Flow& flow, FlowRole role, size_t tool);
+
 class GCode;
 class Layer;
 class ModelObject;
@@ -1160,6 +1179,8 @@ public:
     double              skirt_first_layer_height() const;
     Flow                brim_flow() const;
     Flow                skirt_flow() const;
+    // NEOTKO_VNOZZLE_TAG — brim and skirt width for virtual nozzles (narrowest tool in use); no-op when off.
+    void                neotko_vnozzle_first_layer_width(ConfigOptionFloatOrPercent &width, const char *where) const;
 
     std::vector<unsigned int> object_extruders() const;
     std::vector<unsigned int> support_material_extruders() const;

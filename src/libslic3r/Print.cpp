@@ -740,7 +740,8 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
     // the Expert G-code Reprocessor panel and forces a full re-slice before Export re-enables,
     // even though nothing about the sliced geometry or gcode ever needed to change.
     static std::unordered_set<std::string> steps_ignore = {
-        "expert_gcode_reprocessor_rules"
+        "expert_gcode_reprocessor_rules",
+        "neotko_vnozzle_project"   // storage only: the values reach the print through their own keys
     };
 
     std::vector<PrintStep> steps;
@@ -1721,7 +1722,7 @@ StringObjectException Print::validate(StringObjectException *warning, Polygons* 
     // NEOTKO_NEOTOWER_TAG s104 — s130 port: block sandwich/MP scenes with Classic
     // tower type before slicing (their sub-layer purges use variable layer heights
     // the Classic wipe tower cannot handle). Safety net = AUTO-PROMOTE in _make_wipe_tower.
-    if (!m_config.spiral_mode.value
+    if ((!m_config.spiral_mode.value || NEOTKO_PRIVATE_SPECIAL_MODE_ON(m_config))
         && (neotko_any_multi_tool_active(m_print_regions) || neotko_any_profile_with_mp_active(m_objects))
         && neotko_estimated_virtual_tool_count(m_print_regions) >= 2
         && !NeoTower::is_enabled(m_config)) {
@@ -1755,6 +1756,8 @@ StringObjectException Print::validate(StringObjectException *warning, Polygons* 
         }
     }
 
+    NEOTKO_PRIVATE_VALIDATE_PRINT   // optional private extensions; empty in the public build
+
     if (m_config.spiral_mode) {
         size_t total_copies_count = 0;
         for (const PrintObject* object : m_objects)
@@ -1764,7 +1767,7 @@ StringObjectException Print::validate(StringObjectException *warning, Polygons* 
             return {L("Please select \"By object\" print sequence to print multiple objects in spiral vase mode."), nullptr, "spiral_mode"};
         assert(m_objects.size() == 1);
         const auto all_regions = m_objects.front()->all_regions();
-        if (all_regions.size() > 1) {
+        if (all_regions.size() > 1 && !NEOTKO_PRIVATE_SPECIAL_MODE_ON(m_config)) {
             // Orca: make sure regions are not compatible
             if (std::any_of(all_regions.begin() + 1, all_regions.end(), [ra = all_regions.front()](const auto rb) {
                 return !Layer::is_perimeter_compatible(ra, rb);
@@ -1860,6 +1863,37 @@ StringObjectException Print::validate(StringObjectException *warning, Polygons* 
 #endif
     }
 
+    // NEOTKO_VNOZZLE_TAG — «Virtual nozzles (Experimental)»: warn, never block (the user tests
+    // with this). nozzle_diameter/max_layer_height already hold the physical nozzles' values
+    // (Plater::priv::neotko_full_config). Two cases the per-tool limits cannot enforce:
+    //  - the first layer height is global, so a fine nozzle used on layer 1 prints it too thick;
+    //  - a fixed object layer height is never capped by max_layer_height (Slicing.cpp keeps it).
+    if (warning != nullptr && m_config.neotko_vnozzle_enabled.value) {
+        std::string _vn;
+        const double first_h = m_config.initial_layer_print_height.value;
+        for (unsigned int e : extruders) {
+            if (e >= nozzles) continue;   // virtual / mixed filaments: phase 2
+            const double max_h = m_config.max_layer_height.get_at(e);
+            if (max_h <= 0.) continue;
+            // With per-nozzle first layers the object's first layer is split to fit (Slicing.cpp).
+            if (first_h > max_h + EPSILON && m_config.neotko_vnozzle_first_layer.values.empty())
+                _vn += (boost::format(L("Nozzle %1% (%2% mm): the first layer is %3% mm, above its %4% mm maximum. "
+                                        "The first layer height is global.")) % (e + 1) % m_config.nozzle_diameter.get_at(e) % first_h % max_h).str() + "\n";
+            for (const PrintObject* obj : m_objects) {
+                const std::vector<unsigned int> oe = obj->object_extruders();
+                if (std::find(oe.begin(), oe.end(), e) == oe.end()) continue;
+                const double lh = obj->config().layer_height.value;
+                if (lh > max_h + EPSILON)
+                    _vn += (boost::format(L("%1%: layer height %2% mm, above the %3% mm maximum of nozzle %4% (%5% mm).")) %
+                            obj->model_object()->name % lh % max_h % (e + 1) % m_config.nozzle_diameter.get_at(e)).str() + "\n";
+            }
+        }
+        if (!_vn.empty()) {
+            warning->string = _vn;
+            warning->opt_key = "layer_height";
+        }
+    }
+
     if (this->has_wipe_tower() && ! m_objects.empty()) {
         // Make sure all extruders use same diameter filament and have the same nozzle diameter
         // EPSILON comparison is used for nozzles and 10 % tolerance is used for filaments
@@ -1868,7 +1902,10 @@ StringObjectException Print::validate(StringObjectException *warning, Polygons* 
         for (const auto& extruder_idx : extruders) {
             double nozzle_diam = m_config.nozzle_diameter.get_at(extruder_idx);
             double filament_diam = m_config.filament_diameter.get_at(extruder_idx);
-            if (nozzle_diam - EPSILON > first_nozzle_diam || nozzle_diam + EPSILON < first_nozzle_diam
+            // NEOTKO_VNOZZLE_TAG — with virtual nozzles the mix is intended and gets its own
+            // warning (below, before the tower block); only a filament diameter mismatch is news.
+            const bool _vn_mix_ok = m_config.neotko_vnozzle_enabled.value;
+            if ((!_vn_mix_ok && (nozzle_diam - EPSILON > first_nozzle_diam || nozzle_diam + EPSILON < first_nozzle_diam))
                 || std::abs((filament_diam - first_filament_diam) / first_filament_diam) > 0.1) {
                 // return { L("Different nozzle diameters and different filament diameters may not work well when prime tower is enabled. It's very experimental, please proceed with caucious.") };
                     warning->string = L("Different nozzle diameters and different filament diameters may not work well when the prime tower is enabled. It's very experimental, so please proceed with caution.");
@@ -1929,7 +1966,17 @@ StringObjectException Print::validate(StringObjectException *warning, Polygons* 
                     return {L("The prime tower is only supported for multiple objects if they are printed with the same support_top_z_distance."), object};
 #endif
                 // NEOTKO_NEOTOWER_TAG — skipped when Variable layer height (Experimental) is on.
-                if (!_neotko_var_lh && !equal_layering(slicing_params, slicing_params0))
+                // NEOTKO_VNOZZLE_TAG — virtual nozzles give each tool its own min/max layer height,
+                // so objects on different nozzles differ there even when every layer is the same
+                // (those two only steer adaptive layering). Compare the rest.
+                SlicingParameters _vn_sp = slicing_params;
+                if (m_config.neotko_vnozzle_enabled.value) {
+                    _vn_sp.min_layer_height = slicing_params0.min_layer_height;
+                    _vn_sp.max_layer_height = slicing_params0.max_layer_height;
+                    // The split first layer ends at the same height for every object (0.28 = 2 x 0.14).
+                    _vn_sp.neotko_first_split_n = slicing_params0.neotko_first_split_n;
+                }
+                if (!_neotko_var_lh && !equal_layering(_vn_sp, slicing_params0))
                     return  { L("The prime tower requires that all objects are sliced with the same layer heights."), object };
                 if (has_custom_layering) {
                     auto &lh         = layer_height_profile(i);
@@ -2072,25 +2119,42 @@ StringObjectException Print::validate(StringObjectException *warning, Polygons* 
                 // if we don't have raft layers, any nozzle diameter is potentially used in first layer
                 first_layer_min_nozzle_diameter = min_nozzle_diameter;
             }
-            if (initial_layer_print_height > first_layer_min_nozzle_diameter)
+            // NEOTKO_VNOZZLE_TAG — virtual nozzles: these checks take the smallest nozzle of ALL
+            // tools, so one 0.2 would block every object. The per-tool warnings in validate()
+            // (first layer and layer height against each tool's own maximum) replace them.
+            if (!m_config.neotko_vnozzle_enabled.value && initial_layer_print_height > first_layer_min_nozzle_diameter)
                 return {L("Layer height cannot exceed nozzle diameter."), object, "initial_layer_print_height"};
 
             // validate layer_height
             double layer_height = object->config().layer_height.value;
-            if (layer_height > min_nozzle_diameter)
+            if (!m_config.neotko_vnozzle_enabled.value && layer_height > min_nozzle_diameter)
                 return {L("Layer height cannot exceed nozzle diameter."), object, "layer_height"};
 
             // Validate extrusion widths.
             std::string err_msg;
-            if (!validate_extrusion_width(object->config(), "line_width", layer_height, err_msg))
+            // NEOTKO_VNOZZLE_TAG — with virtual nozzles a 0.2 makes «min nozzle» 0.2 for every
+            // object, so a % width or the layer height trips «Too small line width» on objects that
+            // never use it. Warn instead of blocking; widths are re-checked per tool at slice time
+            // (neotko_vnozzle_width keeps a floor of 1.05 x layer height). «Too large» still blocks.
+            auto vn_soft = [&](const char *opt_key) -> bool {
+                if (!m_config.neotko_vnozzle_enabled.value || err_msg != L("Too small line width"))
+                    return false;
+                if (warning != nullptr && warning->string.empty()) {
+                    warning->string = L("Line width is small for the layer height (virtual nozzles: not blocking). Check it if the object prints with a 0.4.");
+                    warning->object = object;
+                    warning->opt_key = opt_key;
+                }
+                return true;
+            };
+            if (!validate_extrusion_width(object->config(), "line_width", layer_height, err_msg) && !vn_soft("line_width"))
             	return {err_msg, object, "line_width"};
             if (object->has_support() || object->has_raft()) {
-                if (!validate_extrusion_width(object->config(), "support_line_width", layer_height, err_msg))
+                if (!validate_extrusion_width(object->config(), "support_line_width", layer_height, err_msg) && !vn_soft("support_line_width"))
                     return {err_msg, object, "support_line_width"};
             }
             for (const char *opt_key : { "inner_wall_line_width", "outer_wall_line_width", "sparse_infill_line_width", "internal_solid_infill_line_width", "top_surface_line_width","skin_infill_line_width" ,"skeleton_infill_line_width"})
 				for (const PrintRegion &region : object->all_regions())
-                    if (!validate_extrusion_width(region.config(), opt_key, layer_height, err_msg))
+                    if (!validate_extrusion_width(region.config(), opt_key, layer_height, err_msg) && !vn_soft(opt_key))
 		            	return  {err_msg, object, opt_key};
         }
     }
@@ -2374,6 +2438,23 @@ double Print::skirt_first_layer_height() const
     return m_config.initial_layer_print_height.value;
 }
 
+// NEOTKO_VNOZZLE_TAG — virtual nozzles: one brim / skirt width serves every object, so a 0.2 would
+// lay the 0.4's line. Take the narrowest automatic wall width of the tools in use (see
+// neotko_vnozzle_width). Off, or manual with nothing to scale => `width` is left as it is (stock).
+void Print::neotko_vnozzle_first_layer_width(ConfigOptionFloatOrPercent &width, const char *where) const
+{
+    if (!m_config.neotko_vnozzle_enabled.value)
+        return;
+    double w = 0.;
+    for (unsigned int e : this->extruders()) {
+        const double we = neotko_vnozzle_width(m_config, e, frPerimeter, width.percent ? 0. : width.value,
+                                               this->skirt_first_layer_height(), where);
+        if (we > 0. && (w == 0. || we < w)) w = we;
+    }
+    if (w > 0.)
+        width = ConfigOptionFloatOrPercent(w, false);
+}
+
 Flow Print::brim_flow() const
 {
     ConfigOptionFloatOrPercent width = m_config.initial_layer_line_width;
@@ -2381,6 +2462,8 @@ Flow Print::brim_flow() const
         width = m_print_regions.front()->config().inner_wall_line_width;
     if (width.value <= 0)
         width = m_objects.front()->config().line_width;
+
+    neotko_vnozzle_first_layer_width(width, "Print::brim_flow");
 
     /* We currently use a random region's perimeter extruder.
        While this works for most cases, we should probably consider all of the perimeter
@@ -2400,6 +2483,7 @@ Flow Print::skirt_flow() const
     ConfigOptionFloatOrPercent width = m_config.initial_layer_line_width;
     if (width.value <= 0)
         width = m_objects.front()->config().line_width;
+    neotko_vnozzle_first_layer_width(width, "Print::skirt_flow");
 
     /* We currently use a random object's support material extruder.
        While this works for most cases, we should probably consider all of the support material
@@ -3404,6 +3488,12 @@ static bool neotko_any_profile_with_mp_active(const PrintObjectPtrs& objects)
         if (obj == nullptr) continue;
         const ModelObject* mo = obj->model_object();
         if (mo == nullptr) continue;
+        // NEOTKO_STICKER_TAG 18-dic-2026 — a sticker-only object (no painted slot) also prints
+        // sub-layers (its colours, and the depth layers of StickerDepth): it needs NeoTower too.
+        // Left on Classic it planned µm-thin sub-layers (a tower filling the whole bed) and
+        // crashed in append_tcr2 at layer 0 (sticker-doble-02, all heads 0.2).
+        if (ColorStitch::object_has_any_colorstitch_stickers(mo))
+            return true;
         for (const ModelVolume* mv : mo->volumes) {
             if (mv == nullptr || !mv->is_model_part()) continue;
             for (int slot = 1; slot < 16; ++slot) {
@@ -3565,7 +3655,7 @@ bool Print::has_wipe_tower() const
     // NEOTKO_LIBRE_TAG_START — MultiPass/ColorStitch/PathBlend need the prime tower even with
     // 1 physical filament and even if enable_prime_tower is off — sublayer priming has no
     // other purge path. Must be OUTSIDE the enable_prime_tower guard.
-    if (!m_config.spiral_mode.value &&
+    if ((!m_config.spiral_mode.value || NEOTKO_PRIVATE_SPECIAL_MODE_ON(m_config)) &&
         (neotko_any_multi_tool_active(m_print_regions) ||
          neotko_any_profile_with_mp_active(m_objects)))
         return true;
@@ -3574,7 +3664,7 @@ bool Print::has_wipe_tower() const
         if (enable_timelapse_print())
             return true;
 
-        return !m_config.spiral_mode.value && m_config.filament_diameter.values.size() > 1;
+        return (!m_config.spiral_mode.value || NEOTKO_PRIVATE_SPECIAL_MODE_ON(m_config)) && m_config.filament_diameter.values.size() > 1;
     }
     return false;
 }
@@ -4137,6 +4227,11 @@ DynamicConfig PrintStatistics::placeholders()
         "used_filament", "extruded_volume", "total_cost", "total_weight",
         "initial_tool", "total_toolchanges", "total_wipe_tower_cost", "total_wipe_tower_filament"})
         config.set_key_value(key, new ConfigOptionString(std::string("{") + key + "}"));
+    // NEOTKO_FILENAME_TAG — the U1 profiles name the file "{filament_type[initial_tool]}". Before
+    // the G-code is done initial_tool is still the text "{initial_tool}", and a vector cannot be
+    // indexed by text, so saving at that moment failed with "Non-integer index". An integer keeps
+    // the template valid; the real number is filled in once the statistics exist.
+    config.set_key_value("initial_tool", new ConfigOptionInt(0));
     return config;
 }
 

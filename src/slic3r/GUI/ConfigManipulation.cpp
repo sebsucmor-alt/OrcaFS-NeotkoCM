@@ -786,11 +786,24 @@ void ConfigManipulation::toggle_print_fff_options(DynamicPrintConfig *config, co
         "inner_wall_speed", "outer_wall_speed", "small_perimeter_speed", "small_perimeter_threshold" })
         toggle_field(el, have_perimeters);
 
+    // NEOTKO_FACEWALLS_TAG 22-dic: sólo Classic y con muros
+    toggle_line("inner_face_wall_loops", have_perimeters && config->opt_enum<PerimeterGeneratorType>("wall_generator") == PerimeterGeneratorType::Classic);
+
     bool have_infill = config->option<ConfigOptionPercent>("sparse_infill_density")->value > 0;
     // sparse_infill_filament uses the same logic as in Print::extruders()
     for (auto el : { "sparse_infill_pattern", "infill_combination",
         "minimum_sparse_infill_area", "infill_anchor_max","infill_shift_step","sparse_infill_rotate_template","symmetric_infill_y_axis"})
         toggle_line(el, have_infill);
+    // NeotkoLIBRE — 3-dic: el interruptor solo se ve en LibreMode; encendido, el umbral queda gris.
+    {
+        const bool libre_ms = wxGetApp().app_config->get_bool("neotko_libre_mode");
+        toggle_line("neotko_disable_min_sparse_area", have_infill && libre_ms);
+        const bool kill_ms = libre_ms && config->has("neotko_disable_min_sparse_area") && config->opt_bool("neotko_disable_min_sparse_area");
+        toggle_field("minimum_sparse_infill_area", !kill_ms);
+        // NeotkoLIBRE — 10-dic: «Force solid continuity» solo en LibreMode y NUNCA en Global
+        // (objeto / pieza / rango de altura). Sin capas en "Insert solid layers" actúa sola (SolidContinuity.hpp).
+        toggle_line("neotko_force_solid_continuity", libre_ms && !is_global_config);
+    }
 
     bool have_combined_infill = config->opt_bool("infill_combination") && have_infill;
     toggle_line("infill_combination_max_layer_height", have_combined_infill);
@@ -831,6 +844,7 @@ void ConfigManipulation::toggle_print_fff_options(DynamicPrintConfig *config, co
 
     bool has_spiral_vase         = config->opt_bool("spiral_mode");
     toggle_line("spiral_mode_smooth", has_spiral_vase);
+    NEOTKO_PRIVATE_SPECIAL_MODE_TOGGLE_LINES(config)
     toggle_line("spiral_mode_max_xy_smoothing", has_spiral_vase && config->opt_bool("spiral_mode_smooth"));
     toggle_line("spiral_starting_flow_ratio", has_spiral_vase);
     toggle_line("spiral_finishing_flow_ratio", has_spiral_vase);

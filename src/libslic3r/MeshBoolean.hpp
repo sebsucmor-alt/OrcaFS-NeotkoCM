@@ -103,6 +103,10 @@ double volume(const McutMesh& mesh);
 bool do_boolean(McutMesh &srcMesh, const McutMesh &cutMesh, const std::string &boolean_opts);
 
 
+// NEOTKO_CLAY_TAG 2_52: the same by solids (SolidBoolean.cpp): cavities, several parts, one inside another; the result is checked.
+// False, src untouched, when an input is not a closed solid. do_boolean() tries it first.
+bool do_boolean_solids(McutMesh &srcMesh, const McutMesh &cutMesh, const std::string &boolean_opts);
+
 // do boolean and convert result to TriangleMesh
 void make_boolean(const TriangleMesh &src_mesh, const TriangleMesh &cut_mesh, std::vector<TriangleMesh> &dst_mesh, const std::string &boolean_opts);
 } // namespace mcut

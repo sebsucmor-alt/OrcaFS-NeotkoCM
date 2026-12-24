@@ -1221,6 +1221,22 @@ static void neotko_mp_scale_perim(ExtrusionEntity* e, double ratio, double k_mp)
 }
 // NEOTKO_MULTIPASS_TAG_END
 
+// NEOTKO_VNOZZLE_TAG — perimeter override: the layer's walls as the PASS tool lays them, appended to
+// `dst` (owned). A tool with another physical nozzle gets them rebuilt for that nozzle
+// (Layer::neotko_walls_for_tool); otherwise they are clones of the walls already built, as before.
+// scale: stadium-correct to the band height (ratio), like the pass fills.
+static void neotko_mp_take_walls(Layer &layer, int tool, ExtrusionEntityCollection &dst, bool scale, double ratio, double k_mp)
+{
+    ExtrusionEntityCollection walls;
+    layer.neotko_walls_for_tool(size_t(std::max(0, tool)), walls);
+    for (ExtrusionEntity *e : walls.entities) {
+        if (scale)
+            neotko_mp_scale_perim(e, ratio, k_mp);
+        dst.entities.push_back(e);
+    }
+    walls.entities.clear();   // ownership moved to dst
+}
+
 // friend to Layer
 bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive::Octree* support_fill_octree, FillLightning::Generator* lightning_generator)
 {
@@ -2988,6 +3004,17 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                         << " extent_mm=" << (_pspan * SCALING_FACTOR));
                                 };
                                 const Flow    _nominal_flow = params.flow;
+                                // NEOTKO_VNOZZLE_TAG — the ramp is laid by tool_bottom and the cap by
+                                // tool_top: each gets its own tool's line (neotko_vnozzle_pass_flow).
+                                // The gradient lanes (_pb_smp.sp) stay on the region's pitch, so ramp
+                                // and cap still read the same t at the same place and the per-Y volume
+                                // (ramp h + cap H-h = H) holds. Off, or same line => _nominal_flow.
+                                const PrintConfig& _pb_pc   = this->object()->print()->config();
+                                const FlowRole     _pb_role = params.extrusion_role == erTopSolidInfill ? frTopSolidInfill : frSolidInfill;
+                                const Flow _ramp_flow = pb.tool_bottom >= 0
+                                    ? neotko_vnozzle_pass_flow(_pb_pc, _nominal_flow, _pb_role, size_t(pb.tool_bottom)) : _nominal_flow;
+                                const Flow _cap_flow  = pb.tool_top >= 0
+                                    ? neotko_vnozzle_pass_flow(_pb_pc, _nominal_flow, _pb_role, size_t(pb.tool_top)) : _nominal_flow;
                                 const double  _pb_band_top_sched = this->bottom_z() + this->height - 2.0 * EPSILON;
                                 int _band_local_idx = 0;
 
@@ -3041,7 +3068,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                 // termina en el más alto, como pidió el usuario.
                                 if (pb.tool_bottom >= 0) {
                                     FillParams _ramp_params = params;
-                                    _ramp_params.flow = _nominal_flow;
+                                    _ramp_params.flow = _ramp_flow;
                                     // NEOTKO_PATHBLEND_TAG — s231 BUGFIX (reportado por el usuario:
                                     // "el PathBlend de bottom no hace cambio de Z en la primera
                                     // pasada; el de top sí, misma receta").
@@ -3072,7 +3099,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                     // siempre asumió.
                                     _ramp_params.anchor_length     = 0.f;
                                     _ramp_params.anchor_length_max = 0.f;
-                                    f->spacing = _nominal_flow.spacing();
+                                    f->spacing = _ramp_flow.spacing();
 
                                     ExtrusionEntityCollection _ramp_global;
                                     Surface _ms = surface_fill.surface;
@@ -3182,7 +3209,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                 // ============ TAPA (Full mode) ============
                                 if (!_cap_bands.empty() && pb.tool_top >= 0) {
                                     FillParams _cap_params = params;
-                                    _cap_params.flow = _nominal_flow;
+                                    _cap_params.flow = _cap_flow;
                                     // NEOTKO_PATHBLEND_TAG — s231: MISMO motivo que la rampa (ver el
                                     // comentario largo allí). La tapa reparte h_cap = H − rampa(t)
                                     // path a path, así que con las líneas conectadas también
@@ -3192,7 +3219,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                     // cuadrar punto por punto.
                                     _cap_params.anchor_length     = 0.f;
                                     _cap_params.anchor_length_max = 0.f;
-                                    f->spacing = _nominal_flow.spacing();
+                                    f->spacing = _cap_flow.spacing();
 
                                     ExtrusionEntityCollection _cap_global;
                                     Surface _ms = surface_fill.surface;
@@ -3276,7 +3303,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                             << " real_z=" << _sub.real_extrude_z
                                             << " tool=T" << pb.tool_top
                                             << " pass=" << (global_pass - 1)
-                                            << " spacing=" << _nominal_flow.spacing()
+                                            << " spacing=" << _cap_flow.spacing()
                                             << " paths=" << _cap_paths);
                                     }
                                 }
@@ -3303,9 +3330,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                     if (_back_at_nominal) {
                                         // Full (cap a Z nominal) — adjuntar al cap.
                                         MultiPassSubLayer& _anchor = sublayer_slot.back();
-                                        for (const LayerRegion* lr : this->regions())
-                                            for (const ExtrusionEntity* pe : lr->perimeters.entities)
-                                                _anchor.perimeters.entities.push_back(pe->clone());
+                                        neotko_mp_take_walls(*this, _anchor.tool_id, _anchor.perimeters, false, 1.0, k_mp);
                                         NEOTKO_LOG(MULTIPASS, "  SUBLAYER PB perimeters cloned (cap@nominal): "
                                             << _anchor.perimeters.entities.size()
                                             << " → tool T" << _anchor.tool_id << " z=" << _anchor.print_z);
@@ -3322,9 +3347,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                         _psub.speed_pct      = 100;
                                         _psub.pathblend_pass = -1;                 // plain dispatch, sin apply_path
                                         _psub.pathblend_blob.clear();
-                                        for (const LayerRegion* lr : this->regions())
-                                            for (const ExtrusionEntity* pe : lr->perimeters.entities)
-                                                _psub.perimeters.entities.push_back(pe->clone());
+                                        neotko_mp_take_walls(*this, _psub.tool_id, _psub.perimeters, false, 1.0, k_mp);
                                         NEOTKO_LOG(MULTIPASS, "  SUBLAYER PB perimeters carrier (half@nominal): "
                                             << _psub.perimeters.entities.size()
                                             << " → tool T" << _psub.tool_id << " real_z=" << _psub.real_extrude_z);
@@ -3393,7 +3416,18 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                 sub.speed_pct      = 100;
                                 sub.pathblend_pass = pp;     // 0 = ramp, 1 = cap
                                 sub.pathblend_blob = _blob;  // decoded back into pb at dispatch
-                                if (pp == pb_npasses - 1)
+                                // NEOTKO_VNOZZLE_TAG — a pass whose tool lays another line is filled
+                                // again with it (same surface, same unconnected lines). Off => as before.
+                                const Flow _pp_flow = neotko_vnozzle_pass_flow(this->object()->print()->config(), params.flow,
+                                    params.extrusion_role == erTopSolidInfill ? frTopSolidInfill : frSolidInfill, size_t(pb_tool));
+                                if (_pp_flow.width() != params.flow.width() || _pp_flow.nozzle_diameter() != params.flow.nozzle_diameter()) {
+                                    FillParams _pp_params = _pb_legacy_params;
+                                    _pp_params.flow       = _pp_flow;
+                                    const auto _sp_keep   = f->spacing;
+                                    f->spacing            = _pp_flow.spacing();
+                                    f->fill_surface_extrusion(&_pb_surf_for_fill, _pp_params, sub.fills.entities);
+                                    f->spacing            = _sp_keep;
+                                } else if (pp == pb_npasses - 1)
                                     sub.fills = std::move(pb_src);   // last takes ownership
                                 else
                                     _clone_into(pb_src, sub.fills);
@@ -3409,12 +3443,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                 if (_pb_perim && i == n - 1 && !sublayer_slot.empty()
                                     && sublayer_slot.back().effect == SurfacePassKind::PathBlend) {
                                     MultiPassSubLayer& _anchor = sublayer_slot.back();
-                                    for (const LayerRegion* lr : this->regions())
-                                        for (const ExtrusionEntity* pe : lr->perimeters.entities) {
-                                            ExtrusionEntity* cloned = pe->clone();
-                                            neotko_mp_scale_perim(cloned, 1.0, k_mp);
-                                            _anchor.perimeters.entities.push_back(cloned);
-                                        }
+                                    neotko_mp_take_walls(*this, _anchor.tool_id, _anchor.perimeters, true, 1.0, k_mp);
                                 }
                             }
                             NEOTKO_LOG(MULTIPASS, "  SANDWICH PathBlend z=" << pb_band_top
@@ -3603,26 +3632,51 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                         // OFF bottom (non-bridge or _angle_overrides_bridge=0) → byte-identical.
                         Surface _surf_for_fill = surface_fill.surface;
                         if (_angle_overrides_bridge) _surf_for_fill.bridge_angle = -1.0;
-                        f->fill_surface_extrusion(&_surf_for_fill, params, temp.entities);
-                        // Beer-Lambert stadium correction to the sublayer height.
-                        for (auto* e : temp.entities) {
-                            auto* coll = dynamic_cast<ExtrusionEntityCollection*>(e);
-                            if (!coll) continue;
-                            for (auto* ee : coll->entities) {
-                                if (auto* path = dynamic_cast<ExtrusionPath*>(ee)) {
-                                    const double W      = path->width;
-                                    const double H      = path->height;
-                                    const double H_sub  = H * ratio;
-                                    const double A_orig = H     * (W - k_mp * H);
-                                    const double A_sub  = H_sub * (W - k_mp * H_sub);
-                                    if (A_orig > 1e-9 && W > H + 1e-6)
-                                        path->mm3_per_mm = float(path->mm3_per_mm * (A_sub / A_orig));
-                                    else
-                                        path->mm3_per_mm = float(path->mm3_per_mm * ratio);
-                                    path->height = float(H_sub);
+                        // NEOTKO_VNOZZLE_TAG — a pass is laid by ITS tool: line width and pitch of that
+                        // tool (neotko_vnozzle_pass_flow). _fill_band fills this band with tool `tool`'s
+                        // line and applies the stadium correction to the band height. A ColorStitch
+                        // lámina is split between tools only after it is filled: it is filled for the
+                        // object's own tool here and rebuilt per tool below. Off => `params` as is.
+                        const PrintConfig& _pc        = this->object()->print()->config();
+                        const FlowRole     _pass_role = params.extrusion_role == erTopSolidInfill ? frTopSolidInfill :
+                                                        params.extrusion_role == erInternalInfill ? frInfill : frSolidInfill;
+                        auto _pass_flow = [&](int tool) {
+                            return tool < 0 ? params.flow : neotko_vnozzle_pass_flow(_pc, params.flow, _pass_role, size_t(tool));
+                        };
+                        auto _fill_band = [&](int tool, ExtrusionEntityCollection& out) {
+                            FillParams _fp         = params;
+                            const auto _sp_keep    = f->spacing;
+                            const Flow _fl         = _pass_flow(tool);
+                            const bool _retargeted = _fl.width() != params.flow.width() || _fl.nozzle_diameter() != params.flow.nozzle_diameter();
+                            if (_retargeted) {
+                                _fp.flow   = _fl;
+                                f->spacing = _fl.spacing();
+                            }
+                            f->fill_surface_extrusion(&_surf_for_fill, _fp, out.entities);
+                            if (_retargeted)
+                                f->spacing = _sp_keep;
+                            // Beer-Lambert stadium correction to the sublayer height.
+                            for (auto* e : out.entities) {
+                                auto* coll = dynamic_cast<ExtrusionEntityCollection*>(e);
+                                if (!coll) continue;
+                                for (auto* ee : coll->entities) {
+                                    if (auto* path = dynamic_cast<ExtrusionPath*>(ee)) {
+                                        const double W      = path->width;
+                                        const double H      = path->height;
+                                        const double H_sub  = H * ratio;
+                                        const double A_orig = H     * (W - k_mp * H);
+                                        const double A_sub  = H_sub * (W - k_mp * H_sub);
+                                        if (A_orig > 1e-9 && W > H + 1e-6)
+                                            path->mm3_per_mm = float(path->mm3_per_mm * (A_sub / A_orig));
+                                        else
+                                            path->mm3_per_mm = float(path->mm3_per_mm * ratio);
+                                        path->height = float(H_sub);
+                                    }
                                 }
                             }
-                        }
+                        };
+                        const int _fill_tool = is_cm ? natural_tool : solid_tool;
+                        _fill_band(_fill_tool, temp);
 
                         // Z: the band top — where the nozzle prints a band of
                         // height ratio*H whose bottom is the cumulative Z below.
@@ -3665,29 +3719,33 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                 if (_git != _stk_grad.end()) _svg_grad = &_git->second;
                             }
                             FieldGradientScope _grad_scope(_svg_grad);
-                            last_tool_order_tls().clear();   // s354
-                            ColorStitch::assign_and_group_tools(
-                                temp, *cm_eff, _sub_role, int(f->layer_id),
-                                /*allow_top=*/true, /*allow_penu=*/true,
-                                // NEOTKO_SANDWICH_TAG s119 — ROOT FIX for "painted penu
-                                // colorstitch doesn't slice unless the SandwichDialog penu
-                                // 'Enabled' is checked". This FASE2 call omitted
-                                // print_object + Z, so assign_and_group_tools could NOT
-                                // detect PAINTER MODE and fell into PRESET mode, where
-                                // should_process_role(Penultimate, surface) gates on the
-                                // preset's interlayer_colormix_surface — which the penu
-                                // 'Enabled' checkbox writes (top-only when disabled) →
-                                // penu skipped → 1 bucket (no mix). Passing these (as the
-                                // LayerRegion call site already does) enables painter
-                                // mode → the painted profile drives the penu, ignoring
-                                // the legacy preset surface gate.
-                                /*mgr=*/nullptr, /*num_physical=*/0,
-                                this->object(), this->print_z, this->height,
-                                // NEOTKO_COLORSTITCH_TAG — cm_eff ya lleva el override
-                                // per-pase (cuando se construyó cm_cfg_override); avisa a
-                                // assign_and_group_tools para que NO lo pise con el payload
-                                // colapsado del profile (tools del último pase del rol).
-                                /*config_has_pass_override=*/(cm_eff == &cm_cfg_override));
+                            // Split a filled lámina between the recipe's tools (encoded in the paths).
+                            auto _cm_split = [&](ExtrusionEntityCollection& lamina) {
+                                last_tool_order_tls().clear();   // s354
+                                ColorStitch::assign_and_group_tools(
+                                    lamina, *cm_eff, _sub_role, int(f->layer_id),
+                                    /*allow_top=*/true, /*allow_penu=*/true,
+                                    // NEOTKO_SANDWICH_TAG s119 — ROOT FIX for "painted penu
+                                    // colorstitch doesn't slice unless the SandwichDialog penu
+                                    // 'Enabled' is checked". This FASE2 call omitted
+                                    // print_object + Z, so assign_and_group_tools could NOT
+                                    // detect PAINTER MODE and fell into PRESET mode, where
+                                    // should_process_role(Penultimate, surface) gates on the
+                                    // preset's interlayer_colormix_surface — which the penu
+                                    // 'Enabled' checkbox writes (top-only when disabled) →
+                                    // penu skipped → 1 bucket (no mix). Passing these (as the
+                                    // LayerRegion call site already does) enables painter
+                                    // mode → the painted profile drives the penu, ignoring
+                                    // the legacy preset surface gate.
+                                    /*mgr=*/nullptr, /*num_physical=*/0,
+                                    this->object(), this->print_z, this->height,
+                                    // NEOTKO_COLORSTITCH_TAG — cm_eff ya lleva el override
+                                    // per-pase (cuando se construyó cm_cfg_override); avisa a
+                                    // assign_and_group_tools para que NO lo pise con el payload
+                                    // colapsado del profile (tools del último pase del rol).
+                                    /*config_has_pass_override=*/(cm_eff == &cm_cfg_override));
+                            };
+                            _cm_split(temp);
                             // s348 — las líneas que ColorStitch NO pudo repartir (pieza con todas
                             // las líneas < min_len, o < 2 líneas: RAW_LINES collected=0) quedan sin
                             // codificar. Antes caían al extrusor NATURAL del objeto ⇒ en un sticker
@@ -3701,6 +3759,31 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                     : cm_eff->interlayer_colormix_tool_a.value, 0, 3);
                             auto buckets =
                                 ColorStitch::eec_to_tool_buckets(temp, _cm_fallback_tool);
+                            // NEOTKO_VNOZZLE_TAG — a bucket whose tool lays another line than the one the
+                            // lámina was filled with (another nozzle, or another %) is rebuilt: the lámina
+                            // is filled again with that tool's line, split again, and that tool's lines
+                            // replace the first ones (stickers / painted zones on a different nozzle).
+                            // Off, or every tool lays the same line => nothing happens.
+                            if (_pc.neotko_vnozzle_enabled.value) {
+                                const float            _w0     = _pass_flow(_fill_tool).width();
+                                const std::vector<int> _order0 = last_tool_order_tls();
+                                for (auto& _bk : buckets) {
+                                    if (std::abs(_pass_flow(_bk.first).width() - _w0) < 1e-4f) continue;
+                                    ExtrusionEntityCollection _again;
+                                    _fill_band(_bk.first, _again);
+                                    _cm_split(_again);
+                                    ExtrusionEntityCollection _mine;
+                                    for (auto& _rb : ColorStitch::eec_to_tool_buckets(_again, _cm_fallback_tool))
+                                        if (_rb.first == _bk.first) _mine = std::move(_rb.second);
+                                    _bk.second = std::move(_mine);
+                                }
+                                // A tool left with no lines after its rebuild prints nothing: no empty pass
+                                // (it would still cost a tool change).
+                                buckets.erase(std::remove_if(buckets.begin(), buckets.end(),
+                                                             [](const auto& b) { return b.second.entities.empty(); }),
+                                              buckets.end());
+                                last_tool_order_tls() = _order0;   // the pass order below reads it
+                            }
                             // NEOTKO_COLORSTITCH_TAG s354 — orden de pasadas DETERMINISTA.
                             // eec_to_tool_buckets devuelve los buckets por primera aparición
                             // espacial: qué color iba primero dependía de qué línea caía antes en
@@ -3766,9 +3849,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                     : mp_cfg.multipass_perimeter_override.value;
                                 if (_cm_perim && i == n - 1 && !sublayer_slot.empty()) {
                                     MultiPassSubLayer& _anchor = sublayer_slot.back();
-                                    for (const LayerRegion* lr : this->regions())
-                                        for (const ExtrusionEntity* pe : lr->perimeters.entities)
-                                            _anchor.perimeters.entities.push_back(pe->clone());
+                                    neotko_mp_take_walls(*this, _anchor.tool_id, _anchor.perimeters, false, 1.0, k_mp);
                                     NEOTKO_LOG(MULTIPASS, "  SUBLAYER CM perimeters cloned (full-h): "
                                         << _anchor.perimeters.entities.size()
                                         << " entities → tool T" << _anchor.tool_id << " top band " << i);
@@ -3816,13 +3897,7 @@ bool Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
                                 ? mp_stack.perimeter_override
                                 : mp_cfg.multipass_perimeter_override.value;
                             if (_mp_perim) {
-                                for (const LayerRegion* lr : this->regions()) {
-                                    for (const ExtrusionEntity* pe : lr->perimeters.entities) {
-                                        ExtrusionEntity* cloned = pe->clone();
-                                        neotko_mp_scale_perim(cloned, ratio, k_mp);
-                                        sub.perimeters.entities.push_back(cloned);
-                                    }
-                                }
+                                neotko_mp_take_walls(*this, sub.tool_id, sub.perimeters, true, ratio, k_mp);
                                 NEOTKO_LOG(MULTIPASS, "  SUBLAYER perimeters cloned: "
                                     << sub.perimeters.entities.size() << " entities for band " << i);
                             }

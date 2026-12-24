@@ -36,6 +36,7 @@
 #include "slic3r/GUI/Gizmos/GLGizmoNeoStroke.hpp" // NEOTKO_NEOSTROKE_TAG s337
 #include "slic3r/GUI/Gizmos/GLGizmoPrintOrder.hpp" // NEOTKO_PRINTORDER_TAG 2_49
 #include "slic3r/GUI/Gizmos/GLGizmoPrimitiveGenerator.hpp" // NEOTKO_PRIMGEN_TAG
+#include "slic3r/GUI/Gizmos/GLGizmoSurfaceCut.hpp" // NEOTKO_SURFACECUT_TAG
 
 #include "libslic3r/format.hpp"
 #include "libslic3r/Model.hpp"
@@ -213,6 +214,9 @@ void GLGizmosManager::switch_gizmos_icon_filename()
         case (EType::PrimitiveGenerator): // NEOTKO_PRIMGEN_TAG
             gizmo->set_icon_filename(m_is_dark ? "toolbar_primitive_generator_dark.svg" : "toolbar_primitive_generator.svg");
             break;
+        case (EType::SurfaceCut): // NEOTKO_SURFACECUT_TAG
+            gizmo->set_icon_filename(m_is_dark ? "toolbar_surface_cut_dark.svg" : "toolbar_surface_cut.svg");
+            break;
         }
 
     }
@@ -279,6 +283,8 @@ bool GLGizmosManager::init()
     m_gizmos.emplace_back(new GLGizmoPrintOrder(m_parent, m_is_dark ? "toolbar_print_order_dark.svg" : "toolbar_print_order.svg", EType::PrintOrder));
     // NEOTKO_PRIMGEN_TAG 5-nov-2026 — Primitive Generator, for everyone (no LibreMode). Same slot as in EType.
     m_gizmos.emplace_back(new GLGizmoPrimitiveGenerator(m_parent, m_is_dark ? "toolbar_primitive_generator_dark.svg" : "toolbar_primitive_generator.svg", EType::PrimitiveGenerator));
+    // NEOTKO_SURFACECUT_TAG 22-dic-2026 — Surface Cut, for everyone. Same slot as in EType. Both SVGs must exist.
+    m_gizmos.emplace_back(new GLGizmoSurfaceCut(m_parent, m_is_dark ? "toolbar_surface_cut_dark.svg" : "toolbar_surface_cut.svg", EType::SurfaceCut));
     //m_gizmos.emplace_back(new GLGizmoSlaSupports(m_parent, "sla_supports.svg", sprite_id++));
     //m_gizmos.emplace_back(new GLGizmoFaceDetector(m_parent, "face recognition.svg", sprite_id++));
     //m_gizmos.emplace_back(new GLGizmoHollow(m_parent, "hollow.svg", sprite_id++));
@@ -820,6 +826,13 @@ bool GLGizmosManager::on_char(wxKeyEvent& evt)
     // see include/wx/defs.h enum wxKeyCode
     int keyCode = evt.GetKeyCode();
     int ctrlMask = wxMOD_CONTROL;
+
+    // NEOTKO_SURFACECUT_TAG — Esc leaves its tool before the gizmo, Enter closes the curve, Delete removes one.
+    if (m_current == SurfaceCut && !evt.HasModifiers())
+        if (auto* sc = dynamic_cast<GLGizmoSurfaceCut*>(m_gizmos[SurfaceCut].get()); sc != nullptr && sc->on_key_code(keyCode)) {
+            m_parent.set_as_dirty();
+            return true;
+        }
 
     bool processed = false;
 

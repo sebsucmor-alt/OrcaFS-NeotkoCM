@@ -568,6 +568,7 @@ public:
         m_extrusion_flow = flow;
         return *this;
     }
+    float get_extrusion_flow() const { return m_extrusion_flow; }   // NEOTKO_VNOZZLE_TAG
 
     WipeTowerWriter2& set_y_shift(float shift)
     {
@@ -1576,6 +1577,17 @@ void WipeTower2::set_extruder(size_t idx, const PrintConfig& config)
     if (max_vol_speed != 0.f)
         m_filpar[idx].max_e_speed = (max_vol_speed / filament_area());
 
+    // NEOTKO_VNOZZLE_TAG — virtual nozzles: the tools may differ, and stock keeps whichever tool
+    // was set LAST. The tower STRUCTURE (walls, empty grid, cone, brim) keeps the stock line of the
+    // WIDEST tool (all tools are set, used or not); each tool's PURGE uses its own width instead
+    // (toolchange_Wipe). A tower made of 0.25 lines everywhere was too weak and got dragged
+    // (U1-C test, 16-dic). Off => stock line.
+    m_neotko_vn = config.neotko_vnozzle_enabled.value;
+    if (m_neotko_vn) {
+        if (!m_neotko_vn_width_set || nozzle_diameter * Width_To_Nozzle_Ratio > m_perimeter_width)
+            m_perimeter_width = nozzle_diameter * Width_To_Nozzle_Ratio;
+        m_neotko_vn_width_set = true;
+    } else
     m_perimeter_width = nozzle_diameter * Width_To_Nozzle_Ratio; // all extruders are now assumed to have the same diameter
 
     if (m_semm) {
@@ -2004,7 +2016,7 @@ WipeTower::ToolChangeResult WipeTower2::local_z_tool_change(size_t new_tool,
     toolchange_Unload(writer, cleaning_box, m_filpar[m_current_tool].material, old_tool_temp, new_tool_temp);
     toolchange_Change(writer, new_tool, m_filpar[new_tool].material);
     toolchange_Load(writer, cleaning_box);
-    writer.travel(writer.x(), writer.y() - m_perimeter_width * m_filpar[m_current_tool].ramming_line_width_multiplicator);
+    writer.travel(writer.x(), writer.y() - neotko_ram_base_width(m_current_tool) * m_filpar[m_current_tool].ramming_line_width_multiplicator);
     toolchange_Wipe(writer, cleaning_box, wipe_volume);
     writer.append(";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Wipe_Tower_End) + "\n");
 
@@ -2042,7 +2054,7 @@ void WipeTower2::toolchange_Unload(WipeTowerWriter2&                 writer,
     float xl = cleaning_box.ld.x() + 1.f * m_perimeter_width;
     float xr = cleaning_box.rd.x() - 1.f * m_perimeter_width;
 
-    const float line_width = m_perimeter_width *
+    const float line_width = neotko_ram_base_width(m_current_tool) *   // NEOTKO_VNOZZLE_TAG
                              m_filpar[m_current_tool].ramming_line_width_multiplicator; // desired ramming line thickness
     const float y_step = line_width * m_filpar[m_current_tool].ramming_step_multiplicator *
                          m_extra_spacing_ramming; // spacing between lines in mm
@@ -2247,7 +2259,7 @@ WipeTower::NozzleChangeResult WipeTower2::toolchange_unload_new(const WipeTowerI
     size_t old_filament_id = tc.old_tool;
     size_t new_filament_id = tc.new_tool;
 
-    const float line_width = m_perimeter_width *
+    const float line_width = neotko_ram_base_width(m_current_tool) *   // NEOTKO_VNOZZLE_TAG
         m_filpar[m_current_tool].ramming_line_width_multiplicator; // desired ramming line thickness
     float x_offset = m_perimeter_width + (line_width - m_perimeter_width) / 2;
     float nozzle_change_box_width = m_wipe_tower_width - 2 * x_offset;
@@ -2387,6 +2399,21 @@ void WipeTower2::toolchange_Load(WipeTowerWriter2& writer, const WipeTower::box_
 // Wipe the newly loaded filament until the end of the assigned wipe area.
 void WipeTower2::toolchange_Wipe(WipeTowerWriter2& writer, const WipeTower::box_coordinates& cleaning_box, float wipe_volume)
 {
+    // NEOTKO_VNOZZLE_TAG — virtual nozzles: the purge of a tool narrower than the tower's line is
+    // laid with ITS OWN line (1.25 x its nozzle): same volume, same band depth (depth ~ volume /
+    // (width of the box x layer height)), just more and finer lines. The structure keeps the wide
+    // line. Restored on every exit. Off, or the tool is not narrower => stock.
+    struct VnWidthGuard {
+        float& pw; float& ef; float pw0, ef0;
+        ~VnWidthGuard() { pw = pw0; ef = ef0; }
+    } _vn_guard{ m_perimeter_width, m_extrusion_flow, m_perimeter_width, m_extrusion_flow };
+    if (m_neotko_vn && m_current_tool < m_filpar.size()) {
+        const float w_tool = std::min(m_filpar[m_current_tool].nozzle_diameter * Narrow_Line_Ratio, m_perimeter_width);
+        if (w_tool > 0.f && w_tool < m_perimeter_width - WT_EPSILON) {
+            m_perimeter_width = w_tool;
+            m_extrusion_flow  = extrusion_flow(m_layer_height);
+        }
+    }
     // Increase flow on first layer, slow down print.
     writer.set_extrusion_flow(m_extrusion_flow * (is_first_layer() ? 1.18f : 1.f)).append("; CP TOOLCHANGE WIPE\n");
     const float& xl = cleaning_box.ld.x();
@@ -2521,6 +2548,27 @@ void WipeTower2::toolchange_Wipe(WipeTowerWriter2& writer, const WipeTower::box_
 void WipeTower2::toolchange_wipe_new(WipeTowerWriter2& writer, 
     const WipeTower::box_coordinates& cleaning_box, float wipe_length, bool solid_toolchange)
 {
+    // NEOTKO_VNOZZLE_TAG — virtual nozzles: the purge of a tool narrower than the tower's line is
+    // laid with ITS OWN line (1.25 x its nozzle). `wipe_length` arrives as a LENGTH computed for the wide
+    // line, so it grows by area(wide)/area(narrow): same volume, finer and more lines in the same
+    // band. The structure keeps the wide line. Restored on every exit. Off => stock.
+    struct VnWidthGuard {
+        float& pw; float& ef; float pw0, ef0;
+        ~VnWidthGuard() { pw = pw0; ef = ef0; }
+    } _vn_guard{ m_perimeter_width, m_extrusion_flow, m_perimeter_width, m_extrusion_flow };
+    if (m_neotko_vn && m_current_tool < m_filpar.size()) {
+        const float w_tool = std::min(m_filpar[m_current_tool].nozzle_diameter * Narrow_Line_Ratio, m_perimeter_width);
+        if (w_tool > 0.f && w_tool < m_perimeter_width - WT_EPSILON) {
+            const float h      = m_layer_height;
+            const float a_wide = h * (m_perimeter_width - h * (1.f - float(M_PI) / 4.f));
+            const float a_tool = h * (w_tool - h * (1.f - float(M_PI) / 4.f));
+            if (a_tool > 0.f) {
+                wipe_length *= a_wide / a_tool;
+                m_perimeter_width = w_tool;
+                m_extrusion_flow  = extrusion_flow(m_layer_height);
+            }
+        }
+    }
     writer.set_extrusion_flow(m_extrusion_flow * (is_first_layer() ? 1.18f : m_extra_flow)).append("; CP TOOLCHANGE WIPE\n");
     const float& xl = cleaning_box.ld.x();
     const float& xr = cleaning_box.rd.x();
@@ -3156,9 +3204,10 @@ void WipeTower2::plan_local_z_reserve(float z_par, float layer_height_par, size_
             if (!do_ramming || filament.ramming_speed.empty())
                 continue;
 
-            const float line_width = m_perimeter_width * filament.ramming_line_width_multiplicator;
+            const float ram_base   = neotko_ram_base_width(size_t(&filament - m_filpar.data()));   // NEOTKO_VNOZZLE_TAG
+            const float line_width = ram_base * filament.ramming_line_width_multiplicator;
             const float line_step =
-                (m_perimeter_width * filament.ramming_line_width_multiplicator * filament.ramming_step_multiplicator) *
+                (ram_base * filament.ramming_line_width_multiplicator * filament.ramming_step_multiplicator) *
                 m_extra_spacing_ramming;
             if (line_width <= WT_EPSILON || line_step <= WT_EPSILON)
                 continue;
@@ -3873,7 +3922,7 @@ WipeTower2::WipeTowerInfo::ToolChange WipeTower2::set_toolchange(int old_tool, i
     float ramming_volume = m_semm
         ? 0.25f * std::accumulate(m_filpar[old_tool].ramming_speed.begin(), m_filpar[old_tool].ramming_speed.end(), 0.f)
         : m_filpar[old_tool].multitool_ramming_volume;
-    float line_width = m_perimeter_width * m_filpar[old_tool].ramming_line_width_multiplicator;
+    float line_width = neotko_ram_base_width(size_t(old_tool)) * m_filpar[old_tool].ramming_line_width_multiplicator;   // NEOTKO_VNOZZLE_TAG
     float width = m_wipe_tower_width - m_perimeter_width - line_width;
     if (std::fabs(width) < EPSILON) {
         assert(false);
@@ -3891,6 +3940,77 @@ WipeTower2::WipeTowerInfo::ToolChange WipeTower2::set_toolchange(int old_tool, i
     WipeTowerInfo::ToolChange tool_change = WipeTowerInfo::ToolChange(old_tool, new_tool, ramming_depth + wiping_depth, ramming_depth, 0.f, wipe_volume, wipe_length);
     tool_change.ramming_length = num_lines * width;
     return tool_change;
+}
+
+// NEOTKO_VNOZZLE_TAG — «Virtual nozzles»: the tower wall is one loop of the STRUCTURE line (the
+// widest tool's, 0.5 for a 0.4). When a narrower tool (a 0.2) is the one closing the layer, one
+// 0.5 loop from it is a line that nozzle cannot really lay, and the 0.4 above has nothing to grip
+// (U1-C test, 16-dic: «rojo y negro con el mismo ancho»). Instead it lays n = round(wide/narrow)
+// loops of wide/n each, centred on the same centre line, so the wall keeps the same footprint and
+// stacks on the 0.4's wall below and above. Returns false (caller emits stock) when off or when
+// the tool is not narrower.
+// NEOTKO_VNOZZLE_TAG — a polyline shifted sideways by d (scaled units), vertex by vertex along the
+// mitred normal (bisector). For the small offsets used here (±1/4 of a tower line) this follows
+// the stock path, gap included; both signs are drawn, so orientation does not matter.
+static Polyline neotko_shift_polyline(const Polyline& pl, double d)
+{
+    Polyline out;
+    const size_t n = pl.points.size();
+    if (n < 2) return pl;
+    const bool closed = pl.points.front() == pl.points.back();
+    auto nrm = [&](size_t a, size_t b) {
+        Vec2d v = (pl.points[b] - pl.points[a]).cast<double>();
+        const double L = v.norm();
+        return L > 0. ? Vec2d(-v.y() / L, v.x() / L) : Vec2d(0., 0.);
+    };
+    for (size_t i = 0; i < n; ++i) {
+        Vec2d nm;
+        const bool has_prev = i > 0 || closed, has_next = i + 1 < n || closed;
+        const size_t ip = i > 0 ? i - 1 : n - 2, in = i + 1 < n ? i + 1 : 1;
+        if (has_prev && has_next) {
+            const Vec2d a = nrm(ip, i), b = nrm(i, in);
+            Vec2d m = a + b;
+            const double c = m.norm();
+            if (c < 1e-9) m = a; else m /= c;
+            const double cosh = std::max(0.35, m.dot(a));   // mitre, capped (very sharp corners)
+            nm = m / cosh;
+        } else
+            nm = has_next ? nrm(i, in) : nrm(ip, i);
+        out.points.emplace_back((pl.points[i].cast<double>() + nm * d).cast<coord_t>());
+    }
+    return out;
+}
+
+bool WipeTower2::neotko_vn_wall(WipeTowerWriter2& writer, const Polylines& wall, float feedrate, float retract_length, float retract_speed)
+{
+    if (!m_neotko_vn || m_current_tool >= m_filpar.size() || wall.empty())
+        return false;
+    const float W   = m_perimeter_width;
+    const float w_n = std::min(m_filpar[m_current_tool].nozzle_diameter * Narrow_Line_Ratio, m_perimeter_width);
+    if (!(w_n > 0.f && w_n < W - WT_EPSILON))
+        return false;
+    // One line when the tool's own line fills most of the footprint (0.2 at 2 x nozzle = 0.4 on a 0.5
+    // wall: a single bead centred on it, tolerant to the Rib wall moving between layers), else n.
+    const int   n      = std::max(1, int(std::lround(W / w_n)));
+    const float w_line = n == 1 ? w_n : W / float(n);
+    const float h      = m_layer_height;
+    const float a_wide = h * (W - h * (1.f - float(M_PI) / 4.f));
+    const float a_line = h * (w_line - h * (1.f - float(M_PI) / 4.f));
+    if (a_wide <= 0.f || a_line <= 0.f)
+        return false;
+    const float flow0 = writer.get_extrusion_flow();
+    writer.set_extrusion_flow(flow0 * a_line / a_wide).change_analyzer_line_width(w_line);
+    // The STOCK wall path ("Wall gap" included), shifted sideways: the same route as the wide
+    // tool's wall, n lines side by side on its footprint (U1-C test03: offsetting the polygon and
+    // re-cutting the gap left 4 mm chords across the Rib corners, in the air).
+    for (int k = 0; k < n; ++k) {
+        const double d = scaled<double>(-0.5f * W + w_line * (float(k) + 0.5f));
+        Polylines pls;
+        for (const Polyline& pl : wall) pls.push_back(std::abs(d) < 1. ? pl : neotko_shift_polyline(pl, d));
+        writer.generate_path(pls, feedrate, retract_length, retract_speed, m_used_fillet);
+    }
+    writer.set_extrusion_flow(flow0).change_analyzer_line_width(W);
+    return true;
 }
 
 Polygon WipeTower2::generate_support_wall_new(WipeTowerWriter2& writer, 
@@ -3940,7 +4060,9 @@ Polygon WipeTower2::generate_support_wall_new(WipeTowerWriter2& writer,
         result_wall.push_back(to_polyline(wall_polygon));
         insert_skip_polygon = wall_polygon;
     }
-    writer.generate_path(result_wall, feedrate, retract_length, retract_speed, m_used_fillet);
+    // NEOTKO_VNOZZLE_TAG — a narrower tool lays the wall as several of its own lines (see neotko_vn_wall).
+    if (!(neotko_vn_wall(writer, result_wall, float(feedrate), retract_length, retract_speed)))
+        writer.generate_path(result_wall, feedrate, retract_length, retract_speed, m_used_fillet);
     if (m_cur_layer_id == 0) {
         BoundingBox bbox = get_extents(result_wall);
         m_rib_offset = Vec2f(-unscaled<float>(bbox.min.x()), -unscaled<float>(bbox.min.y()));
@@ -3980,7 +4102,9 @@ Polygon WipeTower2::generate_support_rib_wall(WipeTowerWriter2&                 
         result_wall.push_back(to_polyline(wall_polygon));
         insert_skip_polygon = wall_polygon;
     }
-    writer.generate_path(result_wall, feedrate, retract_length, retract_speed, m_used_fillet);
+    // NEOTKO_VNOZZLE_TAG — a narrower tool lays the wall as several of its own lines (see neotko_vn_wall).
+    if (!(neotko_vn_wall(writer, result_wall, float(feedrate), retract_length, retract_speed)))
+        writer.generate_path(result_wall, feedrate, retract_length, retract_speed, m_used_fillet);
     // if (m_cur_layer_id == 0) {
     //     BoundingBox bbox = get_extents(result_wall);
     //     m_rib_offset     = Vec2f(-unscaled<float>(bbox.min.x()), -unscaled<float>(bbox.min.y()));
@@ -4085,7 +4209,9 @@ Polygon WipeTower2::generate_support_cone_wall(
 
     float retract_length = m_filpar[m_current_tool].retract_length;
     float retract_speed  = m_filpar[m_current_tool].retract_speed * 60;
-    writer.generate_path(result_wall, feedrate, retract_length, retract_speed, m_used_fillet);
+    // NEOTKO_VNOZZLE_TAG — a narrower tool lays the wall as several of its own lines (see neotko_vn_wall).
+    if (!(!(infill_cone && !polylines.empty()) && neotko_vn_wall(writer, result_wall, float(feedrate), retract_length, retract_speed)))
+        writer.generate_path(result_wall, feedrate, retract_length, retract_speed, m_used_fillet);
     if (m_cur_layer_id == 0) {
         BoundingBox bbox = get_extents(result_wall);
         m_rib_offset = Vec2f(-unscaled<float>(bbox.min.x()), -unscaled<float>(bbox.min.y()));
@@ -4156,7 +4282,7 @@ void WipeTower2::reset_block_status()
 float WipeTower2::get_block_gap_width(int tool, bool is_ramming)
 {
     if (is_ramming) {
-        const float line_width = m_perimeter_width * m_filpar[tool].ramming_line_width_multiplicator;
+        const float line_width = neotko_ram_base_width(size_t(tool)) * m_filpar[tool].ramming_line_width_multiplicator;   // NEOTKO_VNOZZLE_TAG
         float dy = line_width * m_filpar[tool].ramming_step_multiplicator * m_extra_spacing_ramming;
         return dy;
     }

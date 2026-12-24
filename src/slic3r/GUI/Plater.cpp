@@ -1,5 +1,6 @@
 #include "Plater.hpp"
 #include "Gizmos/GLGizmoPainterBase.hpp"   // NEOTKO_VECTORBRUSH_TAG: Ctrl+Z on unsaved strokes
+#include "slic3r/GUI/Gizmos/GLGizmoSurfaceCut.hpp" // NEOTKO_SURFACECUT_TAG
 #include "MixedFilamentDialog.hpp"
 #include "NeotkoBedNozzleExtras.hpp"  // NEOTKO_TOOLSLEEP_TAG s294
 #include "MixedFilamentBatchDialog.hpp"
@@ -1317,6 +1318,9 @@ struct Sidebar::priv
     Button * m_flushing_volume_btn = nullptr;
     // NEOTKO_TOOLSLEEP_TAG s294 — "Bed and Nozzle Extras" button, under the Bed type combo.
     Button * m_neotko_extras_btn = nullptr;
+    // NEOTKO_VNOZZLE_TAG — «Virtual nozzles ON» line under it: says which nozzles are virtual and
+    // that line widths are automatic, so nobody slices with it on without knowing.
+    Label  * m_neotko_vn_badge = nullptr;
     // Repaints the button so an active extra is never on in silence: the overrides in there do not
     // live in any preset, so nothing else on screen would hint that the gcode is being changed.
     void neotko_update_extras_btn();
@@ -1380,6 +1384,8 @@ Sidebar::priv::~priv()
 // NEOTKO_TOOLSLEEP_TAG s294 — keep the "Bed and Nozzle Extras" button honest. These overrides live
 // in app_config, so no preset goes dirty and nothing else on screen would tell the user that the
 // exported gcode is being altered. The button label carries that itself.
+void Sidebar::neotko_refresh_extras() { p->neotko_update_extras_btn(); }
+
 void Sidebar::priv::neotko_update_extras_btn()
 {
     if (m_neotko_extras_btn == nullptr)
@@ -1393,6 +1399,9 @@ void Sidebar::priv::neotko_update_extras_btn()
         if (wxGetApp().app_config->get_bool("neotko_idle_tool_deep_sleep"))
             ++active;
     }
+    // NEOTKO_VNOZZLE_TAG — virtual nozzles change what is sliced: count them too.
+    if (wxGetApp().app_config->get_bool("neotko_vnozzle_enabled"))
+        ++active;
 
     if (active > 0) {
         m_neotko_extras_btn->SetLabel(wxString::Format(_L("Bed and Nozzle Extras (%d on)"), active));
@@ -1402,6 +1411,30 @@ void Sidebar::priv::neotko_update_extras_btn()
         m_neotko_extras_btn->SetStyle(ButtonStyle::Regular, ButtonType::Compact);
     }
     m_neotko_extras_btn->Refresh();
+
+    if (m_neotko_vn_badge != nullptr) {
+        const bool vn_on = wxGetApp().app_config->get_bool("neotko_vnozzle_enabled");
+        if (vn_on) {
+            // «Nozzle 2: 0.2» for each tool whose real nozzle is not the one the profile declares.
+            const auto* nd = wxGetApp().preset_bundle->printers.get_edited_preset().config.option<ConfigOptionFloats>("nozzle_diameter");
+            wxString which;
+            for (size_t i = 0; nd != nullptr && i < nd->values.size(); ++i) {
+                const std::string v = wxGetApp().app_config->get("neotko_vnozzle_" + std::to_string(i + 1));
+                double phys = 0.;
+                try { if (!v.empty()) phys = std::stod(v); } catch (...) {}
+                if (phys > 0. && std::abs(phys - nd->values[i]) > 0.001)
+                    which += (which.empty() ? "" : ", ") + wxString::Format(_L("Nozzle %d: %.1f"), int(i + 1), phys);
+            }
+            m_neotko_vn_badge->SetLabel(_L("Virtual nozzles ON") + (which.empty() ? wxString() : "  ·  " + which));
+            m_neotko_vn_badge->SetToolTip(_L("The slicer uses the nozzles set in Bed and Nozzle Extras; the printer keeps the\n"
+                                             "declared ones. Line widths are automatic per nozzle: the widths of the process\n"
+                                             "and of the objects are not used."));
+        }
+        if (m_neotko_vn_badge->IsShown() != vn_on) {
+            m_neotko_vn_badge->Show(vn_on);
+            if (wxWindow* parent = m_neotko_vn_badge->GetParent()) parent->Layout();
+        }
+    }
 }
 
 void Sidebar::priv::show_preset_comboboxes()
@@ -2568,16 +2601,31 @@ Sidebar::Sidebar(Plater *parent)
         p->m_neotko_extras_btn = new Button(p->m_panel_printer_content, _L("Bed and Nozzle Extras"));
         p->m_neotko_extras_btn->SetStyle(ButtonStyle::Regular, ButtonType::Compact);
         p->m_neotko_extras_btn->Bind(wxEVT_BUTTON, [this, parent](wxCommandEvent&) {
-            if (neotko_show_bed_nozzle_extras(this)) {
-                // The toggle is mirrored into the print config at apply time, so the gcode already
-                // exported is stale. It only invalidates psGCodeExport (see the steps_gcode set in
-                // Print.cpp), so this re-exports without a full re-slice. Same wake-up the flushing
-                // volumes button uses.
-                wxPostEvent(parent, SimpleEvent(EVT_SCHEDULE_BACKGROUND_PROCESS, parent));
-            }
-            p->neotko_update_extras_btn();
+            // Not modal (the scene stays usable while it is open): the rest runs when it closes.
+            neotko_show_bed_nozzle_extras(this, [this, parent](bool changed) {
+                if (changed) {
+                    // The toggle is mirrored into the print config at apply time, so the gcode already
+                    // exported is stale. It only invalidates psGCodeExport (see the steps_gcode set in
+                    // Print.cpp), so this re-exports without a full re-slice. Same wake-up the flushing
+                    // volumes button uses.
+                    wxPostEvent(parent, SimpleEvent(EVT_SCHEDULE_BACKGROUND_PROCESS, parent));
+                }
+                p->neotko_update_extras_btn();
+                // NEOTKO_VNOZZLE_TAG — the sidebar Diameter combos show the virtual size while Virtual
+                // nozzles is on: rebuild them so switching it off (or changing a size) shows the right one.
+                // Deferred, like the combo's own rebuild, so no widget is destroyed inside its event.
+                if (changed)
+                    wxTheApp->CallAfter([]() {
+                        if (wxGetApp().plater() != nullptr)
+                            wxGetApp().plater()->sidebar().update_nozzle_settings(true);
+                    });
+            });
         });
         vsizer_printer->Add(p->m_neotko_extras_btn, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
+        p->m_neotko_vn_badge = new Label(p->m_panel_printer_content, Label::Body_12, _L("Virtual nozzles ON"));
+        p->m_neotko_vn_badge->SetForegroundColour(wxColour(0xF0, 0x9A, 0x37));   // the app's warning orange
+        p->m_neotko_vn_badge->Hide();
+        vsizer_printer->Add(p->m_neotko_vn_badge, 0, wxALIGN_CENTER_HORIZONTAL | wxTOP, FromDIP(4));
         p->neotko_update_extras_btn();
 
         vsizer_printer->AddSpacer(FromDIP(8));
@@ -9677,6 +9725,7 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
             //    pNotice->set_slicing_progress_hidden();            
             //}
 
+            auto diameter = diameter_combo->GetValue().substr(0, 3);
             auto printer_config    = wxGetApp().preset_bundle->printers.get_edited_preset().config;
             auto printer_model_opt = printer_config.option<ConfigOptionString>("printer_model");
             if (printer_model_opt) {
@@ -9685,25 +9734,52 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
 
                 if (is_snapmaker_u1)
                 {
+                    // NEOTKO_VNOZZLE_TAG — the U1 takes one declared size for all heads. Besides «change all»
+                    // (stock), a different size can be a VIRTUAL nozzle: only this head changes, the profile
+                    // and the G-code header keep the declared size, and automatic adjustment adapts the
+                    // paths. Once Virtual nozzles is on, every change here is virtual (no question).
+                    const auto*       nd       = printer_config.option<ConfigOptionFloats>("nozzle_diameter");
+                    const std::string declared = (nd && i < nd->values.size()) ? (boost::format("%.1f") % nd->values[i]).str() : std::string();
+                    bool use_virtual = wxGetApp().app_config->get_bool("neotko_vnozzle_enabled");
+                    NeoDebug::write(NeoDebug::VNOZZLE, "[VN] diameter combo tool=" + std::to_string(i) + " chosen=" + diameter.ToStdString() +
+                                                       " declared=" + declared + " vn_on=" + std::to_string(int(use_virtual)));
                     //check the config has flags to tips switch nozzle and all nozzle will be changed to the same type
                     auto  notShow = wxGetApp().app_config->get("app", "sync_diameter_flags");
-                    if (notShow != "true")
-                    {
-                        RichMessageDialog dlg(static_cast<wxWindow*>(wxGetApp().mainframe),
-                                              _L("Note: Changing this will sync all other nozzles to the same diameter."),
-                                              _L("Set Nozzle Diameter"), 
-                                               wxOK);
-                        dlg.ShowCheckBox(_L("Don't show this again"), false);
-                        auto res = dlg.ShowModal();
-                        bool isCheckBox = dlg.IsCheckBoxChecked();
-
-                        if (wxID_OK == res)
-                            wxGetApp().app_config->set("app", "sync_diameter_flags", isCheckBox);     
+                    if (!use_virtual && diameter.ToStdString() != declared) {
+                        if (notShow != "true")
+                        {
+                            RichMessageDialog dlg(static_cast<wxWindow*>(wxGetApp().mainframe),
+                                                  _L("Note: Changing this will sync all other nozzles to the same diameter.") + "\n\n" +
+                                                  wxString::Format(_L("Or use it as a virtual nozzle: only Nozzle %d gets the %s mm nozzle, the "
+                                                                      "printer keeps %s mm on every head, and the paths of that head are "
+                                                                      "adapted automatically (Bed and Nozzle Extras)."),
+                                                                   int(i + 1), diameter, wxString(declared)),
+                                                  _L("Set Nozzle Diameter"),
+                                                  wxYES_NO);
+                            dlg.SetButtonLabel(wxID_YES, _L("Change all nozzles"));
+                            dlg.SetButtonLabel(wxID_NO, _L("Use as virtual nozzle"));
+                            dlg.ShowCheckBox(_L("Don't show this again"), false);
+                            auto res = dlg.ShowModal();
+                            bool isCheckBox = dlg.IsCheckBoxChecked();
+                            use_virtual = (res == wxID_NO);
+                            if (res == wxID_YES || res == wxID_NO) {
+                                wxGetApp().app_config->set("app", "sync_diameter_flags", isCheckBox);
+                                wxGetApp().app_config->set_bool("neotko_nozzle_change_virtual", use_virtual);   // the remembered choice
+                            }
+                        } else
+                            use_virtual = wxGetApp().app_config->get_bool("neotko_nozzle_change_virtual");
+                    }
+                    if (use_virtual) {
+                        neotko_vnozzle_set_tool(i, diameter.ToStdString());
+                        if (wxGetApp().plater() != nullptr) {
+                            wxGetApp().plater()->sidebar().neotko_refresh_extras();
+                            wxGetApp().plater()->schedule_background_process();
+                        }
+                        return;   // the profile stays as declared; the combo keeps showing the real size
                     }
                 }
             }
 
-            auto diameter = diameter_combo->GetValue().substr(0, 3);
             auto preset          = wxGetApp().preset_bundle->get_similar_printer_preset({}, diameter.ToStdString());
             if (preset == nullptr) {
                 BOOST_LOG_TRIVIAL(error) << "get the similar printer preset fail";
@@ -9728,6 +9804,15 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
         });
         
         diameter_combo->SetValue(diam_str.empty() ? wxString() : wxString(diam_str) + "mm");
+        // NEOTKO_VNOZZLE_TAG — a virtual nozzle shows its real size (the profile keeps the declared one).
+        if (wxGetApp().app_config->get_bool("neotko_vnozzle_enabled")) {
+            const std::string vsize = wxGetApp().app_config->get("neotko_vnozzle_" + std::to_string(i + 1));
+            if (!vsize.empty() && vsize != diam_str) {
+                if (diameter_combo->FindString(wxString(vsize) + "mm") == wxNOT_FOUND)
+                    diameter_combo->AppendString(wxString(vsize) + "mm");
+                diameter_combo->SetValue(wxString(vsize) + "mm");
+            }
+        }
 
         p->m_nozzle_diameter_lists.push_back(diameter_combo);
 
@@ -12524,6 +12609,9 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
                                 file_wipe_tower_y = *wipe_tower_y_opt;
 
                             preset_bundle->load_config_model(filename.string(), std::move(config), file_version);
+                            // NEOTKO_VNOZZLE_TAG — the project's own Virtual nozzles settings, when it has them.
+                            if (neotko_vnozzle_load_from_project())
+                                sidebar->neotko_refresh_extras();
 
                             ConfigOption* bed_type_opt = preset_bundle->project_config.option("curr_bed_type");
                             if (bed_type_opt != nullptr) {
@@ -13785,7 +13873,7 @@ void Plater::priv::split_object()
     const bool is_single_volume_multi_island = current_model_object->volumes.size() == 1;
     const bool had_paint    = is_single_volume_multi_island && ColorStitch::object_has_any_colorstitch_paint(current_model_object);
     const bool had_stickers = is_single_volume_multi_island && ColorStitch::object_has_any_colorstitch_stickers(current_model_object);
-    const bool had_sandwich_paint = had_paint || had_stickers;
+    const bool had_sandwich_paint = false;   // 22-dic-2026: both go with the pieces now (ModelObject::split)
     NEOTKO_LOG(PROFILE, "SPLIT_OBJECTS_WARN_CHECK obj='" << current_model_object->name
         << "' volumes=" << current_model_object->volumes.size()
         << " single_vol_multi_island=" << is_single_volume_multi_island
@@ -14141,6 +14229,140 @@ DynamicPrintConfig Plater::priv::neotko_full_config() const
             _td_mirror.push_back(std::max(0.01f, std::min(10.f, td)));
         }
         cfg.set_key_value("neotko_td_mirror", new ConfigOptionFloats(_td_mirror));
+    }
+    // NEOTKO_VNOZZLE_TAG — «Virtual nozzles (Experimental)» (Bed and Nozzle Extras). The machine
+    // and the profile keep believing the declared nozzles; the ENGINE slices with the physical
+    // ones. One substitution here reaches every reader of nozzle_diameter (line widths in %,
+    // Flow, Arachne, validation, the towers, the change_filament_gcode placeholder), plus the
+    // per-nozzle layer limits of the factory profiles and a flow ceiling for the 0.2.
+    // The declared list is kept for the G-code header (GCode::append_full_config), which is what
+    // Moonraker hands the firmware as NOZZLE_DIAMETER_LIST. Off => nothing below runs.
+    // docs/FUTURE/MIXED_NOZZLE_02_04_PLAN.md.
+    {
+        auto* _ac = wxGetApp().app_config;
+        const bool _vn_on = _ac && _ac->get_bool("neotko_vnozzle_enabled");
+        cfg.set_key_value("neotko_vnozzle_enabled", new ConfigOptionBool(_vn_on));
+        auto* _nd = cfg.option<ConfigOptionFloats>("nozzle_diameter");
+        if (_vn_on && _nd && !_nd->values.empty()) {
+            cfg.set_key_value("neotko_vnozzle_declared", new ConfigOptionFloats(_nd->values));
+            // Factory U1 profiles: Snapmaker U1 (0.x nozzle).json min/max_layer_height. Flow of the
+            // 0.2: 5 mm3/s (U1-C test 16-dic: 7 clean at 215 C; the factory 2 is Bambu's, inherited).
+            // first = highest first layer of that nozzle (0.7 x d; 0.28 with the 0.4).
+            // 0.2 max layer 0.20 (not the factory 0.14): printed 0.2 layers clean at 5 mm3/s (17-dic, §13).
+            struct VNozzle { double d, min_lh, max_lh, max_flow, first; };   // max_flow 0 = untouched
+            static const VNozzle _table[] = { {0.2, 0.04, 0.20, 5.0, 0.14}, {0.4, 0.08, 0.32, 0., 0.28},
+                                              {0.6, 0.12, 0.42, 0., 0.42},  {0.8, 0.16, 0.56, 0., 0.56} };
+            // First layer per nozzle: the global setting is ignored. The thickest nozzle sets the
+            // height; finer ones split it into equal layers (SlicingParameters::neotko_first_split_n).
+            std::vector<double> _first(_nd->values.size(), 0.);
+            auto* _minlh = cfg.option<ConfigOptionFloats>("min_layer_height");
+            auto* _maxlh = cfg.option<ConfigOptionFloats>("max_layer_height");
+            auto* _flow  = cfg.option<ConfigOptionFloats>("filament_max_volumetric_speed");
+            // The outgoing tool's multitool ramming runs at its own flow (20 mm3/s on the U1
+            // profiles) and no tower caps it by the filament's max: cap it here too.
+            auto* _ramf  = cfg.option<ConfigOptionFloats>("filament_multitool_ramming_flow");
+            auto* _retr = cfg.option<ConfigOptionFloats>("retraction_length");
+            // Per-nozzle settings from the panel (empty = the factory value of the table / untouched).
+            auto num = [&](size_t i, const char* what) {
+                double v = 0.;
+                const std::string s = _ac->get("neotko_vnozzle_" + std::to_string(i + 1) + "_" + what);
+                try { if (!s.empty()) v = std::stod(s); } catch (...) {}
+                return v > 0. ? v : 0.;
+            };
+            for (size_t i = 0; i < _nd->values.size(); ++i) {
+                const std::string v = _ac->get("neotko_vnozzle_" + std::to_string(i + 1));
+                double phys = 0.;
+                try { if (!v.empty()) phys = std::stod(v); } catch (...) {}
+                const VNozzle* row = nullptr;
+                for (const VNozzle& r : _table) if (std::abs(r.d - phys) < 0.001) row = &r;
+                if (!row) continue;   // unset / unknown => this tool stays as declared
+                _nd->values[i] = row->d;
+                const double min_lh = num(i, "minlh") > 0. ? num(i, "minlh") : row->min_lh;
+                const double max_lh = num(i, "maxlh") > 0. ? num(i, "maxlh") : row->max_lh;
+                if (_minlh && i < _minlh->values.size()) _minlh->values[i] = min_lh;
+                if (_maxlh && i < _maxlh->values.size()) _maxlh->values[i] = std::max(min_lh, max_lh);
+                // Flow: the panel's value REPLACES the filament's (it may go up, e.g. printing hot);
+                // empty => the table's ceiling (0.2: 2 mm3/s) capped by the filament, or untouched.
+                // Filament i prints on tool i on the U1; virtual/mixed filaments are left alone.
+                const double flow_set = num(i, "flow");
+                if (_flow && i < _flow->values.size()) {
+                    if (flow_set > 0.)
+                        _flow->values[i] = flow_set;
+                    else if (row->max_flow > 0.)
+                        _flow->values[i] = _flow->values[i] > 0. ? std::min(_flow->values[i], row->max_flow) : row->max_flow;
+                }
+                const double ram_cap = flow_set > 0. ? flow_set : row->max_flow;
+                if (ram_cap > 0. && _ramf && i < _ramf->values.size() && _ramf->values[i] > ram_cap)
+                    _ramf->values[i] = ram_cap;
+                if (num(i, "retract") > 0. && _retr && i < _retr->values.size())
+                    _retr->values[i] = num(i, "retract");
+                _first[i] = num(i, "first") > 0. ? num(i, "first") : row->first;
+            }
+            // Automatic line widths (§16): every tool, virtual or not, prints Orca's auto width for
+            // its physical nozzle times its own % (empty = 100); imaginary layers (MultiPass,
+            // Sandwich, ColorStitch, stickers) take one more %. Object / process widths are not read.
+            std::vector<double> _wpct(_nd->values.size(), 100.);
+            for (size_t i = 0; i < _wpct.size(); ++i)
+                if (num(i, "wpct") > 0.) _wpct[i] = num(i, "wpct");
+            cfg.set_key_value("neotko_vnozzle_width_pct", new ConfigOptionFloats(_wpct));
+            // «Base» per nozzle (plan §19): the line widths of the chosen process preset are the 100 % of
+            // its Width % instead of Orca's automatic width. Read here at every slice, so an update of the
+            // vendor profiles is followed. 6 per tool; 0 = automatic. A preset that is gone => automatic.
+            {
+                static const char* _keys[6] = { "outer_wall_line_width", "inner_wall_line_width", "sparse_infill_line_width",
+                                                 "internal_solid_infill_line_width", "top_surface_line_width", "support_line_width" };
+                std::vector<double> _ref(_nd->values.size() * 6, 0.);
+                bool _any = false;
+                for (size_t i = 0; i < _nd->values.size(); ++i) {
+                    const std::string _name = _ac->get("neotko_vnozzle_" + std::to_string(i + 1) + "_base");
+                    if (_name.empty()) continue;
+                    const Preset* _p = wxGetApp().preset_bundle->prints.find_preset(_name, false);
+                    if (_p == nullptr) {
+                        NeoDebug::write(NeoDebug::VNOZZLE, "[VN] base preset not found, automatic: " + _name);
+                        continue;
+                    }
+                    const double _phys = _nd->values[i];
+                    auto _resolve = [&](const char* key) {
+                        const auto* o = _p->config.option<ConfigOptionFloatOrPercent>(key);
+                        return (o && o->value > 0.) ? o->get_abs_value(_phys) : 0.;
+                    };
+                    const double _general = _resolve("line_width");
+                    for (size_t k = 0; k < 6; ++k) {
+                        double w = _resolve(_keys[k]);
+                        if (w <= 0.) w = _general;
+                        _ref[i * 6 + k] = w;
+                        _any = _any || w > 0.;
+                    }
+                }
+                if (_any) cfg.set_key_value("neotko_vnozzle_ref_width", new ConfigOptionFloats(_ref));
+            }
+            // Temperature per nozzle (empty = the filament's): first layer and the rest. Filament i prints
+            // on tool i on the U1; virtual / mixed filaments are left alone. A 0.2 at 5-7 mm3/s wants it
+            // hotter (7 mm3/s clean at 230 C, matte at 225 C; U1-C 18-dic).
+            auto* _tmp  = cfg.option<ConfigOptionInts>("nozzle_temperature");
+            auto* _tmp0 = cfg.option<ConfigOptionInts>("nozzle_temperature_initial_layer");
+            for (size_t i = 0; i < _nd->values.size(); ++i)
+                if (const int t = int(std::lround(num(i, "temp"))); t > 0) {
+                    if (_tmp  && i < _tmp->values.size())  _tmp->values[i]  = t;
+                    if (_tmp0 && i < _tmp0->values.size()) _tmp0->values[i] = t;
+                }
+            double _pass_pct = 100.;
+            try { const std::string _p = _ac->get("neotko_vnozzle_pass_pct"); if (!_p.empty()) _pass_pct = std::stod(_p); } catch (...) {}
+            cfg.set_key_value("neotko_vnozzle_pass_pct", new ConfigOptionFloat(_pass_pct > 0. ? _pass_pct : 100.));
+            // Automatic adjustment (default on): automatic widths and wall loops. Off = the set widths.
+            const std::string _auto = _ac->get("neotko_vnozzle_auto");
+            cfg.set_key_value("neotko_vnozzle_auto", new ConfigOptionBool(_auto.empty() || _auto == "1" || _auto == "true"));
+            // NeoTower purge compaction squeezes a thin sub-layer purge into a fat line sized for the
+            // widest nozzle (0.8 wide on a 0.2, BIGTEST 18-dic): off with Virtual nozzles.
+            cfg.set_key_value("neotower_purge_compaction", new ConfigOptionFloat(1.));
+            double _first_h = 0.;
+            for (double f : _first) _first_h = std::max(_first_h, f);
+            if (_first_h > 0.) {
+                for (double& f : _first) if (f <= 0.) f = _first_h;   // unset tool => no split
+                cfg.set_key_value("neotko_vnozzle_first_layer", new ConfigOptionFloats(_first));
+                cfg.set_key_value("initial_layer_print_height", new ConfigOptionFloat(_first_h));
+            }
+        }
     }
     return cfg;
 }
@@ -14599,10 +14821,19 @@ bool Plater::priv::replace_volume_with_stl(int object_idx, int volume_idx, const
         new_volume->convert_from_imperial_units();
     else if (old_volume->source.is_converted_from_meters)
         new_volume->convert_from_meters();
-    new_volume->supported_facets.assign(old_volume->supported_facets);
-    new_volume->seam_facets.assign(old_volume->seam_facets);
-    new_volume->mmu_segmentation_facets.assign(old_volume->mmu_segmentation_facets);
-    new_volume->fuzzy_skin_facets.assign(old_volume->fuzzy_skin_facets);
+    // NEOTKO_PAINTCARRY_TAG 22-dic-2026 — by facet number the painting of an edited file landed anywhere. The same facets take it as
+    // it is, the others from the old skin where there is some near (1 % of the size).
+    if (PaintTransfer::has_painting(*old_volume)) {
+        const std::vector<int> same = PaintTransfer::FacetMatcher(old_volume->mesh().its).match(new_volume->mesh().its);
+        if (! PaintTransfer::copy_painting(*old_volume, *new_volume, same)) {
+            PaintTransfer::Source src;
+            src.volume   = old_volume;
+            src.to_world = old_volume->get_matrix();
+            src.filament = PaintTransfer::effective_filament(*old_volume);
+            const float reach = float(0.01 * old_volume->mesh().transformed_bounding_box(src.to_world).size().norm());
+            PaintTransfer::transfer({ src }, *new_volume, new_volume->get_matrix(), src.filament, reach);
+        }
+    }
     std::swap(old_model_object->volumes[volume_idx], old_model_object->volumes.back());
     old_model_object->delete_volume(old_model_object->volumes.size() - 1);
     // NeotkoLIBRE — keep floating Z when replacing a volume of an existing object.
@@ -21785,6 +22016,14 @@ int Plater::export_3mf(const boost::filesystem::path& output_path, SaveStrategy 
     // modify model
     publish(p->model, strategy);
 
+    // NEOTKO_VNOZZLE_TAG — the project takes the Virtual nozzles settings with it when they are in use
+    // (or it already carried some). Projects that never used them stay as they were.
+    {
+        const DynamicPrintConfig& pc = wxGetApp().preset_bundle->project_config;
+        if (wxGetApp().app_config->get_bool("neotko_vnozzle_enabled") ||
+            (pc.has("neotko_vnozzle_project") && !pc.opt_string("neotko_vnozzle_project").empty()))
+            neotko_vnozzle_store_in_project();
+    }
     DynamicPrintConfig cfg = wxGetApp().preset_bundle->full_config_secure();
     // 23-oct-2026 — the TD values live in app_config; write them into the project so a 3mf opens with the TD
     // its sticker depth recipes were solved with (the copy used to be the default 1,1,1,1).
@@ -22838,6 +23077,12 @@ void Plater::undo()
     // strokes, the last stroke goes back instead of the project's last step (the decal saved before).
     if (auto *painter = dynamic_cast<GLGizmoPainterBase *>(get_view3D_canvas3D()->get_gizmos_manager().get_current()))
         if (painter->local_undo()) {
+            get_view3D_canvas3D()->set_as_dirty();
+            return;
+        }
+    // NEOTKO_SURFACECUT_TAG — the same for Surface Cut: its last step first.
+    if (auto *sc = dynamic_cast<GLGizmoSurfaceCut *>(get_view3D_canvas3D()->get_gizmos_manager().get_current()))
+        if (sc->local_undo()) {
             get_view3D_canvas3D()->set_as_dirty();
             return;
         }

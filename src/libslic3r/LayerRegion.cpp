@@ -194,6 +194,11 @@ Flow LayerRegion::flow(FlowRole role, double layer_height, bool use_initial_laye
         }
     }
 
+    // NEOTKO_VNOZZLE_TAG — Virtual nozzles on: automatic width per tool (see neotko_vnozzle_width);
+    // it wins over the process, the object and the per-layer width curve.
+    if (const double vn_w = neotko_vnozzle_width(print_config, neotko_vnozzle_width_tool(*m_layer->object()->print(), this->extruder(role)),
+                                                 role, config_width.percent ? 0. : config_width.value, layer_height, "LayerRegion::flow"); vn_w > 0.)
+        config_width = ConfigOptionFloatOrPercent(vn_w, false);
     return Flow::new_from_config_width(role, config_width, nozzle_diameter, float(layer_height));
 }
 
@@ -238,7 +243,7 @@ void LayerRegion::slices_to_fill_surfaces_clipped()
     }
 }
 
-void LayerRegion::make_perimeters(const SurfaceCollection &slices, const LayerRegionPtrs &compatible_regions, SurfaceCollection* fill_surfaces, ExPolygons* fill_no_overlap)
+void LayerRegion::make_perimeters(const SurfaceCollection &slices, const LayerRegionPtrs &compatible_regions, SurfaceCollection* fill_surfaces, ExPolygons* fill_no_overlap, int vn_tool)
 {
     this->perimeters.clear();
     this->thin_fills.clear();
@@ -269,13 +274,49 @@ void LayerRegion::make_perimeters(const SurfaceCollection &slices, const LayerRe
         (this->layer()->id() >= size_t(region_config.bottom_shell_layers.value) &&
          this->layer()->print_z >= region_config.bottom_shell_thickness - EPSILON);
 
+    // NEOTKO_VNOZZLE_TAG — Virtual nozzles keep the WALL THICKNESS, not the loop count:
+    //  * vn_tool >= 0: walls for another tool (perimeter override): every flow re-targeted to that
+    //    tool (neotko_vnozzle_pass_flow), loops re-fitted to the thickness of this region's walls (in
+    //    automatic mode the DESIGN thickness below, the same one this region's own walls keep).
+    //  * automatic adjustment on, this region's tool has a virtual nozzle: the widths are automatic
+    //    for the real nozzle, loops re-fitted to the thickness the set widths give on the DECLARED
+    //    nozzle (2 x 0.45 on a 0.4 => 4 x 0.225 on a 0.2).
+    // Thickness = outer line + (loops-1) inner spacings. Off, or nothing virtual => stock walls.
+    auto vn_flow = [&](const Flow &f, FlowRole role) {
+        return vn_tool < 0 ? f : neotko_vnozzle_pass_flow(print_config, f, role, size_t(vn_tool));
+    };
+    const Flow perimeter_flow = vn_flow(this->flow(frPerimeter), frPerimeter);
+    if (print_config.neotko_vnozzle_enabled.value && perimeter_config.wall_loops.value > 1) {
+        const size_t tool     = neotko_vnozzle_width_tool(*this->layer()->object()->print(), this->extruder(frPerimeter));
+        const auto&  declared = print_config.neotko_vnozzle_declared.values;
+        const float  d_dec    = declared.empty() ? 0.f : float(declared[std::min(tool, declared.size() - 1)]);
+        const float  d_phys   = float(print_config.nozzle_diameter.get_at(tool));
+        const bool   auto_on  = print_config.neotko_vnozzle_auto.value && d_dec > 0.f;
+        const bool   auto_fit = vn_tool < 0 && auto_on && std::abs(d_dec - d_phys) > 1e-6f;
+        if (vn_tool >= 0 || auto_fit) {
+            Flow ext_ref = this->flow(frExternalPerimeter), per_ref = this->flow(frPerimeter);
+            if (auto_on) {   // the design thickness: the set widths on the declared nozzle
+                const ConfigOptionFloatOrPercent &lw  = this->layer()->object()->config().line_width;
+                const ConfigOptionFloatOrPercent &ow  = region_config.outer_wall_line_width;
+                const ConfigOptionFloatOrPercent &iw  = region_config.inner_wall_line_width;
+                const float h = float(this->layer()->height);
+                ext_ref = Flow::new_from_config_width(frExternalPerimeter, ow.value > 0 ? ow : lw, d_dec, h);
+                per_ref = Flow::new_from_config_width(frPerimeter,         iw.value > 0 ? iw : lw, d_dec, h);
+            }
+            const Flow   ext_now   = vn_flow(this->flow(frExternalPerimeter), frExternalPerimeter);
+            const double thickness = ext_ref.width() + (perimeter_config.wall_loops.value - 1) * per_ref.spacing();
+            perimeter_config.wall_loops.value =
+                std::max(1, 1 + int(std::lround((thickness - ext_now.width()) / std::max(0.01f, perimeter_flow.spacing()))));
+        }
+    }
+
     PerimeterGenerator g(
         // input:
         &slices,
         &compatible_regions,
         this->layer()->height,
         this->layer()->slice_z,
-        this->flow(frPerimeter),
+        perimeter_flow,
         &perimeter_config,
         &this->layer()->object()->config(),
         &print_config,
@@ -329,9 +370,9 @@ void LayerRegion::make_perimeters(const SurfaceCollection &slices, const LayerRe
         g.upper_slices_same_region = &this->layer()->upper_layer->get_region(region_id)->slices;
 
     g.layer_id              = (int)this->layer()->id();
-    g.ext_perimeter_flow    = this->flow(frExternalPerimeter);
-    g.overhang_flow         = this->bridging_flow(frPerimeter, object_config.thick_bridges);
-    g.solid_infill_flow     = this->flow(frSolidInfill);
+    g.ext_perimeter_flow    = vn_flow(this->flow(frExternalPerimeter), frExternalPerimeter);
+    g.overhang_flow         = vn_flow(this->bridging_flow(frPerimeter, object_config.thick_bridges), frPerimeter);
+    g.solid_infill_flow     = vn_flow(this->flow(frSolidInfill), frSolidInfill);
     // NEOTKO_TEXTUREBUMP_TAG — Fase 3: nullptr-safe/empty-safe in all the same ways the v1 single
     // table was (find() against an empty map is just as harmless as empty() was).
     g.texture_bump_tables    = &this->layer()->object()->texture_bump_tables();
@@ -354,6 +395,18 @@ void LayerRegion::make_perimeters(const SurfaceCollection &slices, const LayerRe
         const Vec3crd& obj_size = this->layer()->object()->size();
         g.neostitch_bounds.min = Vec3d(-unscale_(obj_size.x()) / 2.0, -unscale_(obj_size.y()) / 2.0, 0.0);
         g.neostitch_bounds.max = Vec3d( unscale_(obj_size.x()) / 2.0,  unscale_(obj_size.y()) / 2.0,  unscale_(obj_size.z()));
+    }
+
+    // NEOTKO_SOLID_CONTINUITY_TAG — only «Only one wall on top surfaces» is affected. Must outlive the calls below.
+    ExPolygons solid_continuity_blockers;
+    if (region_config.only_one_wall_top.value) {
+        const PrintObject &object    = *this->layer()->object();
+        const size_t       layer_idx = this->layer()->id() - object.layers().front()->id();
+        g.solid_continuity = SolidContinuity::wall_mode(object_config, region_config, layer_idx);
+        if (g.solid_continuity != SolidContinuity::WallMode::Stock) {
+            solid_continuity_blockers   = SolidContinuity::blockers(object, layer_idx, false);
+            g.solid_continuity_blockers = &solid_continuity_blockers;
+        }
     }
 
     if (this->layer()->object()->config().wall_generator.value == PerimeterGeneratorType::Arachne && !spiral_mode)
@@ -917,7 +970,11 @@ void LayerRegion::process_external_surfaces_legacy(const Layer *lower_layer, con
     // turn too small internal regions into solid regions according to the user setting
     if (!this->layer()->object()->print()->config().spiral_mode && this->region().config().sparse_infill_density.value > 0) {
         // scaling an area requires two calls!
-        double min_area = scale_(scale_(this->region().config().minimum_sparse_infill_area.value));
+        // NeotkoLIBRE — 3-dic: con LibreMode y "Disable minimum sparse infill threshold" encendido
+        // (visible en Strength > Advanced), el umbral vale 0.
+        double min_area = (this->layer()->object()->config().neotko_libre_mode.value
+                           && this->region().config().neotko_disable_min_sparse_area.value) ? 0. :
+            scale_(scale_(this->region().config().minimum_sparse_infill_area.value));
         ExPolygons small_regions{};
         expansion_zones[1].expolygons.erase(std::remove_if(expansion_zones[1].expolygons.begin(), expansion_zones[1].expolygons.end(), [min_area, &small_regions](ExPolygon& ex_polygon) {
             if (ex_polygon.area() <= min_area) {
@@ -1342,7 +1399,11 @@ void LayerRegion::prepare_fill_surfaces()
     if (!spiral_mode && this->region().config().sparse_infill_density.value > 0) {
         // Turn too small internal regions into solid regions according to the user setting
         // scaling an area requires two calls!
-        double min_area = scale_(scale_(this->region().config().minimum_sparse_infill_area.value));
+        // NeotkoLIBRE — 3-dic: con LibreMode y "Disable minimum sparse infill threshold" encendido
+        // (visible en Strength > Advanced), el umbral vale 0.
+        double min_area = (this->layer()->object()->config().neotko_libre_mode.value
+                           && this->region().config().neotko_disable_min_sparse_area.value) ? 0. :
+            scale_(scale_(this->region().config().minimum_sparse_infill_area.value));
         // Turn all internal sparse infill into solid infill, if sparse_infill_density is 100%
         for (Surface& surface : this->fill_surfaces.surfaces)
             if (surface.surface_type == stInternal && (fabs(this->region().config().sparse_infill_density.value - 100.) < EPSILON || surface.area() <= min_area))

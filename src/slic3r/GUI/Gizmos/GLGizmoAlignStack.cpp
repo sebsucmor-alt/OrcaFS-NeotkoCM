@@ -1389,7 +1389,7 @@ void GLGizmoAlignStack::apply_boolean(const std::string& op, const std::string& 
         Transform3d  result_to_world = Transform3d::Identity();
         if (in_place) {
             result_obj = pa.obj;
-            result     = wxGetApp().obj_list()->neotko_add_mesh_part(result_obj, results.front(), name);
+            result     = wxGetApp().obj_list()->neotko_add_mesh_part(result_obj, results.front(), name, false, -1, pick_volume(pa));
             if (result != nullptr) {
                 if (extruder > 0)
                     result->config.set_key_value("extruder", new ConfigOptionInt(extruder));
@@ -1832,7 +1832,7 @@ void GLGizmoAlignStack::apply_remesh()
         Transform3d  result_to_world = Transform3d::Identity();
         if (pa.is_part() && replace) {
             result_obj = pa.obj;
-            res_vol    = wxGetApp().obj_list()->neotko_add_mesh_part(result_obj, result, name);
+            res_vol    = wxGetApp().obj_list()->neotko_add_mesh_part(result_obj, result, name, false, -1, pick_volume(pa));
             if (res_vol != nullptr) {
                 if (extruder > 0)
                     res_vol->config.set_key_value("extruder", new ConfigOptionInt(extruder));
@@ -2249,12 +2249,13 @@ void GLGizmoAlignStack::apply_quick_repair()
         Plater::TakeSnapshot snap(wxGetApp().plater(), "Align & Construct: quick repair");
         for (ModelVolume* v : targets) {
             const bool painted = !v->supported_facets.empty() || !v->seam_facets.empty() || !v->mmu_segmentation_facets.empty() ||
-                                 !v->fuzzy_skin_facets.empty() || !v->colorstitch_paint_facets.empty();
+                                 !v->fuzzy_skin_facets.empty() || !v->colorstitch_paint_facets.empty() || !v->texture_bump_paint_facets.empty();
             indexed_triangle_set its = v->mesh().its;
             const QuickRepairStats st = quick_repair_its(its, painted);
             if (st.flipped == 0 && st.holes == 0 && st.dust == 0)
                 continue;
-            v->set_mesh(std::move(its));
+            // 22-dic: a turned face lists its corners the other way, and the painting inside it hangs from that order
+            PaintTransfer::set_mesh_keep_painting(*v, TriangleMesh(std::move(its)));
             v->calculate_convex_hull();
             v->set_new_unique_id();
             total.flipped += st.flipped; total.holes += st.holes; total.hole_faces += st.hole_faces;

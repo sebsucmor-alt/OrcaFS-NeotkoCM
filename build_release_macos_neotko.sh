@@ -673,8 +673,8 @@ function build_tests() {
                 exit 1
             fi
 
-            echo "🧪 Running NeoTower tests: $TEST_BIN \"[NeoTower]\""
-            "$TEST_BIN" "[NeoTower]" --order rand --warn NoAssertions
+            echo "🧪 Running NeoTower + VNozzle tests: $TEST_BIN \"[NeoTower],[VNozzle]\""
+            "$TEST_BIN" "[NeoTower],[VNozzle]" --order rand --warn NoAssertions
             echo "✅ NeoTower tests done for $_ARCH"
         fi
     done

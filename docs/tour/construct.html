@@ -408,8 +408,11 @@
     <table>
       <thead><tr><th>Edit</th><th>Since</th><th>What happens to the painting</th></tr></thead>
       <tbody>
-        <tr><td><b>Boolean</b> (here, Mesh boolean, Split)</td><td>2.4.8</td><td>Kept. The inside, and the walls of a cut, take the filament of #1.</td></tr>
+        <tr><td><b>Boolean</b> (here, Mesh boolean, Split)</td><td>2.4.8</td><td>Kept. The inside, and the walls of a cut, take the filament of #1. Since 2.5.2 it is right with any mix of parts: several in one object, one inside another, hollow ones.</td></tr>
         <tr><td><b>Cut</b> (plane, connectors, dowels, tongue and groove, Cut to parts)</td><td>2.4.9</td><td>Kept on every piece. The new face comes out with the filament of the part. A painted skull of a million triangles cuts in under half a second of painting work. Since 2.5.0 a very dense painted model (two million triangles) no longer leaves the slice stuck at 5% after the cut.</td></tr>
+        <tr><td><b><a href="cut.html">Surface Cut</a></b></td><td>2.5.2</td><td>Kept on every piece.</td></tr>
+        <tr><td><b>Simplify</b></td><td>2.5.2</td><td>Kept. It used to be removed.</td></tr>
+        <tr><td><b>Replace with STL</b></td><td>2.5.2</td><td>Taken from the nearest surface, so an edited file keeps it where it was.</td></tr>
         <tr><td><b>Remesh</b></td><td>2.4.9</td><td>Painted again from the old mesh, in a few seconds.</td></tr>
         <tr><td><b>Fix model</b> (Windows)</td><td>2.4.9</td><td>Kept. Not tested: the author only has a Mac.</td></tr>
       </tbody>
@@ -417,7 +420,8 @@
     </div>
 
     <p class="small">
-      ColorStitch recipes, Texture Bump zones and stickers do not carry over through a boolean yet.
+      Since 2.5.2 the ColorStitch and Sandwich recipes, the Texture Bump zones and the stickers go along too,
+      through every edit on this list. Before, some of them were dropped or ended up on the wrong triangles.
     </p>
 
     <h3 id="cutconnectors">Cut connectors you can see <span class="badge badge--ver badge--plain" style="font-size:.62rem;vertical-align:middle">2.5.0</span></h3>
@@ -462,7 +466,7 @@
 
     <nav class="pager">
       <a href="place.html"><small>Previous</small><b>← Placing</b></a>
-      <a class="is-next" href="draw.html"><small>Next</small><b>Draw &amp; sculpt →</b></a>
+      <a class="is-next" href="cut.html"><small>Next</small><b>Surface Cut →</b></a>
     </nav>
 
   </main>

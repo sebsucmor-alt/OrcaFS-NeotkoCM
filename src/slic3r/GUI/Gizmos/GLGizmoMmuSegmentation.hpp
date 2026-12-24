@@ -225,6 +225,7 @@ private:
     std::shared_ptr<std::vector<float>> m_fx_image;   // grey 0..1, row 0 at the top
     int   m_fx_image_w = 0, m_fx_image_h = 0;
     std::string m_fx_msg;
+    bool  m_fx_clean      = true;    // 2_52, Texture and Rust: triangles cut along the drawing, no staircase
     bool  m_fx_round      = false;   // Detail by Butterfly subdivision (big facets turn into a curve)
     int   m_fx_source     = 0;       // Texture: 0 pattern, 1 image
     int   m_fx_pattern    = 12;      // SurfacePatterns index (Cobblestone)

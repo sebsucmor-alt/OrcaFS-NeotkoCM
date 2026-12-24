@@ -3154,6 +3154,9 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
     std::vector<char>                   zone_guided(zones.size(), char(0));
     std::vector<int>                    zone_top_layer(zones.size(), -1);
     std::vector<int>                    zone_stump_top(zones.size(), -1);
+    // NEOTKO_SUPPORTZONES_TAG 19dic — EL TRONCO (Choose). La capa más baja de la cabeza: por encima
+    // todavía entran contactos nuevos y la columna sólo VIAJA; por debajo ya se puede cerrar.
+    std::vector<int>                    zone_head_bot(zones.size(), -1);
     // NEOTKO_SUPPORTZONES_TAG s344f — LAS PATAS (Choose, `zones[zi].legs`). Una por tocón, cada una
     // con su PROPIO acarreo: si se guardaran unidas, al bajar se solaparían y el reparto por
     // cercanía las volvería a cortar por la mitad. Vacío hasta la primera capa guiada.
@@ -3177,6 +3180,8 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
         if (t >= zone_top_layer[zi])
             continue;
         zone_guided[zi] = char(1);
+        for (int i = t + 1; i < int(zs.size()); ++ i)
+            if (! zs[i].empty()) { zone_head_bot[zi] = i; break; }
         for (const ExPolygon &isl : union_ex(zs[zone_bottom_layer[zi]])) {
             ZoneStump st;
             st.poly = to_polygons(isl);
@@ -3263,6 +3268,10 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
             zone_gizmo[zi] = char(1);
     auto zone_seeds_section = [&zones, &zone_roof_only, &zone_gizmo](size_t zi, size_t layer_id) -> bool {
         if (layer_id >= zones[zi].slices.size() || zones[zi].slices[layer_id].empty())
+            return false;
+        // 19dic — en el TRONCO (Choose) no se siembra la sección dibujada: la cabeza la hacen los
+        // contactos reales, y sembrarla era la «T» que luego no casaba con el árbol.
+        if (zones[zi].legs)
             return false;
         return zones[zi].solid
             || ((zone_roof_only[zi] != 0 || zone_gizmo[zi] != 0) && layer_id < zones[zi].roof_layer.size()
@@ -3391,7 +3400,15 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
             const double dz_mm = double(object.get_layer(layer_id + 1)->print_z) - double(layer.print_z);
             const double corridor_d_max = scaled<double>(
                 SupportZones::corridor_d_max_mm(dz_mm, zones[zi].lean_deg));
-            if (corridor_here.empty()) {
+            // NEOTKO_SUPPORTZONES_TAG 19dic — EL TRONCO: UNA SOLA REGLA DE ARRIBA ABAJO (Choose).
+            // 🔑 Idea suya tras ver «mini cabezas que colapsan en una base y un árbol que no conecta»:
+            // en una zona Choose, desde el primer contacto hasta la tapa del tocón, la columna NO se
+            // recorta contra lo dibujado. Cada capa es la de arriba movida hacia el tocón (y cerrada
+            // con lo que sobre del presupuesto, sólo por debajo de la cabeza) más los contactos nuevos
+            // que entran a esta altura. Las puntas se juntan solas al bajar; no hay base ni escalón.
+            const bool trunk_here = zones[zi].legs && zone_guided[zi] != 0 && ! zone_stumps[zi].empty()
+                                 && layer_id > zone_stump_top[zi];
+            if (corridor_here.empty() || trunk_here) {
                 // NEOTKO_SUPPORTZONES_TAG s301 — AQUÍ ES DONDE EL TOCÓN TOMA EL MANDO.
                 //
                 // 🔑 Éste es el tramo intermedio del gesto de s300: el usuario pintó el área arriba
@@ -3446,7 +3463,8 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
                     // tocón (el trípode que él pidió: «patas que crecen hasta el cambio de
                     // ángulo»), y a partir de ahí cada pata baja con lo suyo. Sin patas, el reparto
                     // de siempre: cada tocón se lleva lo que le cae más cerca.
-                    const bool legs = zones[zi].legs && centres.size() > 1;
+                    const bool legs = zones[zi].legs && centres.size() > 1
+                                   && (! trunk_here || layer_id < zone_head_bot[zi]);   // 19dic: dentro de la cabeza entran contactos
                     if (legs && zone_legs[zi].size() != centres.size())
                         zone_legs[zi].assign(centres.size(), projection);
                     Polygons part = legs ? zone_legs[zi][si]
@@ -3490,7 +3508,8 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
                     //
                     // Y se para en dos sitios, los dos justificados abajo: en el propio tocón
                     // cuando lo alcanza, y en dos extrusiones de ancho cuando no puede alcanzarlo.
-                    const double d_shrink = corridor_d_max - std::min(v_raw, corridor_d_max);
+                    const double d_shrink = (trunk_here && layer_id >= zone_head_bot[zi]) ? 0.   // 19dic: en la cabeza no se cierra
+                                          : corridor_d_max - std::min(v_raw, corridor_d_max);
                     if (d_shrink > SCALED_EPSILON) {
                         const Polygons &stump = zone_stumps[zi][si].poly;
                         Polygons        s     = offset(part, - float(d_shrink));

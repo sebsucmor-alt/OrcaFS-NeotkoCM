@@ -13,7 +13,7 @@ By Neotko — inventor of Ironing/Neosanding (Ultimaker Cura, PrusaSlicer)
 >   with demos you can pull apart. Build a Sandwich and watch the printed colour resolve, drag a
 >   gradient's ramp, draw a layer-height curve, see what the wipe tower has to swallow. The colour
 >   maths and the dither are the slicer's own code, ported to run in your browser, so a recipe you
->   land on there is a recipe you can type into the app. 22 pages, 40 live demos, nothing to install.
+>   land on there is a recipe you can type into the app. 30 pages, 48 live demos, nothing to install.
 > - **[The video series](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/beginners.html)** — seven
 >   short animated walkthroughs, in order, from "why fork Orca at all" to painting a Sandwich click
 >   by click. The gentlest way in if you have never seen any of this.
@@ -191,7 +191,7 @@ Bridges anchor on solid ground before they cross, instead of starting in mid air
 
 The **[feature map](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/map.html)** lists every
 feature with the gate it needs, how finished it actually is, and where the control lives. Release
-notes for the current version are in `NEOTKOCM_RELEASE_2_45.md`.
+notes for the current version are in `NEOTKOCM_RELEASE_2_52.md`.
 
 ---
 

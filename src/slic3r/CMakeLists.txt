@@ -160,6 +160,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/Gizmos/GLGizmoPrintOrder.hpp
     GUI/Gizmos/GLGizmoPrimitiveGenerator.cpp
     GUI/Gizmos/GLGizmoPrimitiveGenerator.hpp
+    GUI/Gizmos/GLGizmoSurfaceCut.cpp
+    GUI/Gizmos/GLGizmoSurfaceCut.hpp
     GUI/NeotkoScad.cpp
     GUI/NeotkoScad.hpp
     GUI/Gizmos/GLGizmoPrecisionALH.hpp

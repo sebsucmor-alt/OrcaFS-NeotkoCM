@@ -55,6 +55,7 @@
       <li class="badge badge--free">no gate</li>
       <li class="badge badge--wip">beta</li>
       <li class="badge badge--ver badge--plain">2.5.1</li>
+      <li class="badge badge--ver badge--plain">Clean edges 2.5.2</li>
     </ul>
 
     <p class="where">Painter › <b>Effects</b></p>
@@ -115,9 +116,29 @@
       <li><b>Detail</b> splits the triangles first so fine relief has something to move; <b>Round</b> makes
         the split follow a curve, so a low poly model turns round; <b>Edge blend</b> fades the effect in from
         the outline.</li>
+      <li><b>Clean edges</b> <span class="muted">(2.5.2)</span>: Texture and Rust cut the triangles along the edges
+        of the drawing. See below.</li>
       <li><b>Preview</b> shows a quick coarse version without changing anything; <b>Apply</b> does the real
         one. Both can be cancelled. Apply changes the part's mesh, keeps its painting, and Ctrl+Z undoes it.</li>
     </ul>
+
+    <!-- ================================================================= -->
+    <h2 id="clean" data-short="Clean edges">Clean edges: no more broken pixels</h2>
+    <p>
+      An effect moves the corners of the triangles. If an edge of the pattern falls between two corners it has
+      to jump, so a hexagon came out as a staircase and a thin crack as loose bits. A finer Detail gave four
+      times the triangles and almost the same steps.
+    </p>
+    <p>
+      With <b>Clean edges</b> on (it is by default, next to Round) the triangles are cut along the drawing first,
+      and get smaller only where it needs them. The same idea now builds the parts of the
+      <a href="draw.html#clay">Clay Tool</a>, where there is nothing to turn on.
+    </p>
+    <figure>
+      <img src="../images/CleanEdges-252-clay-effects.webp" width="1500" height="1096" loading="lazy"
+           alt="Before and after: the letters W and O and a star raised with Clay, and the Hex Plates and Cracks textures. Before, the edges are staircases with loose bits; in 2.5.2 they are clean lines">
+      <figcaption>Meshes from our test bench, before and in 2.5.2. The Clay letters go from 786,000 triangles to 10,000.</figcaption>
+    </figure>
 
     <!-- ================================================================= -->
     <h2 id="gradient" data-short="★ Gradients">Simple painted gradients</h2>
@@ -141,6 +162,8 @@
       <li>The painting along the edge of a deep texture can come out a little ragged.</li>
       <li>Very high Depth on a small Size can make the surface cross itself; Apply warns when it happens. Use
         less Depth or more Edge blend.</li>
+      <li>Clean edges takes a few seconds more (1 to 12 in our tests) and can make up to three times the triangles.
+        Patterns that rise straight up, like Rivets, still show teeth of about 0.1 mm.</li>
       <li>A very fine Detail on a big zone stops early and says so: try a larger Detail.</li>
       <li>A decal or a Surface shape only counts as a Painted zone once it is applied as paint.</li>
       <li>Apply changes the mesh for real: heavy models get heavier, so preview first.</li>
@@ -152,7 +175,7 @@
     </nav>
 
     <p class="small muted">Covers Surface Effects, Surface Area and Colorize Gradient, release 2.5.1
-      (<code>NEOTKOCM_RELEASE_2_51.md</code>).</p>
+      (<code>NEOTKOCM_RELEASE_2_51.md</code>), and Clean edges, release 2.5.2 (<code>NEOTKOCM_RELEASE_2_52.md</code>).</p>
   </main>
 </div>
 </div>

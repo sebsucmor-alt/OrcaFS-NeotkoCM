@@ -178,6 +178,13 @@
           <td>Right-click an object</td>
         </tr>
         <tr data-gate="libre" data-mat="beta">
+          <td><a href="libre.html#solid">Force solid continuity</a> <span class="muted">new</span></td>
+          <td><span class="badge badge--gate">Libre</span></td>
+          <td><span class="badge badge--wip">beta</span></td>
+          <td>2.5.2</td>
+          <td>Object settings › Strength › Advanced</td>
+        </tr>
+        <tr data-gate="libre" data-mat="beta">
           <td><a href="libre.html#xy">Per-volume XY compensation</a> <span class="muted">§4d</span></td>
           <td><span class="badge badge--gate">Libre</span></td>
           <td><span class="badge badge--free">shipped</span></td>
@@ -268,6 +275,27 @@
           <td>2.5.0</td>
           <td>Painter › Clay (K)</td>
         </tr>
+        <tr data-gate="none" data-mat="risk">
+          <td><a href="cut.html">Surface Cut: split along a curve, print each piece flat</a> <span class="muted">new</span></td>
+          <td><span class="badge badge--free">none</span></td>
+          <td><span class="badge badge--risk">experimental</span></td>
+          <td>2.5.2</td>
+          <td>Toolbar › Surface Cut</td>
+        </tr>
+        <tr data-gate="none" data-mat="risk">
+          <td><a href="cut.html#connectors">Clips that click, and magnets</a> <span class="muted">new</span></td>
+          <td><span class="badge badge--free">none</span></td>
+          <td><span class="badge badge--risk">experimental</span></td>
+          <td>2.5.2</td>
+          <td>Surface Cut › Connectors</td>
+        </tr>
+        <tr data-gate="none" data-mat="beta">
+          <td><a href="walls.html#innerfaces">Walls on inner faces</a> <span class="muted">new</span></td>
+          <td><span class="badge badge--free">none</span></td>
+          <td><span class="badge badge--wip">beta</span></td>
+          <td>2.5.2</td>
+          <td>Strength › Walls</td>
+        </tr>
         <tr data-gate="none" data-mat="beta">
           <td><a href="primitives.html">Primitive Generator</a> <span class="muted">new</span></td>
           <td><span class="badge badge--free">none</span></td>
@@ -276,11 +304,25 @@
           <td>Toolbar › Primitive Generator</td>
         </tr>
         <tr data-gate="none" data-mat="beta">
+          <td><a href="nozzles.html">NozzleAutoTune: a different nozzle on each head</a> <span class="muted">new</span></td>
+          <td><span class="badge badge--free">none</span></td>
+          <td><span class="badge badge--wip">beta</span></td>
+          <td>2.5.2</td>
+          <td>Sidebar › Nozzle › Diameter · Bed and Nozzle Extras</td>
+        </tr>
+        <tr data-gate="none" data-mat="beta">
           <td><a href="surface.html">Surface Effects: texture, smooth, rust, colour</a> <span class="muted">new</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--wip">beta</span></td>
           <td>2.5.1</td>
           <td>Painter › Effects</td>
+        </tr>
+        <tr data-gate="none" data-mat="beta">
+          <td><a href="surface.html#clean">Clean edges in Texture, Rust and Clay</a> <span class="muted">new</span></td>
+          <td><span class="badge badge--free">none</span></td>
+          <td><span class="badge badge--wip">beta</span></td>
+          <td>2.5.2</td>
+          <td>Painter › Effects › Clean edges</td>
         </tr>
         <tr data-gate="none" data-mat="beta">
           <td><a href="surface.html#area">Save as Surface Area</a> <span class="muted">new</span></td>
@@ -705,6 +747,7 @@
       <li><b>2.4.9</b><span>Remesh rebuilds a broken model from voxels, grows it or hollows it, and keeps the painting. Cut keeps the painting. Shape mask with curves, Vector mode with SVG decals and their parts, and Mirror brush in the multi-material painting.</span></li>
       <li><b>2.5.0</b><span>Vector Brush with Quill strokes and brush effects, a filament per stroke. Clay raises decals as real parts or carves them in, and Living Clay keeps them tied to the decal. Draw on surface. Primitive Generator with OpenSCAD scripts. Sticker Depth recipe and Select area. MixedFilament Depth recipe with Chamfer. Remesh keeps decals and Clay parts. Cut connectors listed. A much smoother 3D view with heavy models.</span></li>
       <li><b>2.5.1</b><span>Support Zones rebuilt around Square and Choose: what you draw is what prints, with legs for tips and the route always in view. Surface Effects: texture, rust, smooth and colour on a zone you pick, Save as Surface Area, and painted gradients with real filaments only. Align &amp; Construct in three tabs with Quick repair and Fill inside. Moved onto Snapmaker Orca 2.4.2, with the painting kept through Cut, dovetails and mesh subdivision.</span></li>
+      <li><b>2.5.2</b><span>Surface Cut splits a model along a curve, gives each piece a flat base to print lying down and joins them with pins, clips that click or magnets. NozzleAutoTune mixes nozzle sizes on the U1. Walls on inner faces. Force solid continuity prints a solid layer as one solid. Clean edges in Clay and Surface Effects. Sandwich recipes, bump zones and stickers survive every edit too. Booleans checked with any mix of parts, and Support Zones simpler and steadier.</span></li>
     </ul>
 
     <p class="small">

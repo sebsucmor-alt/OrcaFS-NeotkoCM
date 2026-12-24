@@ -109,6 +109,7 @@ static void run_classic_spine(PerimeterGenerator& g, const Config& cfg, const Pr
     // laminándose en paralelo.
     PrintRegionConfig modified_cfg = *original_cfg;
     modified_cfg.wall_loops.value           = 1;      // Classic sólo el exterior
+    modified_cfg.inner_face_wall_loops.value = 0;    // NEOTKO_FACEWALLS_TAG: aquí Classic sólo hace el exterior
     std::fill(modified_cfg.gap_infill_speed.values.begin(), modified_cfg.gap_infill_speed.values.end(), 0.); // Upstream Snapmaker #794: todas las variantes
     // (la espina sustituye al gap-fill de Classic)
     modified_cfg.alternate_extra_wall.value = false;  // los muros interiores los decide la regla S3D
@@ -523,6 +524,7 @@ void Plan::run(PerimeterGenerator& g)
     // an independent stack copy, swap the pointer, restore on exit.
     PrintRegionConfig modified_cfg = *original_cfg;
     modified_cfg.wall_loops.value           = 1;     // Classic emits only the outer.
+    modified_cfg.inner_face_wall_loops.value = 0;    // NEOTKO_FACEWALLS_TAG: aquí Classic sólo hace el exterior
     std::fill(modified_cfg.gap_infill_speed.values.begin(), modified_cfg.gap_infill_speed.values.end(), 0.); // Upstream Snapmaker #794: todas las variantes Suppress Classic medial-axis gap fill
                                                      // (Arachne integrates gap into the
                                                      // interior beading).

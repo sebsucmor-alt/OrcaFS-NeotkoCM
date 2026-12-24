@@ -38,7 +38,8 @@ struct Stats
     long   prepare_ms = 0, load_ms = 0, resample_ms = 0, store_ms = 0;
 };
 
-// Whether the volume has any painting this module carries (support, seam, colour, fuzzy skin).
+// Whether the volume has any painting this module carries (support, seam, colour, fuzzy skin, and since 22-dic-2026 the Sandwich /
+// ColorStitch recipes and the Texture Bump zones, with their slot tables).
 bool has_painting(const ModelVolume &volume);
 // Whether transfer() from these sources has anything to do: some painting, or inputs with
 // different filaments (whose unpainted skin then gets painted). Used to decide whether to tell
@@ -83,6 +84,16 @@ private:
 Stats transfer(const std::vector<Source> &sources, ModelVolume &target, const Transform3d &target_to_world, int base_filament,
                float reach = 0.f);
 
+// The target is a source whose corners were moved after its faces were split (Surface Effects): `flat` = where each corner of the
+// target was before moving, in the frame `flat_to_world` maps to the world. Looked up there the painting is exact: looked up on the
+// moved skin, a point of a side wall near an edge can be nearer to the top. False = not the same faces, nothing done.
+bool transfer_displaced(const std::vector<Source> &sources, ModelVolume &target, const indexed_triangle_set &flat, const Transform3d &flat_to_world,
+                        int base_filament);
+
+// Slot numbers of recipes and Texture Bump zones are read for the whole object, but every object counts its own from 1. After
+// putting volumes of several objects together: gives a slot used for two different things a free number.
+void unify_slots(ModelObject &object);
+
 // Split: a piece cut out of a mesh keeps the very same triangles (same vertices, same corner
 // order), so its painting is copied triangle by triangle, exactly and without any search.
 // Finds the facets of the pieces in the source. Built once per source, used for every piece.
@@ -107,6 +118,7 @@ bool copy_painting(const ModelVolume &source, ModelVolume &target, const std::ve
 // old mesh. Without painting it is a plain set_mesh().
 // `reach` (mm, volume coordinates scaled by the volume matrix) as in Transfer::to(): how far the new
 // skin may lie from the old one, for a rebuild that moves the surface (a subdivision smooths it).
+// `volume` may already hold paint indices of the old mesh in any layer: they are replaced or dropped, never left behind.
 void set_mesh_keep_painting(ModelVolume &volume, TriangleMesh &&mesh, float reach = 0.f);
 
 } // namespace PaintTransfer

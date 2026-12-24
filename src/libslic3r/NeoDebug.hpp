@@ -29,6 +29,7 @@
 //                             es la SEGUNDA LLAVE que desbloquea el generador (la primera es
 //                             LibreMode). Sin él, `wall_generator = NeoStroke` ni sale en el
 //                             desplegable ni se despacha. Ver docs/NEOSTROKE.md §14.
+//   ORCA_DEBUG_VNOZZLE      — NEOTKO_VNOZZLE_TAG: virtual nozzles (docs/FUTURE/MIXED_NOZZLE_02_04_PLAN.md)
 //   ORCA_DEBUG_ALL          — Enable every channel at once
 //
 // NEOTKO_NEODEBUG_CONSOLE_TAG s285 — logs now live in their own folder:
@@ -83,7 +84,9 @@ namespace NeoDebug {
                           // incluso con ORCA_DEBUG_ALL; se enciende con su casilla o ORCA_DEBUG_FRAMEPROBE.
         LZRING      = 25, // optional private Local-Z extension: its plan/emission/tower probe AND its
                           // switch (it changes the G-code). Like GRAVITY it starts OFF even with ORCA_DEBUG_ALL.
-        CH_COUNT    = 26
+        VNOZZLE     = 26, // NEOTKO_VNOZZLE_TAG — «Virtual nozzles»: per-tool substitution, width
+                          // scaling decisions (kept / scaled / clamped) and the validate warnings.
+        CH_COUNT    = 27
     };
     // NEOTKO_SMOOTHNORMALS_TAG s229 — gate for the on-screen render tuning panels (RealColor and
     // Shading), as opposed to log channels. Deliberately NOT covered by ORCA_DEBUG_ALL: that var

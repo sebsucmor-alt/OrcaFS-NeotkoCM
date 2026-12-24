@@ -219,6 +219,9 @@ public:
 		float               multitool_ramming_time = 0.f;
 		float               multitool_ramming_volume = 0.f;
 		float               filament_minimal_purge_on_wipe_tower = 0.f;
+        // Pressure advance the slicer sets for this filament (enable_pressure_advance), restored
+        // after the ramming override; negative when the firmware manages it. Fix by LixNix.
+        float               pressure_advance = -1.f;
         float               retract_length;
         float               retract_speed;
         float               flat_iron_area;
@@ -307,6 +310,9 @@ private:
     Vec2f m_bed_bottom_left; // bottom-left corner coordinates (for rectangular beds)
 
 	float m_perimeter_width = 0.4f * Width_To_Nozzle_Ratio; // Width of an extrusion line, also a perimeter spacing for 100% infill.
+
+	bool  m_neotko_vn_width_set = false; // NEOTKO_VNOZZLE_TAG: widest tool for the structure
+	bool  m_neotko_vn = false;           // NEOTKO_VNOZZLE_TAG: virtual nozzles on (per-tool purge width)
 	float m_extrusion_flow = 0.038f; //0.029f;// Extrusion flow is derived from m_perimeter_width, layer height and filament diameter.
 
 	// Extruder specific parameters.
@@ -451,6 +457,21 @@ private:
 		const WipeTower::box_coordinates  &cleaning_box,
 		float wipe_volume);
 
+    // NEOTKO_VNOZZLE_TAG — see WipeTower2.hpp (narrow ramming line, multi-line wall).
+    float neotko_ram_base_width(size_t tool) const {
+        if (m_neotko_vn && tool < m_filpar.size()) {
+            const float w = m_filpar[tool].nozzle_diameter * Width_To_Nozzle_Ratio;
+            const float r = m_filpar[tool].ramming_line_width_multiplicator;
+            if (w > 0.f && r > 0.f && w < m_perimeter_width - WT_EPSILON) return Ram_Narrow_Ratio * w / r;
+        }
+        return m_perimeter_width;
+    }
+    const float Ram_Narrow_Ratio = 1.2f;
+    // NEOTKO_VNOZZLE_TAG — a narrower tool's own tower line (purge, wall): 2 x its nozzle, as Bambu's
+    // multi-diameter rules (0.2 -> 0.4). U1-C flow test 16-dic: a 0.2 lays 0.4 lines cleanly up to 7 mm3/s
+    // at 215 C; the flow ceiling sets the speed. Capped by the tower line (never wider).
+    const float Narrow_Line_Ratio = 2.0f;
+    bool neotko_vn_wall(NeoWipeTowerWriter& writer, const Polylines& wall, float feedrate, float retract_length, float retract_speed);
     Polygon generate_support_rib_wall(NeoWipeTowerWriter&                 writer,
                                       const WipeTower::box_coordinates& wt_box,
                                       double                 feedrate,

@@ -3774,7 +3774,7 @@ bool GLGizmoMmuSegmentation::clay_apply_engrave(size_t /*idx*/)
             sources.push_back(cutter);
         }
         const int    extruder = c.src->config.has("extruder") ? c.src->config.opt_int("extruder") : 0;
-        ModelVolume *res      = wxGetApp().obj_list()->neotko_add_mesh_part(oid, std::move(c.result), c.src->name, false, extruder > 0 ? extruder : -1);
+        ModelVolume *res      = wxGetApp().obj_list()->neotko_add_mesh_part(oid, std::move(c.result), c.src->name, false, extruder > 0 ? extruder : -1, c.src);
         if (res == nullptr)
             continue;
         const PaintTransfer::Stats st = PaintTransfer::transfer(sources, *res, inst * res->get_matrix(), src.filament);
@@ -3826,6 +3826,7 @@ struct GLGizmoMmuSegmentation::FxJob
     SurfaceEffects::Params                p;
     SurfaceEffects::Result                r;
     TriangleMesh                          out;
+    indexed_triangle_set                  flat;   // `out` with its corners where they were before the effect (22-dic)
     bool                                  self_x = false;
     bool                                  preview = false;
     std::string                           sig;
@@ -4020,6 +4021,14 @@ void GLGizmoMmuSegmentation::render_effects_panel()
     tip(_u8L("Detail splits the triangles following a curve instead of in a straight line,\n"
              "so big flat facets (a low-poly model) turn round. The original points stay put.\n"
              "Off: the zone keeps its facets."));
+    if (m_fx_kind != 0) {
+        ImGui::SameLine();
+        ImGui::Checkbox(_u8L("Clean edges").c_str(), &m_fx_clean);
+        tip(_u8L("The triangles are cut along the edges of the drawing, so a hexagon keeps\n"
+                 "its straight sides and a dot stays round, with no broken pixels.\n"
+                 "Adds triangles only where the drawing needs them, and takes a few seconds more.\n"
+                 "Off: the triangles stay as Detail leaves them."));
+    }
     neo_ui::row(_u8L("Edge blend"));
     ImGui::SliderFloat("##fxblend", &m_fx_blend, 0.f, 5.f, "%.1f mm");
     tip(_u8L("The effect starts at nothing on the shape's outline and reaches full\n"
@@ -5230,6 +5239,7 @@ SurfaceEffects::Params GLGizmoMmuSegmentation::fx_params() const
     p.strength   = m_fx_strength;
     p.keep       = m_fx_keep;
     p.round      = m_fx_round;
+    p.clean      = m_fx_clean;
     p.pattern    = m_fx_kind == 1 && m_fx_source == 0 ? m_fx_pattern : -1;
     p.depth      = m_fx_depth;
     p.size       = m_fx_size;
@@ -5247,8 +5257,8 @@ SurfaceEffects::Params GLGizmoMmuSegmentation::fx_params() const
 std::string GLGizmoMmuSegmentation::fx_signature() const
 {
     char b[512];
-    std::snprintf(b, sizeof(b), "%d %d %d %.4f %.4f %d %d %d %d %d %.4f %.4f %.2f %d %d %d %.4f %.4f %.4f %d %p %zu %zu %d %d %p %d",
-                  m_fx_zone, m_fx_decal, m_fx_kind, m_fx_detail, m_fx_blend, m_fx_strength, int(m_fx_keep), int(m_fx_round), m_fx_source,
+    std::snprintf(b, sizeof(b), "%d %d %d %d %.4f %.4f %d %d %d %d %d %.4f %.4f %.2f %d %d %d %.4f %.4f %.4f %d %p %zu %zu %d %d %p %d",
+                  int(m_fx_clean), m_fx_zone, m_fx_decal, m_fx_kind, m_fx_detail, m_fx_blend, m_fx_strength, int(m_fx_keep), int(m_fx_round), m_fx_source,
                   m_fx_pattern, m_fx_depth, m_fx_size, m_fx_angle, int(m_fx_tile), int(m_fx_invert), m_fx_wrap, m_fx_rust_depth, m_fx_pit, m_fx_amount,
                   m_fx_seed, (const void *) m_fx_image.get(), m_fx_mask.indices.size(), m_fx_mask.vertices.size(), m_fx_mask_state,
                   m_parent.get_selection().get_object_idx(), (const void *) m_fx_mask_vol, int(m_fx_mask_area * 100.));
@@ -5439,6 +5449,8 @@ bool GLGizmoMmuSegmentation::effects_apply(bool preview)
         try {
             job->r = painted ? SurfaceEffects::apply_mask(part, mask, job->p) : SurfaceEffects::apply(part, curve, job->p);
             if (job->r.error.empty() && !job->preview) {
+                job->flat.vertices = std::move(job->r.flat);
+                job->flat.indices  = job->r.mesh.indices;
                 job->out    = TriangleMesh(std::move(job->r.mesh));
                 job->self_x = MeshBoolean::cgal::does_self_intersect(job->out);
             }
@@ -5517,14 +5529,18 @@ void GLGizmoMmuSegmentation::effects_finish()
     s.to_world = inst * src->get_matrix();
     s.filament = PaintTransfer::effective_filament(*src);
     const int    extruder = src->config.has("extruder") ? src->config.opt_int("extruder") : 0;
-    ModelVolume *res      = wxGetApp().obj_list()->neotko_add_mesh_part(oid, std::move(out), src->name, false, extruder > 0 ? extruder : -1);
+    ModelVolume *res      = wxGetApp().obj_list()->neotko_add_mesh_part(oid, std::move(out), src->name, false, extruder > 0 ? extruder : -1, src);
     if (res == nullptr) {
         m_fx_msg = _u8L("Nothing was changed: the new part could not be added.");
         return;
     }
     // 20-nov: reach = how far the effect moved the skin. At the default few microns a pit 0.3 mm deep found no
     // painting under it and printed with the part's own filament (the dark holes in the hex texture).
-    PaintTransfer::transfer({ s }, *res, inst * res->get_matrix(), s.filament, float(r.max_move + 0.05));
+    // 22-dic: looked up where each corner was before it moved, so it is exact; the nearest skin only if the faces were renumbered.
+    if (!PaintTransfer::transfer_displaced({ s }, *res, job->flat, inst, s.filament)) {
+        log << " paint by nearest skin";
+        PaintTransfer::transfer({ s }, *res, inst * res->get_matrix(), s.filament, float(r.max_move + 0.05));
+    }
     mo = m_c->selection_info()->model_object();
     fx_areas_follow_apply(*mo, *src, job->zone, new_zone);   // 24-nov: saved areas take the new surface
     for (size_t i = 0; i < mo->volumes.size(); ++i)

@@ -139,6 +139,24 @@ SlicingParameters SlicingParameters::create_from_config(
         params.first_object_layer_height    = params.layer_height;
     }
 
+    // NEOTKO_VNOZZLE_TAG — split the first layer for an object whose nozzles can't print it whole.
+    if (print_config.neotko_vnozzle_enabled.value && params.base_raft_layers == 0 && params.interface_raft_layers == 0 &&
+        !print_config.neotko_vnozzle_first_layer.values.empty()) {
+        const auto& fl = print_config.neotko_vnozzle_first_layer.values;
+        double m = 0.;
+        if (object_extruders.empty())
+            m = fl.front();
+        else
+            for (unsigned int e : object_extruders)
+                if (e < fl.size() && fl[e] > 0.) m = (m > 0.) ? std::min(m, fl[e]) : fl[e];
+        if (m > 0.) {
+            const int n = std::clamp(int(std::ceil(params.first_object_layer_height / m - 1e-6)), 1, 6);
+            params.neotko_first_split_n = n;
+            if (n > 1)
+                params.min_layer_height = std::min(params.min_layer_height, params.first_object_layer_height / n);
+        }
+    }
+
     if (params.has_raft()) {
         // Raise first object layer Z by the thickness of the raft itself plus the extra distance required by the support material logic.
         //FIXME The last raft layer is the contact layer, which shall be printed with a bridging flow for ease of separation. Currently it is not the case.
@@ -797,9 +815,13 @@ std::vector<coordf_t> generate_object_layers(
     std::vector<coordf_t> out;
 
     if (slicing_params.first_object_layer_height_fixed()) {
-        out.push_back(0);
-        print_z = slicing_params.first_object_layer_height;
-        out.push_back(print_z);
+        // NEOTKO_VNOZZLE_TAG — n equal layers up to the first layer height (1 = stock).
+        const int n = std::max(1, slicing_params.neotko_first_split_n);
+        for (int k = 1; k <= n; ++k) {
+            out.push_back(print_z);
+            print_z = (k == n) ? slicing_params.first_object_layer_height : slicing_params.first_object_layer_height * k / n;
+            out.push_back(print_z);
+        }
     }
 
     // Orca: XYZ shrinkage compensation

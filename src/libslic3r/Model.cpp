@@ -11,6 +11,7 @@
 #include "TriangleSelector.hpp"
 #include "SurfaceEffectProfile.hpp" // NEOTKO_COLORSTITCH_TAG — huella de contenido de perfiles (re-slice on edit)
 #include "NeotkoImportCarry.hpp"    // NEOTKO_IMPORT_TAG — s362
+#include "AABBMesh.hpp"
 #include "PaintTransfer.hpp" // NEOTKO_PAINTCARRY_TAG s366
 #include <chrono>
 #include "NeoDebug.hpp" // NEOTKO_PROFILE_TAG — split() sandwich-recipe-loss instrumentation (s212 bug-hunt)
@@ -2128,6 +2129,10 @@ void ModelVolume::reset_extra_facets()
     this->colorstitch_paint_facets.reset();
     std::fill(std::begin(this->colorstitch_slot_to_profile_id),
               std::end  (this->colorstitch_slot_to_profile_id), 0);
+    // NEOTKO_TEXTUREBUMP_TAG 22-dic-2026 — its zones hold facet numbers of the old mesh too
+    this->texture_bump_paint_facets.reset();
+    std::fill(std::begin(this->texture_bump_slot_to_zone_id),
+              std::end  (this->texture_bump_slot_to_zone_id), 0);
 }
 
 static void invalidate_translations(ModelObject* object, const ModelInstance* src_instance)
@@ -2246,6 +2251,26 @@ void ModelObject::split(ModelObjectPtrs* new_objects)
         }
         volume_mesh_begin += mesh_info.second;
 
+        // NEOTKO_STICKER_TAG 22-dic-2026 — one mesh that falls into pieces: a sticker goes with the piece whose skin is under it.
+        std::vector<std::vector<size_t>> piece_stickers(meshes.size());
+        if (!is_multi_volume_object && !this->colorstitch_stickers.empty()) {
+            const indexed_triangle_set &whole = volume->mesh().its;
+            const AABBMesh              skin(whole);
+            const Transform3d           to_mesh = volume->get_matrix().inverse();
+            const PaintTransfer::FacetMatcher matcher(whole);
+            std::vector<int>            piece_of(whole.indices.size(), -1);
+            for (size_t k = 0; k < meshes.size(); ++k)
+                if (meshes[k].facets_count() >= 3)
+                    for (int f : matcher.match(meshes[k].its)) if (f >= 0) piece_of[f] = int(k);
+            for (size_t si = 0; si < this->colorstitch_stickers.size(); ++si) {
+                int   facet = -1;
+                Vec3d at;
+                skin.squared_distance(to_mesh * (this->colorstitch_stickers[si].transform * Vec3d::Zero()), facet, at);
+                if (facet >= 0 && piece_of[facet] >= 0)
+                    piece_stickers[piece_of[facet]].push_back(si);
+            }
+        }
+
         size_t counter = 1;
         // NEOTKO_PAINTCARRY_TAG s366 — the painted volume, prepared once for all its pieces.
         std::unique_ptr<PaintTransfer::Transfer>     paint_carry;
@@ -2291,8 +2316,7 @@ void ModelObject::split(ModelObjectPtrs* new_objects)
                 new_object->add_instance(*model_instance);
             // NEOTKO_PAINTCARRY_TAG s366 — match the piece to the original while both are still in
             // the same coordinates (add_volume() centres it).
-            const bool volume_painted = volume->is_fdm_support_painted() || volume->is_seam_painted() ||
-                                        volume->is_mm_painted() || volume->is_fuzzy_skin_painted();
+            const bool volume_painted = PaintTransfer::has_painting(*volume);   // 22-dic-2026: recipes and bump zones too
             std::vector<int> piece_map;
             if (!is_multi_volume_object && volume_painted) {
                 if (!facet_matcher)
@@ -2340,6 +2364,15 @@ void ModelObject::split(ModelObjectPtrs* new_objects)
                           std::end  (volume->colorstitch_slot_to_profile_id),
                           std::begin(new_vol->colorstitch_slot_to_profile_id));
 
+                new_vol->colorstitch_profiles_fingerprint = volume->colorstitch_profiles_fingerprint;
+                // NEOTKO_TEXTUREBUMP_TAG 22-dic-2026 — the bump zones, the same way (they were dropped here)
+                if (new_vol->texture_bump_paint_facets.timestamp() == volume->texture_bump_paint_facets.timestamp())
+                    new_vol->texture_bump_paint_facets.reset();
+                new_vol->texture_bump_paint_facets.assign(volume->texture_bump_paint_facets);
+                std::copy(std::begin(volume->texture_bump_slot_to_zone_id), std::end(volume->texture_bump_slot_to_zone_id),
+                          std::begin(new_vol->texture_bump_slot_to_zone_id));
+                new_vol->texture_bump_zones_fingerprint = volume->texture_bump_zones_fingerprint;
+
                 // NEOTKO_PROFILE_TAG (s212 bug-hunt) — did the per-volume paint data
                 // (facets + slot table) actually land on new_vol?
                 if (NeoDebug::enabled(NeoDebug::PROFILE)) {
@@ -2386,10 +2419,11 @@ void ModelObject::split(ModelObjectPtrs* new_objects)
             // sticker's physical placement correct in the new object.
             {
                 auto it_stk = volume_idx_to_sticker_indices.find(mesh_info.first);
-                if (it_stk != volume_idx_to_sticker_indices.end()) {
+                const std::vector<size_t> *mine = it_stk != volume_idx_to_sticker_indices.end() ? &it_stk->second : &piece_stickers[size_t(&mesh - meshes.data())];
+                if (!mine->empty()) {
                     Transform3d frame_shift = Transform3d::Identity();
                     frame_shift.translation() = -new_vol->get_offset();
-                    for (size_t si : it_stk->second) {
+                    for (size_t si : *mine) {
                         ColorStitchSticker new_sticker = this->colorstitch_stickers[si];
                         new_sticker.transform_frame(frame_shift);   // 11-nov: con su área
                         new_object->colorstitch_stickers.emplace_back(std::move(new_sticker));
@@ -3050,7 +3084,7 @@ size_t ModelVolume::split(unsigned int max_extruders)
     std::unique_ptr<ModelVolume>             painted_original;
     std::unique_ptr<PaintTransfer::Transfer> paint_carry; // only if a piece cannot be matched facet by facet
     std::vector<std::vector<int>>            facet_maps;  // per piece: its facets in the original mesh
-    if (this->is_fdm_support_painted() || this->is_seam_painted() || this->is_mm_painted() || this->is_fuzzy_skin_painted()) {
+    if (PaintTransfer::has_painting(*this)) {   // 22-dic-2026: recipes and bump zones too
         painted_original.reset(new ModelVolume(this->object, *this));
         const PaintTransfer::FacetMatcher matcher(this->mesh().its);
         for (const TriangleMesh &piece : meshes)
@@ -3078,6 +3112,7 @@ size_t ModelVolume::split(unsigned int max_extruders)
             this->seam_facets.reset();
             this->fuzzy_skin_facets.reset();
             this->colorstitch_paint_facets.reset(); // NEOTKO_PROFILE_TAG
+            this->texture_bump_paint_facets.reset(); // NEOTKO_TEXTUREBUMP_TAG
         }
         else
             this->object->volumes.insert(this->object->volumes.begin() + (++ivolume), new ModelVolume(object, *this, std::move(mesh)));

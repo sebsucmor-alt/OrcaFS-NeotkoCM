@@ -85,7 +85,7 @@
       <li class="badge badge--gate">Libre Mode</li>
       <li class="badge badge--free">aimed pillar: engine print-verified</li>
       <li class="badge badge--free">block trees: print-verified</li>
-      <li class="badge badge--ver badge--plain">2.4.4 · 2.4.5 · 2.5.1</li>
+      <li class="badge badge--ver badge--plain">2.4.4 · 2.4.5 · 2.5.1 · 2.5.2</li>
     </ul>
 
     <p class="where">
@@ -112,6 +112,18 @@
           several stumps it goes down as <b>legs</b>, like a tripod.</li>
         <li><b>You see the route.</b> Every leg is drawn (cyan reaches, red does not) while you work and with
           the tool closed. A button in the view strip hides them.</li>
+      </ul>
+    </div>
+
+    <div class="note" id="zones252">
+      <span class="note__t">2.5.2: simpler and steadier</span>
+      <ul style="margin:0">
+        <li><b>Square always covers.</b> The old <i>cut</i> choice is gone, the roof is a flat plane tilted like the
+          surface you picked, and a pillar may pass through the part: that stretch is simply not printed.</li>
+        <li><b>Choose grows as one trunk</b>, from the first painted contact down to the stump, with no gap under the
+          head and no plate. <b>One pillar per island</b> gives every separate painted patch its own.</li>
+        <li>In an assembly the brush skips the faces that rest on another part. On very dense meshes paint click by
+          click instead of dragging.</li>
       </ul>
     </div>
 
@@ -258,7 +270,7 @@
     </table>
     </div>
 
-    <h3 id="footprint">The footprint, and why cover exists</h3>
+    <h3 id="footprint">The footprint, and why it covers</h3>
 
     <p>
       The footprint is one of four: the whole patch, a round or a square shape around the point you
@@ -268,25 +280,25 @@
     </p>
 
     <p>
-      A shape can work two ways, and the difference decides how big a zone can get. <strong>Cut</strong>
-      trims the shape to the surface you picked, so it can never be bigger than the patch, and the
-      roof is the surface itself. <strong>Cover</strong> makes the shape <em>be</em> the section of
-      the pillar. It can grow past the patch, up to 200 mm. The roof still follows the real surface
-      wherever there is one, so a big circle over a curved underside still sits flush; where there
-      is nothing above it, the roof stays flat.
+      Until 2.5.1 a shape could work two ways. <strong>Cut</strong> trimmed it to the surface you picked,
+      so it could never be bigger than the patch. <strong>Cover</strong> makes the shape <em>be</em> the
+      section of the pillar, and it can grow past the patch, up to 200 mm. <strong>Since 2.5.2 the zone
+      always covers.</strong> Cut could take minutes on a textured surface or leave nothing to build, and the
+      slicer already removes the support wherever it would be inside the model. The roof is now a flat plane
+      tilted like the surface you picked. The demo shows why cover won.
     </p>
 
     <div class="demo bleed" id="cover-demo">
       <div class="demo__head">
         <span class="demo__tag">demo</span>
-        <span class="demo__title">Cut against cover, seen from above</span>
+        <span class="demo__title">Cut (gone in 2.5.2) against cover, seen from above</span>
         <span class="demo__hint">drag the shape, then push the edge inward</span>
       </div>
       <div class="demo__body" data-demo="zone-cover">
         <noscript><p class="noscript">This demo needs JavaScript. It shows a patch outline with a round or square shape over it, cut to the patch or covering it, and an edge you can push inward until the outline runs out of room.</p></noscript>
       </div>
       <div class="demo__foot">
-        Plan view, and the same two decisions the tool makes there: cut intersects the shape with
+        Plan view, and the two decisions the tool could make there until 2.5.1: cut intersects the shape with
         the patch, cover replaces the outline. The edge is offset on a sampled distance field rather
         than the engine's mitred offset, so treat the exact millimetre where it runs out as
         indicative. The 3D solid, its rings and its tangent-plane correction are not drawn here.
@@ -762,7 +774,7 @@
         start there.</li>
       <li><strong>The edge slider runs out on the way in.</strong> Push it inward far enough and the
         shape would fold through itself, so the limit shrinks as you go. Growing outward usually has
-        no such limit; if you need much more than the patch allows, that is what cover is for.</li>
+        no such limit, since the zone covers past the patch.</li>
       <li><strong>A patch that folds over itself in plan view is flagged, not fixed.</strong> A band
         that wraps past the vertical projects onto itself from above, so the foot would overlap
         itself. The panel says so and leaves the fix to you: crop it smaller, or pick a flatter part
@@ -1092,7 +1104,7 @@ Tour.demo('zone-knee', function (host) {
 Tour.demo('zone-cover', function (host) {
   var el = Tour.el;
   var MM = 4;                                     // px per mm, recomputed to fit the canvas
-  var S = { mode: 'cut', shape: 'round', size: 22, edge: 0, cx: 0, cy: 0 };
+  var S = { mode: 'cover', shape: 'round', size: 22, edge: 0, cx: 0, cy: 0 };
 
   /** The patch: a lobed outline, the sort of thing one click on a curved underside gives you. */
   var PATCH = (function () {
@@ -1295,7 +1307,7 @@ Tour.demo('zone-cover', function (host) {
     el('span.sz__gt', { text: 'Shape' }),
     Tour.segmented({ value: 'round', options: [['round', 'Round'], ['square', 'Square']],
       onChange: function (v) { S.shape = v; upd(); } }),
-    Tour.segmented({ value: 'cut', options: [['cut', 'Cut'], ['cover', 'Cover']],
+    Tour.segmented({ value: 'cover', options: [['cover', 'Cover'], ['cut', 'Cut (old)']],
       onChange: function (v) { S.mode = v; upd(); } }),
     sizeS, edgeS
   ]));
@@ -1316,7 +1328,7 @@ Tour.demo('zone-cover', function (host) {
         : (S.mode === 'cut'
           ? 'Cut keeps the intersection, so this footprint can never be larger than the <b>' +
             last.patchArea.toFixed(0) + ' mm²</b> of patch, whatever you do to the shape. The roof is the surface itself.'
-          : 'Cover makes the shape the section, so it grows past the patch. The hatched part has no surface above it, so the roof there stays flat; everywhere else it still follows the real surface.');
+          : 'Cover makes the shape the section, so it grows past the patch. The hatched part has no surface above it. The slicer drops whatever falls inside the model.');
       var nt = host.querySelector('[data-cnote]');
       if (nt) nt.textContent = S.mode === 'cut' ? 'cut to the patch' : 'covering';
     });

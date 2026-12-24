@@ -374,6 +374,7 @@ void GLGizmoSupportZones::ensure_raycaster()
     m_visit_stamp.clear();
     m_cp_centroid.clear();   // s344e: la caché del pincel de pantalla es de la malla anterior
     m_cp_nz.clear();
+    m_cp_interior.clear();
     ++ m_stamp_stamp;
     m_hover_model_facet = m_target_model_facet = -1; // force the overlays to rebuild
     m_overhang_model_dirty = true;
@@ -1187,6 +1188,29 @@ bool GLGizmoSupportZones::on_mouse(const wxMouseEvent &mouse_event)
                 return true;   // consumido: esto es una pincelada, no una órbita
             }
         }
+        // NEOTKO_SUPPORTZONES_TAG 19dic — CANDADO MIENTRAS SE ELIGE DÓNDE APOYA.
+        // 🚨 Visto por él: en «Landing», pulsar justo encima de una zona anterior la SELECCIONABA
+        // (la selección del lienzo va con el botón ABAJO), el gizmo cambiaba de volumen y se perdía
+        // lo pintado. Mientras se elige el apoyo o un tocón, un clic que cae sobre algo que no es
+        // una pieza de ESTE objeto (otra zona, un modificador u otro objeto) se lo queda el gizmo.
+        // Desde el vacío o desde la pieza se sigue pudiendo girar la cámara arrastrando.
+        if ((m_landing_pick_mode || m_stump_pick_mode) && m_has_target) {
+            const int hv = m_parent.get_first_hover_volume_idx();
+            const GLVolumePtrs &vols = m_parent.get_volumes().volumes;
+            if (hv >= 0 && hv < int(vols.size()) && vols[hv] != nullptr) {
+                const GLVolume *gv = vols[hv];
+                const Model    *model = m_parent.get_selection().get_model();
+                bool own_part = false;
+                if (model != nullptr && gv->object_idx() == current_object_idx()
+                    && gv->object_idx() >= 0 && gv->object_idx() < int(model->objects.size())) {
+                    const ModelObject *mo = model->objects[gv->object_idx()];
+                    own_part = gv->volume_idx() >= 0 && gv->volume_idx() < int(mo->volumes.size())
+                            && mo->volumes[gv->volume_idx()]->is_model_part();
+                }
+                if (! own_part)
+                    return true;   // consumido: el UP hará el apoyo; nada se selecciona
+            }
+        }
         return false;
     }
 
@@ -1422,7 +1446,7 @@ const std::vector<int> &GLGizmoSupportZones::region_for(int seed_facet) const
         tris.emplace_back(std::move(q));
     }
     if (! tris.empty())
-        m_region_area_cache = union_ex(offset(tris, scaled<float>(0.002f)));
+        m_region_area_cache = offset_ex(union_ex(tris), scaled<float>(0.002f));   // 19dic: unir primero
     return m_region_cache;
 }
 
@@ -1860,7 +1884,9 @@ ExPolygons GLGizmoSupportZones::painted_area_world() const
         // El micro-offset cierra las costuras de un entero que el redondeo deja entre triángulos
         // vecinos y que sobrevivirían a la unión como astillas.
         if (! tris.empty())
-            out = union_ex(offset(tris, scaled<float>(0.002f)));
+            // 🚨 19dic — UNIR PRIMERO y engordar después. Engordar cada triángulo suelto y luego
+            // unir es lo que hacía tardar minutos con los 16.000 triángulos de un clic del dinoseto.
+            out = offset_ex(union_ex(tris), scaled<float>(0.002f));
     }
     m_painted_area       = out;
     m_painted_area_stamp = m_stamp_stamp;
@@ -2200,12 +2226,42 @@ std::vector<Vec2d> GLGizmoSupportZones::resample_ring(const ExPolygons &area, in
     for (const Vec2d &p : pts)
         ctr += p;
     ctr /= double(pts.size());
+    // NEOTKO_SUPPORTZONES_TAG 19dic — EL INICIO ES EL CRUCE EXACTO DEL RAYO +X, NO EL VÉRTICE MÁS CERCANO.
+    // 🚨 Con un cuadrado, las dos esquinas de la derecha están a ±45° y empatan: un anillo empezaba
+    // en una y el siguiente en la otra, y la pared cosida salía girada un cuarto de vuelta (los
+    // pilares «retorcidos» de la vista previa, visto por él el 19-dic). Se inserta el punto donde el
+    // rayo horizontal desde el centroide corta el contorno, y se empieza ahí en todos los anillos.
     size_t start = 0;
-    double best_a = 1e9;
-    for (size_t i = 0; i < pts.size(); ++ i) {
-        const Vec2d d = pts[i] - ctr;
-        const double a = std::abs(std::atan2(d.y(), d.x()));
-        if (a < best_a) { best_a = a; start = i; }
+    {
+        double best_x = -1e300;
+        size_t best_i = size_t(-1);
+        Vec2d  best_p = Vec2d::Zero();
+        for (size_t i = 0; i < pts.size(); ++ i) {
+            const Vec2d &a = pts[i], &b = pts[(i + 1) % pts.size()];
+            if ((a.y() - ctr.y()) * (b.y() - ctr.y()) > 0. || a.y() == b.y())
+                continue;
+            const double t = (ctr.y() - a.y()) / (b.y() - a.y());
+            const Vec2d  q = a + (b - a) * t;
+            if (q.x() > ctr.x() && q.x() > best_x) { best_x = q.x(); best_i = i; best_p = q; }
+        }
+        if (best_i != size_t(-1)) {
+            const size_t ins = best_i + 1;
+            if ((best_p - pts[best_i]).squaredNorm() < 1e-12)
+                start = best_i;
+            else if ((best_p - pts[ins % pts.size()]).squaredNorm() < 1e-12)
+                start = ins % pts.size();
+            else {
+                pts.insert(pts.begin() + ins, best_p);
+                start = ins;
+            }
+        } else {
+            double best_a = 1e9;
+            for (size_t i = 0; i < pts.size(); ++ i) {
+                const Vec2d d = pts[i] - ctr;
+                const double a = std::abs(std::atan2(d.y(), d.x()));
+                if (a < best_a) { best_a = a; start = i; }
+            }
+        }
     }
 
     std::vector<double> seg(pts.size(), 0.);
@@ -2771,7 +2827,7 @@ const GLGizmoSupportZones::HeadFoot &GLGizmoSupportZones::head_foot() const
         ExPolygons out;
         if (tris.empty())
             return out;
-        out = union_ex(offset(tris, scaled<float>(0.002f)));
+        out = offset_ex(union_ex(tris), scaled<float>(0.002f));   // 19dic: unir primero
         // Con el filtro de voladizo quedan migas de uno o dos triángulos sueltos (medido en la
         // tabla: 4-12 islas de menos de 1 mm²). Un prisma por miga no sujeta nada y ensucia el
         // corte: fuera.
@@ -2800,21 +2856,12 @@ const GLGizmoSupportZones::HeadFoot &GLGizmoSupportZones::head_foot() const
 
 int GLGizmoSupportZones::choose_cone_steps() const
 {
-    const double r_tip  = 0.5 * std::max(0.2, double(m_choose_tip_mm));
-    const double r_body = 0.5 * std::max(double(m_choose_body_mm), double(m_choose_tip_mm));
-    return std::max(1, int(std::ceil((r_body - r_tip) / CHOOSE_CONE_STEP_MM)));   // 45°
+    return 0;   // 19dic-c: ya no hay cono bajo la cabeza (lo hace el tronco del motor)
 }
 
 double GLGizmoSupportZones::choose_body_drop_mm() const
 {
-    if (m_foot_shape != FootShape::Choose)
-        return 0.;
-    const double r_tip  = 0.5 * std::max(0.2, double(m_choose_tip_mm));
-    const double r_body = 0.5 * std::max(double(m_choose_body_mm), double(m_choose_tip_mm));
-    if (r_body <= r_tip + 0.05)
-        return 0.;
-    // lo mismo que construye `build_block_tree_mesh`: n escalones que solapan y el disco del cuerpo
-    return choose_cone_steps() * (CHOOSE_CONE_STEP_MM - CHOOSE_OVERLAP_MM) + CHOOSE_BODY_SLAB_MM;
+    return 0.;  // 19dic-c: la cabeza acaba en su lámina; el resto es tronco
 }
 
 double GLGizmoSupportZones::block_tree_gap_mm() const
@@ -2937,7 +2984,7 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
                 continue;
             // s344b — 0.8 mm hacia fuera de serie: la parte de abajo de una punta vista desde
             // arriba es una astilla que no se puede extruir. Encima va el mando `head` como siempre.
-            ExPolygons area = union_ex(offset(band, scaled<float>(0.5f * std::max(0.2f, m_choose_tip_mm))));
+            ExPolygons area = offset_ex(union_ex(band), scaled<float>(0.5f * std::max(0.2f, m_choose_tip_mm)));   // 19dic: unir primero
             if (std::abs(e) > 1e-6)
                 area = offset_ex(area, scaled<float>(- e), ClipperLib::jtRound);
             area = expolygons_simplify(area, scaled<double>(0.05));
@@ -2946,6 +2993,9 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
                        area.end());
             if (area.empty())
                 continue;
+            // NEOTKO_SUPPORTZONES_TAG 19dic-c — LÁMINA, NO BLOQUE. Con el TRONCO del motor la cabeza
+            // ya no es la forma del soporte: sólo dice DÓNDE hay contacto. El tronco crece solo de
+            // arriba abajo desde esos contactos hasta el tocón (SupportMaterial.cpp, «EL TRONCO»).
             zone_extrude_prism(area, zb - (b > 0 ? CHOOSE_OVERLAP_MM : 0.), zt, its);
             roof_lo = std::min(roof_lo, zt);
             roof_hi = std::max(roof_hi, zt);
@@ -2958,38 +3008,8 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
         // Pendiente 1:1 (45°) y en escalones de 0.5 mm, sin solaparse con nada de la misma isla.
         const double r_tip  = 0.5 * std::max(0.2, double(m_choose_tip_mm));
         const double r_body = 0.5 * std::max(double(m_choose_body_mm), double(m_choose_tip_mm));
-        int n_cones = 0;
-        if (r_body > r_tip + 0.05) {
-            for (const ExPolygon &isl : hf.head) {
-                double zlow = std::numeric_limits<double>::max();
-                for (const Tri &t : tris) {
-                    const Point c = t.q.centroid();
-                    if (isl.contains(c))
-                        zlow = std::min(zlow, t.z0);
-                }
-                if (zlow == std::numeric_limits<double>::max())
-                    continue;
-                const Point  cp = isl.contour.centroid();
-                const Vec2d  c(unscaled<double>(cp.x()), unscaled<double>(cp.y()));
-                constexpr double STEP = CHOOSE_CONE_STEP_MM;
-                const int    n  = choose_cone_steps();
-                // de arriba (bajo la punta, solapando con la terraza) hacia abajo
-                double ztop = zlow + CHOOSE_OVERLAP_MM;
-                for (int k = 0; k < n; ++ k) {
-                    const double zb = ztop - STEP;
-                    const double rr = r_tip + (r_body - r_tip) * double(k + 1) / double(n);
-                    ExPolygons disc { ExPolygon(zone_disc(c, rr)) };
-                    // la isla real, ensanchada, también: que el cono no se quede más estrecho que la punta
-                    disc = union_ex(disc, offset_ex(ExPolygons{ isl }, scaled<float>(r_tip)));
-                    zone_extrude_prism(disc, zb, ztop, its);
-                    ztop = zb + CHOOSE_OVERLAP_MM;
-                }
-                // y un tramo de cuerpo lleno de 1 mm, para que el motor lo coja como «lo de encima»
-                ExPolygons body { ExPolygon(zone_disc(c, r_body)) };
-                zone_extrude_prism(body, ztop - CHOOSE_BODY_SLAB_MM, ztop, its);
-                ++ n_cones;
-            }
-        }
+        // 19dic-c — sin cono, embudo ni disco «body»: la unión cabeza-tocón la hace el tronco del motor.
+        const int n_cones = 0;
         if (NeoDebug::enabled(NeoDebug::SUPPORTZONES)) {
             char b[160];
             std::snprintf(b, sizeof(b), "choose    punta ø%.1f  cuerpo ø%.1f  conos=%d", 2. * r_tip, 2. * r_body, n_cones);
@@ -3196,6 +3216,54 @@ bool GLGizmoSupportZones::build_pillar_mesh(TriangleMesh &out_world) const
     // abajo, esa pareja de triángulos de pared sale del revés. Aquí es donde se le pone el suelo.
     const double z_under_roof = (rings.size() > 1) ? rings[1].z : z_bot_ext;
 
+    // NEOTKO_SUPPORTZONES_TAG 19dic — plano del techo por mínimos cuadrados sobre la superficie
+    // elegida: rejilla dentro de la huella, sólo las muestras cerca de la altura del clic (así no
+    // entran otras partes del modelo que caen debajo del cuadrado). Pendiente acotada a 60°.
+    double pl_a = 0., pl_b = 0., pl_c = mk->seed_p.z();
+    {
+        const double seed_z = mk->seed_p.z();
+        const double win = std::isfinite(mk->z_cap_hi) ? std::clamp(mk->z_cap_hi - seed_z, 1.5, 6.) : 3.;
+        const BoundingBox bb = get_extents(mk->area);
+        const double x0 = unscaled<double>(bb.min.x()), x1 = unscaled<double>(bb.max.x());
+        const double y0 = unscaled<double>(bb.min.y()), y1 = unscaled<double>(bb.max.y());
+        const double step = std::max(0.5, std::max(x1 - x0, y1 - y0) / 24.);
+        Eigen::Matrix3d AtA = Eigen::Matrix3d::Zero();
+        Eigen::Vector3d Atz = Eigen::Vector3d::Zero();
+        int n_ok = 0;
+        for (double x = x0 + 0.5 * step; x < x1; x += step)
+            for (double y = y0 + 0.5 * step; y < y1; y += step) {
+                const Point sp(scaled<coord_t>(x), scaled<coord_t>(y));
+                bool inside = false;
+                for (const ExPolygon &ep : mk->area)
+                    if (ep.contains(sp)) { inside = true; break; }
+                if (! inside)
+                    continue;
+                const double zz = z_at_raw(*mk, Vec2d(x, y));
+                if (! std::isfinite(zz) || std::abs(zz - seed_z) > win)
+                    continue;
+                const Eigen::Vector3d row(x, y, 1.);
+                AtA += row * row.transpose();
+                Atz += row * zz;
+                ++ n_ok;
+            }
+        if (n_ok >= 6 && std::abs(AtA.determinant()) > 1e-9) {
+            const Eigen::Vector3d sol = AtA.ldlt().solve(Atz);
+            pl_a = sol.x(); pl_b = sol.y(); pl_c = sol.z();
+            const double g = std::hypot(pl_a, pl_b), gmax = 1.7320508075688772;   // tan 60°
+            if (g > gmax) {
+                // Se recorta la pendiente sin mover el plano en el punto del clic.
+                const double k = gmax / g;
+                const double zs = pl_a * mk->seed_p.x() + pl_b * mk->seed_p.y() + pl_c;
+                pl_a *= k; pl_b *= k;
+                pl_c = zs - pl_a * mk->seed_p.x() - pl_b * mk->seed_p.y();
+            }
+        }
+        NeoDebug::write(NeoDebug::SUPPORTZONES,
+                        "pillar    techo plano: muestras=" + std::to_string(n_ok) +
+                        " pendiente=" + std::to_string(std::atan(std::hypot(pl_a, pl_b)) * 180. / M_PI) + " deg");
+    }
+    auto roof_plane = [&](const Vec2d &q) { return pl_a * q.x() + pl_b * q.y() + pl_c; };
+
     indexed_triangle_set its;
     const int nblocks = int(rings.size());
     its.vertices.reserve(size_t(nblocks) * size_t(N_RING) + size_t(N_RING));
@@ -3206,39 +3274,11 @@ bool GLGizmoSupportZones::build_pillar_mesh(TriangleMesh &out_world) const
             const Vec2d &p = ring_pts[r][i];
             double z = rings[r].z;
             if (r == 0) {
-                // 🔑 Sólo el techo sigue la superficie. Su z sale del mapa de alturas, y la
-                // corrección por plano tangente es la respuesta a lo que él vio en s286b:
-                // "expande de manera muy lineal x/y y falla en las curvas a tocarlos; tendría que
-                // crecer en Z en menor medida, pero sí, para compensar".
-                //     dz = -(n.x·Δx + n.y·Δy) / n.z
-                // que en una cara horizontal da cero y crece con la pendiente.
-                //
-                // ⚠️ El mapa se lee en el punto SIN desplazar: el desplazamiento del borde es
-                // justamente lo que se está compensando, así que preguntar por la z en el sitio
-                // nuevo sería contar el efecto dos veces.
-                const Vec2d p_src = p - rings[r].off;
-                z = z_at(*mk, p_src) + ROOF_LIFT_MM;
-                const double e = edge_at(z_high + ROOF_LIFT_MM);
-                if (std::abs(e) > 1e-9) {
-                    const Vec3d n = n_at(*mk, p_src);
-                    // s344e — en caras casi verticales `1/n.z` se dispara (auditoría §3.3): no se
-                    // corrige por debajo de |n.z| 0.3 y la corrección se acota a |e|·tan(60°).
-                    if (std::abs(n.z()) > 0.3) {
-                        // La dirección en la que se movió este punto, que es hacia dónde apunta el
-                        // offset: del contorno sin offset al de con offset. Basta su componente
-                        // radial respecto al centro, que es lo que el plano tangente necesita.
-                        const Vec2d d = p_src - c_top;
-                        const double dl = d.norm();
-                        if (dl > 1e-9) {
-                            const Vec2d u = (d / dl) * (- e);   // e>0 = meter ⇒ hacia dentro
-                            const double lim = std::abs(e) * 1.7320508075688772;
-                            z += std::clamp(- (n.x() * u.x() + n.y() * u.y()) / n.z(), - lim, lim);
-                        }
-                    }
-                }
-                // s344e — el tope ya viene de `z_at()` (máscara); aquí sólo se vuelve a acotar lo
-                // que la corrección por plano tangente pueda haber añadido.
-                z = std::min(z, mk->z_cap_hi + ROOF_LIFT_MM);
+                // NEOTKO_SUPPORTZONES_TAG 19dic — EL TECHO ES UN PLANO, INCLINADO COMO LA SUPERFICIE.
+                // 🔑 Idea suya: no copiar la superficie punto a punto (en el dinoseto daba una cuña de
+                // 9 mm que se veía retorcida), sino quedarse con su ÁNGULO y construir el techo limpio.
+                // El contacto fino lo pone el motor, que ya busca el voladizo real dentro de la zona.
+                z = roof_plane(p - rings[r].off) + ROOF_LIFT_MM;
                 z = std::max(z, z_under_roof + 0.05);
             }
             its.vertices.emplace_back(float(p.x()), float(p.y()), float(z));
@@ -3768,6 +3808,40 @@ void GLGizmoSupportZones::render_reach()
 //   2. la proyección del centroide cae dentro del círculo del cursor;
 //   3. profundidad: a ≤ `zone` mm de lo MÁS CERCANO a la cámara de lo que pasó el 2. Es lo que
 //      impide que un pincel sobre la punta de delante se lleve el pelo de detrás.
+// NEOTKO_SUPPORTZONES_TAG 19dic — ¿ESTA CARA QUE MIRA ABAJO TIENE OTRA PARTE JUSTO DEBAJO?
+// 🔑 Visto por él con el dinoseto (un objeto de 5 partes): el pincel cogía las caras de abajo de
+// una parte que apoya o se mete en otra, y salían soportes dentro de la pieza. Se lanza un rayo
+// hacia abajo desde un pelo por debajo del centroide:
+//   - si choca con algo a menos de 0,3 mm, hay material pegado debajo: interior;
+//   - si el número de cortes hasta el final es IMPAR, el punto está DENTRO de otra parte (cada
+//     parte es cerrada, así que fuera de todas el número es par aunque se solapen).
+// Perezoso y en caché: sólo se mide lo que cae bajo el pincel, una vez por cara.
+bool GLGizmoSupportZones::facet_is_interior(int f) const
+{
+    if (f < 0 || f >= int(m_cp_interior.size()) || ! m_raycaster || f >= int(m_cp_centroid.size()))
+        return false;
+    if (m_cp_interior[f] >= 0)
+        return m_cp_interior[f] != 0;
+    constexpr double EPS_MM   = 0.02;
+    constexpr double TOUCH_MM = 0.3;
+    const Vec3d world_src = m_cp_centroid[f].cast<double>() - Vec3d(0., 0., EPS_MM);
+    const Transform3d inv = m_world_trafo.inverse();
+    const Vec3d local_src = inv * world_src;
+    const Vec3d local_dir = inv.linear() * Vec3d(0., 0., -1.);
+    const std::vector<AABBMesh::hit_result> hits = m_raycaster->get_aabb_mesh().query_ray_hits(local_src, local_dir);
+    int    n_hits = 0;
+    double first  = std::numeric_limits<double>::max();
+    for (const AABBMesh::hit_result &h : hits) {
+        if (! h.is_hit() || h.face() == f)
+            continue;
+        ++ n_hits;
+        first = std::min(first, h.distance());
+    }
+    const bool interior = (first < TOUCH_MM) || (n_hits % 2 == 1);
+    m_cp_interior[f] = interior ? 1 : 0;
+    return interior;
+}
+
 std::vector<int> GLGizmoSupportZones::choose_pick(const Vec2d &mouse_pos) const
 {
     std::vector<int> out;
@@ -3796,6 +3870,7 @@ std::vector<int> GLGizmoSupportZones::choose_pick(const Vec2d &mouse_pos) const
             m_cp_nz[f] = (l > 1e-12) ? float(n.z() / l) : 0.f;
         }
         m_cp_trafo = m_world_trafo;
+        m_cp_interior.assign(n_facets, -1);   // 19dic: girar la pieza cambia lo que está «debajo»
     }
 
     const Camera     &camera = wxGetApp().plater()->get_camera();
@@ -3809,6 +3884,8 @@ std::vector<int> GLGizmoSupportZones::choose_pick(const Vec2d &mouse_pos) const
 
     std::vector<std::pair<int, double>> cand;
     double d_min = std::numeric_limits<double>::max();
+    if (int(m_cp_interior.size()) != n_facets)
+        m_cp_interior.assign(n_facets, -1);
     for (int f = 0; f < n_facets; ++ f) {
         if (m_cp_nz[f] > cut)
             continue;
@@ -3819,6 +3896,9 @@ std::vector<int> GLGizmoSupportZones::choose_pick(const Vec2d &mouse_pos) const
         const double sx = (clip.x() / clip.w() * 0.5 + 0.5) * W;
         const double sy = (0.5 - clip.y() / clip.w() * 0.5) * H;
         if ((Vec2d(sx, sy) - mouse_pos).squaredNorm() > rpx2)
+            continue;
+        // 19dic — en un ensamblado, la cara de abajo de una parte que apoya en otra NO es voladizo.
+        if (facet_is_interior(f))
             continue;
         const double d = (c - eye).norm();
         d_min = std::min(d_min, d);
@@ -5095,7 +5175,7 @@ bool GLGizmoSupportZones::begin_edit_zone(int row_idx)
     m_landing_on_bed      = g.on_bed;
     m_foot_shape          = g.foot_shape;
     m_foot_size_mm        = g.foot_size_mm;
-    m_shape_covers        = g.covers;
+    m_shape_covers        = true;   // 19dic: «cut» jubilado; una zona vieja en cut se reabre cubriendo
     // s300 — los toques vuelven a mundo y se vuelve a pintar sobre la malla, para que editar una
     // zona pintada enseñe lo mismo que dejaste.
     //
@@ -5799,6 +5879,144 @@ void GLGizmoSupportZones::create_pillar()
     wxGetApp().obj_list()->update_info_items(size_t(obj_idx));
     // Y si se sembró algo, el nodo de ajustes del objeto tiene que enseñarlo: un override que no se
     // ve en la lista es un ajuste que el usuario no puede ni revisar ni quitar.
+    if (seeded)
+        wxGetApp().obj_list()->update_and_show_object_settings_item();
+    wxGetApp().plater()->update();
+    m_parent.set_as_dirty();
+}
+
+// NEOTKO_SUPPORTZONES_TAG 19dic — LAS ISLAS DE LO PINTADO.
+// 🔑 Idea suya: «pintar como el marcador de Orca y que se creen los palos necesarios, uno por
+// isla». Una isla es lo pintado que queda junto EN PLANTA (proyección XY, con 1 mm de holgura para
+// que los bultos sueltos de una misma zona no salgan cada uno con su palo). Islas de menos de
+// 1 mm² se ignoran: no sostienen nada que merezca un pilar.
+const std::vector<std::vector<int>> &GLGizmoSupportZones::painted_islands() const
+{
+    if (m_islands_stamp == m_stamp_stamp)
+        return m_islands;
+    m_islands.clear();
+    m_islands_stamp = m_stamp_stamp;
+    if (m_painted_list.empty())
+        return m_islands;
+
+    // 🚨 19dic — NO engordar triángulo a triángulo: con 16.000 triángulos de un clic en el dinoseto,
+    // `offset()` sobre la lista suelta colgaba la app (Clipper con miles de solapes, medido con
+    // `sample`). Se parte de la huella YA UNIDA y cacheada (`painted_area_world`) y se engorda eso.
+    std::vector<Vec2d> cxy(m_painted_list.size());
+    for (size_t i = 0; i < m_painted_list.size(); ++ i) {
+        const Vec3i32 t = m_mesh.its.indices[m_painted_list[i]];
+        Vec2d c = Vec2d::Zero();
+        for (int k = 0; k < 3; ++ k) {
+            const Vec3d w = m_world_trafo * m_mesh.its.vertices[t[k]].cast<double>();
+            c += Vec2d(w.x(), w.y());
+        }
+        cxy[i] = c / 3.;
+    }
+    const ExPolygons isl = offset_ex(painted_area_world(), scaled<float>(1.0f));
+    std::vector<std::vector<int>> groups(isl.size());
+    for (size_t i = 0; i < m_painted_list.size(); ++ i) {
+        const Point p(scaled<coord_t>(cxy[i].x()), scaled<coord_t>(cxy[i].y()));
+        for (size_t k = 0; k < isl.size(); ++ k)
+            if (isl[k].contains(p)) { groups[k].push_back(m_painted_list[i]); break; }
+    }
+    for (size_t k = 0; k < isl.size(); ++ k)
+        if (! groups[k].empty() && unscaled<double>(unscaled<double>(std::abs(isl[k].area()))) >= 1.)
+            m_islands.push_back(std::move(groups[k]));
+    return m_islands;
+}
+
+void GLGizmoSupportZones::create_pillars_per_island()
+{
+    if (m_foot_shape != FootShape::Choose)
+        return;
+    const std::vector<std::vector<int>> islands = painted_islands();   // copia: se repinta abajo
+    if (islands.empty())
+        return;
+    Model *model = m_parent.get_selection().get_model();
+    const int obj_idx = current_object_idx();
+    if (model == nullptr || obj_idx < 0 || obj_idx >= int(model->objects.size()))
+        return;
+    ModelObject *mo = model->objects[obj_idx];
+    if (mo == nullptr || mo->instances.empty())
+        return;
+    const Transform3d inst    = mo->instances.front()->get_matrix();
+    const Matrix3d    nrm_mat = m_world_trafo.linear().inverse().transpose();
+    const int         n_facets = int(m_mesh.its.indices.size());
+
+    // Primero se construyen TODAS las mallas (sin tocar el modelo: así la malla de picking y sus
+    // índices siguen valiendo para todas las islas), luego se añaden de una vez con un solo deshacer.
+    std::vector<std::pair<TriangleMesh, ZoneGesture>> made;
+    int n_failed = 0;
+    for (const std::vector<int> &isl : islands) {
+        clear_painted();
+        if (int(m_painted.size()) != n_facets)
+            m_painted.assign(n_facets, 0);
+        for (int f : isl) { m_painted[f] = 1; m_painted_list.push_back(f); }
+        m_painted_count = m_painted_list.size();
+        ++ m_stamp_stamp;
+        m_stamps.clear();          // la elección exacta (`picked`) ya va en el gesto
+        m_extra_stumps.clear();
+
+        // El objetivo: la cara de la isla más cercana a su centro en planta.
+        Vec2d cc = Vec2d::Zero();
+        std::vector<Vec3d> cw(isl.size());
+        for (size_t i = 0; i < isl.size(); ++ i) {
+            const Vec3i32 t = m_mesh.its.indices[isl[i]];
+            cw[i] = (m_world_trafo * m_mesh.its.vertices[t[0]].cast<double>()
+                   + m_world_trafo * m_mesh.its.vertices[t[1]].cast<double>()
+                   + m_world_trafo * m_mesh.its.vertices[t[2]].cast<double>()) / 3.;
+            cc += Vec2d(cw[i].x(), cw[i].y());
+        }
+        cc /= double(isl.size());
+        size_t best = 0;
+        double bd = std::numeric_limits<double>::max();
+        for (size_t i = 0; i < isl.size(); ++ i) {
+            const double d = (Vec2d(cw[i].x(), cw[i].y()) - cc).squaredNorm();
+            if (d < bd) { bd = d; best = i; }
+        }
+        m_target_facet_idx    = isl[best];
+        m_target_world_pos    = cw[best];
+        m_target_world_normal = (nrm_mat * m_face_normals[isl[best]].cast<double>()).normalized();
+        m_has_target          = true;
+        m_has_landing         = false;
+        invalidate_patch();
+        m_preview_dirty         = true;
+        m_footprint_model_dirty = true;
+
+        Vec3d land; bool on_bed = true;
+        if (! resolve_landing_plumb(land, on_bed)) { ++ n_failed; continue; }
+        m_landing_world_pos = land;
+        m_landing_on_bed    = on_bed;
+        m_has_landing       = true;
+        m_preview_dirty     = true;
+
+        TriangleMesh mesh;
+        if (! build_pillar_mesh(mesh)) { ++ n_failed; continue; }
+        made.emplace_back(std::move(mesh), current_gesture(inst));
+    }
+    NeoDebug::write(NeoDebug::SUPPORTZONES,
+                    "per-island  islas=" + std::to_string(islands.size()) + " pilares=" +
+                    std::to_string(made.size()) + " fallidas=" + std::to_string(n_failed));
+    if (made.empty()) {
+        clear_pick();
+        return;
+    }
+
+    Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Add support zones"));
+    const bool seeded = seed_support_defaults(*mo);
+    for (auto &[mesh, g] : made) {
+        ModelVolume *nv = mo->add_volume(make_cube(1., 1., 1.), ModelVolumeType::SUPPORT_ENFORCER);
+        if (nv == nullptr)
+            continue;
+        write_pillar_into(*nv, std::move(mesh), inst, g);
+        nv->name = into_u8(_L("Support zone"));
+        nv->source.is_from_builtin_objects = true;
+    }
+    Slic3r::save_object_mesh(*mo);
+    clear_pick();
+    m_zones_dirty = true;
+    wxGetApp().obj_list()->add_volumes_to_object_in_list(size_t(obj_idx));
+    wxGetApp().obj_list()->update_info_items(size_t(obj_idx));
     if (seeded)
         wxGetApp().obj_list()->update_and_show_object_settings_item();
     wxGetApp().plater()->update();
@@ -6955,8 +7173,11 @@ void GLGizmoSupportZones::render_issue_tray()
                      _u8L("Too narrow to print: this footprint is thinner than two extrusions and the support would be stripped away on the way down.").c_str());
 
     if (m_has_target && m_has_landing && pillar_crosses_object())
-        neo_warn_row("##w_cross", _u8L("It goes through the part").c_str(),
-                     _u8L("It goes through the part: this pillar would be printed inside the model and weld to it.").c_str());
+        neo_warn_row("##w_cross", _u8L("Passes through the part").c_str(),
+                     (_u8L("Passes through the part: you can still create it.") + "\n" +
+                      _u8L("The slicer removes the support wherever it would be inside the model,") + "\n" +
+                      _u8L("so that stretch of the pillar is simply not printed.") + "\n" +
+                      _u8L("If the support looks thin below the part, move the landing spot.")).c_str());
 
     if (landing_off_bed())
         neo_warn_row("##w_offbed", _u8L("The foot hangs off the plate").c_str(),
@@ -7458,7 +7679,9 @@ void GLGizmoSupportZones::render_panel_body()
             default:                return _u8L("Whole patch");
             }
         };
-        const std::string cut_tip    = _u8L("Cut around the point you picked. The roof still follows the surface, so it stays flush on a curve.");
+        const std::string cut_tip    = _u8L("A square around the point you picked. It can be rough:") + "\n" +
+                                       _u8L("the slicer trims the support away from the model on every layer.") + "\n" +
+                                       _u8L("The roof follows the surface, so it stays flush on a curve.");
         const std::string choose_tip = _u8L("Brush over the tips you want held up. What lights up yellow is what a click takes.") + "\n" +
                                        _u8L("Only surface facing down is picked, and the cursor can be in the air next to a tip.") + "\n" +
                                        _u8L("Each tip gets its own roof at its own height.") + "\n\n" +
@@ -7530,38 +7753,10 @@ void GLGizmoSupportZones::render_panel_body()
                 m_parent.set_as_dirty();
             }
 
-            // RECORTAR / CUBRIR. Dos palabras y no un icono, porque la diferencia es de concepto y
-            // un dibujo no la dice: la misma forma, una vez metida dentro del parche y otra vez
-            // mandando ella.
-            ImGui::AlignTextToFramePadding();
-            ImGui::PushStyleColor(ImGuiCol_Text, neo_col(NeoCol::TextDim));
-            ImGui::TextUnformatted(_u8L("area").c_str());
-            ImGui::PopStyleColor();
-            ImGui::SameLine(neo_label_col());
-            const std::string mode_lbl[2] = { _u8L("cut"), _u8L("cover") };
-            const std::string mode_tip[2] = {
-                _u8L("Cut: the shape is trimmed to the surface you picked, so it can never be bigger than the patch. The roof is the surface itself."),
-                _u8L("Cover: the shape IS the section of the pillar, so it can be bigger than the patch and grow as far as you want. The roof still follows the surface where there is one, and stays flat where there is not. It holds more area than it needs, which is the trade.")
-            };
-            for (int i = 0; i < 2; ++ i) {
-                if (i > 0)
-                    ImGui::SameLine(0.f, 5.f);
-                const bool on = (m_shape_covers == (i == 1));
-                ImGui::PushStyleColor(ImGuiCol_Button,        on ? neo_col(NeoCol::Accent) : neo_col(NeoCol::Surface));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? neo_col(NeoCol::AccentBright) : neo_col(NeoCol::SurfaceHi));
-                ImGui::PushStyleColor(ImGuiCol_Text,          on ? neo_col(NeoCol::Ink) : neo_col(NeoCol::TextDim));
-                const bool pressed = ImGui::Button((mode_lbl[i] + "##covermode").c_str(),
-                                                   ImVec2(3.4f * neo_u(), 0.f));
-                ImGui::PopStyleColor(3);
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s", mode_tip[i].c_str());
-                if (pressed && ! on) {
-                    m_shape_covers  = (i == 1);
-                    m_preview_dirty = true;
-                    invalidate_patch();
-                    m_parent.set_as_dirty();
-                }
-            }
+            // NEOTKO_SUPPORTZONES_TAG 19dic — «cut / cover» FUERA. Siempre cubre.
+            // 🔑 «cut» recortaba la forma contra la cara coplanar (flood-fill de 20°): en superficies
+            // con relieve (el dinoseto) se colgaba o dejaba la huella en nada. Y no hace falta: el
+            // motor ya resta la pieza capa a capa (`gap_xy`), así que la zona puede ser aproximada.
         }
 
         if (m_foot_shape == FootShape::Choose
@@ -7832,8 +8027,9 @@ void GLGizmoSupportZones::render_panel_body()
         // El §1 del plan se compromete con "un editor que no miente: no dibuja columnas que luego
         // no salen". Un pilar enterrado en la pieza es exactamente eso, y encima peor que no tener
         // pilar: se imprime y se suelda a la pared.
-        const bool crosses = m_has_target && m_has_landing && pillar_crosses_object();
-        const bool ready = m_has_target && m_has_landing && m_preview_model.is_initialized() && ! crosses;
+        // 🔑 19dic — ya NO bloquea. El motor resta la pieza capa a capa (`gap_xy`) en el techo y en el
+        // carril, así que el pilar no se imprime dentro: pierde ese trozo. Queda como aviso.
+        const bool ready = m_has_target && m_has_landing && m_preview_model.is_initialized();
         const bool edit  = editing();
         const float bh = 2.3f * neo_u();
         // 🚨 El disparo va con el RETORNO del botón (soltar), no con IsItemClicked (pulsar): crear
@@ -7861,9 +8057,24 @@ void GLGizmoSupportZones::render_panel_body()
                 create_pillar();
         }
         if (! ready && ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", crosses ? _u8L("This pillar goes through the part: move the landing spot to a side where the way down is clear.").c_str()
-                                            : m_has_target ? _u8L("Click the bed, or a surface of the part below the one you picked.").c_str()
+            ImGui::SetTooltip("%s", m_has_target ? _u8L("Click the bed, or a surface of the part below the one you picked.").c_str()
                                                  : _u8L("Only surfaces that look downward can be picked, so the top of the part is never taken by mistake.").c_str());
+    }
+
+    // NEOTKO_SUPPORTZONES_TAG 19dic — UN PILAR POR ISLA. Sólo en Choose, con algo pintado y sin editar.
+    if (m_foot_shape == FootShape::Choose && ! editing() && ! m_painted_list.empty()) {
+        const size_t n_isl = painted_islands().size();
+        if (n_isl > 0) {
+            ImGui::Spacing();
+            const std::string lbl = _u8L("One pillar per island") + " (" + std::to_string(n_isl) + ")##perisland";
+            if (ImGui::Button(lbl.c_str(), ImVec2(avail, 0.f)))
+                create_pillars_per_island();
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", (_u8L("Every separate patch you painted gets its own pillar,") + "\n" +
+                                         _u8L("straight down to the bed or to the part below.") + "\n" +
+                                         _u8L("Each one is its own zone: open it from the list to lean it") + "\n" +
+                                         _u8L("or move its landing spot with 'Move it again'.")).c_str());
+        }
     }
 
     // El botón de soltar el parche tomado, discreto y al final: se usa poco, pero cuando se necesita

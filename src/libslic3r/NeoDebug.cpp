@@ -48,6 +48,7 @@ namespace NeoDebug {
         { "ORCA_DEBUG_PRINTORDER",  "PRINTORDER"   }, // NEOTKO_PRINTORDER_TAG 2_49
         { "ORCA_DEBUG_FRAMEPROBE",  "FRAMEPROBE"   }, // NEOTKO_FRAMEPROBE_TAG 4-nov
         { "ORCA_DEBUG_LZRING",      "LZRING"       }, // optional private Local-Z extension
+        { "ORCA_DEBUG_VNOZZLE",     "VNOZZLE"      }, // NEOTKO_VNOZZLE_TAG
     };
 
     const char* channel_name(Channel c) { return k_chans[static_cast<int>(c)].name; }

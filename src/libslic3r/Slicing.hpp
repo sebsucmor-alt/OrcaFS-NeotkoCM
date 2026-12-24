@@ -119,6 +119,10 @@ struct SlicingParameters
     // en la altura real de la pieza (si no, queda aire bajo lo que apoya y sale como puente). La
     // rellena Print::apply() con True Objects y sin raft; la consume generate_object_layers().
     bool        neotko_land_top { false };
+    // NEOTKO_VNOZZLE_TAG — virtual nozzles: the first layer (first_object_layer_height) is printed
+    // as this many equal layers because the object's nozzle is finer (0.28 = 2 x 0.14 with a 0.2).
+    // 1 = stock. Set by create_from_config, consumed by generate_object_layers.
+    int         neotko_first_split_n { 1 };
 };
 static_assert(IsTriviallyCopyable<SlicingParameters>::value, "SlicingParameters class is not POD (and it should be - see constructor).");
 
@@ -152,7 +156,8 @@ inline bool equal_layering(const SlicingParameters &sp1, const SlicingParameters
             sp1.raft_contact_top_z                  == sp2.raft_contact_top_z                   &&
             sp1.object_print_z_min                  == sp2.object_print_z_min                   &&
             sp1.neotko_floating_bottom_z            == sp2.neotko_floating_bottom_z            && // NEOTKO_GRAVITY_TAG s362
-            sp1.neotko_land_top                     == sp2.neotko_land_top; // NEOTKO_GRAVITY_TAG s363
+            sp1.neotko_land_top                     == sp2.neotko_land_top                      && // NEOTKO_GRAVITY_TAG s363
+            sp1.neotko_first_split_n                == sp2.neotko_first_split_n; // NEOTKO_VNOZZLE_TAG
 }
 
 typedef std::pair<coordf_t,coordf_t> t_layer_height_range;

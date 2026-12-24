@@ -441,11 +441,15 @@ set(lisbslic3r_sources
     PaintTransfer.cpp                # NEOTKO_PAINTCARRY_TAG s366 — booleans keep the painting
     PaintTransfer.hpp
     PaintClay.cpp                    # NEOTKO_CLAY_TAG 2_50 — Clay Tool
+    PaintClayClean.cpp               # NEOTKO_CLAY_TAG 2_52 — Clay meshed from the shape (clean edges)
     SurfaceEffects.cpp               # NEOTKO_SURFACE_TAG 2_51 — Surface Effects
     SurfaceEffects.hpp
     SurfacePatterns.cpp              # NEOTKO_SURFACE_TAG — adapted from SculptForge (GPL-3.0-or-later)
     SurfacePatterns.hpp
     PaintClay.hpp
+    SurfaceCut.cpp                   # NEOTKO_SURFACECUT_TAG — Surface Cut
+    SurfaceCut.hpp
+    SurfaceCutCore.hpp
     # NEOTKO_SANDWICH_TAG_END
     NormalUtils.cpp
     NormalUtils.hpp
@@ -496,8 +500,11 @@ set(lisbslic3r_sources
     Print.hpp
     PrintObject.cpp
     StickerDepth.cpp
+    SolidContinuity.cpp
+    SolidContinuity.hpp
     PrintObjectSlice.cpp
     PrintRegion.cpp
+    NeotkoVNozzle.cpp
     ProjectSchemaVersion.cpp
     ProjectSchemaVersion.hpp
     ProjectTask.cpp
@@ -645,6 +652,7 @@ add_library(libslic3r_cgal STATIC
     CutSurface.hpp CutSurface.cpp
     IntersectionPoints.hpp IntersectionPoints.cpp
     MeshBoolean.hpp MeshBoolean.cpp
+    SolidBoolean.cpp                 # NEOTKO_CLAY_TAG 2_52 — booleans by solids, checked
     TryCatchSignal.hpp TryCatchSignal.cpp
     Triangulation.hpp Triangulation.cpp
 )
