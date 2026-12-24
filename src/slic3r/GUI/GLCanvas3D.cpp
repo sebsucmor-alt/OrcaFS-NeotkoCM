@@ -12747,9 +12747,14 @@ void GLCanvas3D::_update_support_zones()
 
     // 🔑 The grid step is the pillar resolution that already governs the printed support, so what
     // you see and what gets built are driven by the same number.
+    // 24dic — del preset EDITADO, igual que el panel de Support Zones y que el laminado. `m_config` se
+    // quedaba con otro valor y las dos sondas daban respuestas contrarias sobre la misma zona.
     float default_step = 2.f;
-    if (m_config != nullptr && m_config->has("support_base_pattern_spacing"))
-        default_step = float(m_config->opt_float("support_base_pattern_spacing"));
+    {
+        const DynamicPrintConfig &cfg = wxGetApp().preset_bundle->prints.get_edited_preset().config;
+        if (cfg.has("support_base_pattern_spacing"))
+            default_step = float(cfg.opt_float("support_base_pattern_spacing"));
+    }
 
     GLModel::Geometry init_data;
     init_data.format = { GLModel::Geometry::EPrimitiveType::Triangles, GLModel::Geometry::EVertexLayout::P3 };

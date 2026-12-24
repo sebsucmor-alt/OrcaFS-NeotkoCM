@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <memory>
+#include <mutex>
 #include <sstream>
 
 // Same pattern as the corridor of F0: an existing NeoDebug channel, never BOOST_LOG_TRIVIAL.
@@ -35,7 +37,7 @@ static constexpr float DOWNWARD_NORMAL_Z_MAX = -0.02f;
 // Guard rails for the grid step. A 10 mm pillar resolution on a 4 mm block would sample nothing and
 // report a false sterile; a 0.1 mm one on a 200 mm block would cost millions of rays for a picture
 // nobody can see anyway.
-static constexpr int   GRID_MIN_CELLS_PER_AXIS = 3;
+static constexpr int   GRID_MIN_CELLS_PER_AXIS = 8;   // 24dic: eran 3; con 3x3 una punta fina salía «sterile»
 static constexpr int   GRID_MAX_CELLS_PER_AXIS = 160;
 
 // 🔑 s286b — el mapa de huecos tiene su propio techo, y mucho más alto. El de arriba está pensado
@@ -77,6 +79,63 @@ MeshAndTree collect(const ModelObject &object, bool model_parts, const ModelVolu
     return out;
 }
 
+// NEOTKO_SUPPORTZONES_TAG 24dic — LA PIEZA SE PREPARA UNA VEZ, NO UNA POR ZONA.
+//
+// 🚨 Medido en la app con 914.000 triángulos: crear un pilar con 11 zonas congelaba 4 s, y casi todo
+// eran 24 llamadas a `probe_zone()`, cada una copiando la pieza entera y levantando su árbol (0,15 s).
+// La pieza no cambia de una zona a otra, así que se guarda la última preparada. Con esto la misma
+// cuenta para 20 zonas pasa de 5,5 s a 0,14 s la primera vez y a menos de 1 ms después.
+//
+// 🔑 La clave es `PartsKey` (en la cabecera): identidad de cada malla, matriz y una huella del contenido.
+// Se guardan pocas: lo normal es un objeto, y cada entrada retiene una copia de la pieza.
+std::shared_ptr<const MeshAndTree> prepared_parts(const ModelObject &object, const Transform3d &orient)
+{
+    static std::mutex                                                               mtx;
+    static std::vector<std::pair<PartsKey, std::shared_ptr<const MeshAndTree>>>     cache;   // la más reciente, al final
+    static constexpr size_t                                                         CACHE_MAX = 3;
+
+    PartsKey key = parts_key(object, orient);
+
+    std::lock_guard<std::mutex> lock(mtx);
+    for (size_t i = 0; i < cache.size(); ++ i)
+        if (cache[i].first == key) {
+            std::rotate(cache.begin() + i, cache.begin() + i + 1, cache.end());
+            return cache.back().second;
+        }
+    auto made = std::make_shared<const MeshAndTree>(collect(object, true, nullptr, orient));
+    if (cache.size() >= CACHE_MAX)
+        cache.erase(cache.begin());
+    cache.emplace_back(std::move(key), made);
+    return made;
+}
+
+Vec3f facet_normal(const indexed_triangle_set &its, int face_id);
+
+// NEOTKO_SUPPORTZONES_TAG 24dic — los tramos de la vertical que caen dentro de la zona.
+//
+// 🚨 Antes se emparejaban los cortes de dos en dos. Una zona Choose es varias piezas que se solapan
+// (cabeza en franjas, tocones), y ahí las parejas se cruzan; y una muestra que cae justo sobre una
+// arista cuenta doble. De ahí salía «catches nothing» en zonas que sí cogían. Ahora se cuenta lo que
+// entra y lo que sale, que da lo mismo en un bloque simple y acierta cuando se solapan.
+void zone_intervals(const indexed_triangle_set &its, const std::vector<igl::Hit> &hits, double ray_z0,
+                    std::vector<std::pair<double, double>> &out)
+{
+    out.clear();
+    int    depth = 0;
+    double z_in  = 0.;
+    for (const igl::Hit &h : hits) {   // vienen ordenados de abajo arriba
+        const float nz = facet_normal(its, h.id).z();
+        if (nz == 0.f)
+            continue;
+        const double z = ray_z0 + double(h.t);
+        if (nz < 0.f) {
+            if (depth ++ == 0)
+                z_in = z;
+        } else if (depth > 0 && -- depth == 0)
+            out.emplace_back(z_in, z);
+    }
+}
+
 Vec3f facet_normal(const indexed_triangle_set &its, int face_id)
 {
     const auto  &f = its.indices[face_id];
@@ -90,6 +149,40 @@ Vec3f facet_normal(const indexed_triangle_set &its, int face_id)
 
 } // namespace
 
+PartsKey parts_key(const ModelObject &object, const Transform3d &orient)
+{
+    PartsKey key;
+    for (const ModelVolume *v : object.volumes) {
+        if (! v->is_model_part())
+            continue;
+        PartsKey::Part p;
+        p.mesh  = v->mesh_ptr();
+        p.trafo = orient * v->get_matrix();
+        // Hay sitios que mueven los vértices de la malla sin cambiarla de puntero (centrar, escalar al
+        // crear). Unos cuantos vértices repartidos bastan para notarlo.
+        const indexed_triangle_set &its = v->mesh().its;
+        p.n_tris = its.indices.size();
+        const size_t n = its.vertices.size();
+        p.stamp.reserve(9);
+        for (size_t k = 0; n > 0 && k <= 8; ++ k)
+            p.stamp.emplace_back(its.vertices[(n - 1) * k / 8]);
+        key.parts.emplace_back(std::move(p));
+    }
+    return key;
+}
+
+bool PartsKey::operator==(const PartsKey &o) const
+{
+    if (parts.size() != o.parts.size())
+        return false;
+    for (size_t i = 0; i < parts.size(); ++ i) {
+        const Part &a = parts[i], &b = o.parts[i];
+        if (a.mesh != b.mesh || a.n_tris != b.n_tris || a.stamp != b.stamp || ! a.trafo.isApprox(b.trafo, 1e-9))
+            return false;
+    }
+    return true;
+}
+
 ZoneProbe probe_zone(const ModelObject &object, const ModelVolume &enforcer, float grid_step_mm,
                      const Transform3d &orient)
 {
@@ -98,7 +191,8 @@ ZoneProbe probe_zone(const ModelObject &object, const ModelVolume &enforcer, flo
     const MeshAndTree zone = collect(object, false, &enforcer, orient);
     if (zone.empty())
         return probe;
-    const MeshAndTree parts = collect(object, true, nullptr, orient);
+    const std::shared_ptr<const MeshAndTree> parts_ptr = prepared_parts(object, orient);
+    const MeshAndTree &parts = *parts_ptr;
     if (parts.empty())
         return probe;
 
@@ -131,19 +225,20 @@ ZoneProbe probe_zone(const ModelObject &object, const ModelVolume &enforcer, flo
 
     std::vector<igl::Hit> hits_zone;
     std::vector<igl::Hit> hits_parts;
+    std::vector<std::pair<double, double>> spans;
     // Half a cell in, so the samples sit at cell centres and a block edge never lands exactly on a
     // ray — grazing a boundary facet is the one case where the parity test is fragile.
-    for (float y = bb_min.y() + 0.5f * step; y < bb_max.y(); y += step) {
-        for (float x = bb_min.x() + 0.5f * step; x < bb_max.x(); x += step) {
+    // 24dic — un pelo fuera del centro exacto, y distinto en cada eje: una zona redonda tiene vértices
+    // y aristas justo en el centro y en los ejes, y una muestra encima de una arista cuenta doble.
+    for (float y = bb_min.y() + 0.4713f * step; y < bb_max.y(); y += step) {
+        for (float x = bb_min.x() + 0.5237f * step; x < bb_max.x(); x += step) {
             const Vec3d origin(double(x), double(y), ray_z0);
 
             hits_zone.clear();
             if (! AABBTreeIndirect::intersect_ray_all_hits(zone.its.vertices, zone.its.indices, zone.tree, origin, dir, hits_zone))
                 continue;
-            // Entry/exit pairs. An odd tail means the ray grazed the surface or the block is not
-            // watertight; dropping it is safer than inventing an interval that runs to infinity.
-            const size_t pairs = hits_zone.size() / 2;
-            if (pairs == 0)
+            zone_intervals(zone.its, hits_zone, ray_z0, spans);
+            if (spans.empty())
                 continue;
             ++ probe.cells_inside_zone;
 
@@ -158,14 +253,11 @@ ZoneProbe probe_zone(const ModelObject &object, const ModelVolume &enforcer, flo
                     continue;
                 const double z = ray_z0 + double(hit.t);
                 bool inside = false;
-                for (size_t i = 0; i < pairs; ++ i) {
-                    const double z_in  = ray_z0 + double(hits_zone[2 * i].t);
-                    const double z_out = ray_z0 + double(hits_zone[2 * i + 1].t);
+                for (const auto &[z_in, z_out] : spans)
                     if (z >= z_in && z <= z_out) {
                         inside = true;
                         break;
                     }
-                }
                 if (inside)
                     probe.lit.push_back({ Vec3f(x, y, float(z)), n });
             }
@@ -184,7 +276,8 @@ CoverageProbe probe_object_coverage(const ModelObject &object, float grid_step_m
 {
     CoverageProbe probe;
 
-    const MeshAndTree parts = collect(object, true, nullptr, orient);
+    const std::shared_ptr<const MeshAndTree> parts_ptr = prepared_parts(object, orient);
+    const MeshAndTree &parts = *parts_ptr;
     if (parts.empty())
         return probe;
 
@@ -221,8 +314,11 @@ CoverageProbe probe_object_coverage(const ModelObject &object, float grid_step_m
 
     std::vector<igl::Hit> hits_parts;
     std::vector<igl::Hit> hits_zone;
-    for (float y = bb_min.y() + 0.5f * step; y < bb_max.y(); y += step) {
-        for (float x = bb_min.x() + 0.5f * step; x < bb_max.x(); x += step) {
+    std::vector<std::pair<double, double>> spans;
+    // 24dic — un pelo fuera del centro exacto, y distinto en cada eje: una zona redonda tiene vértices
+    // y aristas justo en el centro y en los ejes, y una muestra encima de una arista cuenta doble.
+    for (float y = bb_min.y() + 0.4713f * step; y < bb_max.y(); y += step) {
+        for (float x = bb_min.x() + 0.5237f * step; x < bb_max.x(); x += step) {
             const Vec3d origin(double(x), double(y), ray_z0);
             hits_parts.clear();
             if (! AABBTreeIndirect::intersect_ray_all_hits(parts.its.vertices, parts.its.indices, parts.tree, origin, dir, hits_parts))
@@ -241,13 +337,12 @@ CoverageProbe probe_object_coverage(const ModelObject &object, float grid_step_m
                     hits_zone.clear();
                     if (! AABBTreeIndirect::intersect_ray_all_hits(zone.its.vertices, zone.its.indices, zone.tree, origin, dir, hits_zone))
                         continue;
-                    const size_t pairs = hits_zone.size() / 2;
-                    for (size_t i = 0; i < pairs && ! inside_any; ++ i) {
-                        const double z_in  = ray_z0 + double(hits_zone[2 * i].t);
-                        const double z_out = ray_z0 + double(hits_zone[2 * i + 1].t);
-                        if (z >= z_in && z <= z_out)
+                    zone_intervals(zone.its, hits_zone, ray_z0, spans);
+                    for (const auto &[z_in, z_out] : spans)
+                        if (z >= z_in && z <= z_out) {
                             inside_any = true;
-                    }
+                            break;
+                        }
                     if (inside_any)
                         break;
                 }

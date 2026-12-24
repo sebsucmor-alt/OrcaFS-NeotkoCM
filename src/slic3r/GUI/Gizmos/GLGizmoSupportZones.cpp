@@ -30,6 +30,7 @@
 #include <imgui/imgui.h>
 
 #include <GL/glew.h>
+#include <tbb/parallel_for.h>
 
 #include <algorithm>
 #include <array>
@@ -175,8 +176,7 @@ void GLGizmoSupportZones::data_changed(bool /*is_serializing*/)
     // Fires on selection changes and on volume rebuilds. Everything cached off the model is
     // invalidated here and rebuilt lazily, never per frame.
     m_zones_dirty       = true;
-    m_raycaster.reset();
-    m_raycaster_obj_idx = -1;
+    park_raycaster();
     m_hover_model_facet = m_target_model_facet = -1;
     m_overhang_model_dirty = true;
     m_candidates.clear();
@@ -337,6 +337,56 @@ void GLGizmoSupportZones::rebuild_zone_rows()
 // Pick #1 — the surface to hold up
 // -----------------------------------------------------------------------------
 
+void GLGizmoSupportZones::park_raycaster()
+{
+    if (m_raycaster)
+        m_raycaster_parked = std::move(m_raycaster);
+    m_raycaster.reset();
+    m_raycaster_obj_idx = -1;
+}
+
+// NEOTKO_SUPPORTZONES_TAG 24dic — UNIR LO PINTADO, POR TROZOS.
+//
+// 🚨 Clipper se atraganta con miles de triángulos sueltos: el coste crece con el cuadrado. Medido:
+// 50.000 triángulos de un pincel = 0,92 s, y se hacía varias veces por trazo.
+// 🔑 Se ordenan por cuadros en planta, se une cada puñado de 400 en paralelo y luego se juntan de dos
+// en dos. La misma cuenta baja a 0,017 s y el área sale idéntica: son las mismas coordenadas enteras.
+static ExPolygons zone_union_tris(const Polygons &tris)
+{
+    constexpr size_t CHUNK = 400;
+    const size_t     N     = tris.size();
+    if (N <= 2 * CHUNK)
+        return union_ex(tris);
+    const BoundingBox bb   = get_extents(tris);
+    const double      side = std::sqrt(double(bb.size().x()) * double(bb.size().y()) * double(CHUNK) / double(N)) + 1.;
+    std::vector<std::pair<uint64_t, size_t>> order(N);
+    for (size_t i = 0; i < N; ++ i) {
+        const Point p = tris[i].points.front() - bb.min;
+        order[i] = { (uint64_t(double(p.y()) / side) << 32) | uint64_t(double(p.x()) / side), i };
+    }
+    std::sort(order.begin(), order.end());
+    std::vector<Polygons> parts((N + CHUNK - 1) / CHUNK);
+    tbb::parallel_for(size_t(0), parts.size(), [&](size_t k) {
+        Polygons q;
+        q.reserve(CHUNK);
+        for (size_t i = k * CHUNK; i < std::min(N, (k + 1) * CHUNK); ++ i)
+            q.emplace_back(tris[order[i].second]);
+        parts[k] = union_(q);
+    });
+    while (parts.size() > 1) {
+        std::vector<Polygons> next((parts.size() + 1) / 2);
+        tbb::parallel_for(size_t(0), next.size(), [&](size_t k) {
+            if (2 * k + 1 < parts.size()) {
+                polygons_append(parts[2 * k], std::move(parts[2 * k + 1]));
+                next[k] = union_(parts[2 * k]);
+            } else
+                next[k] = std::move(parts[2 * k]);
+        });
+        parts = std::move(next);
+    }
+    return union_ex(parts.front());
+}
+
 void GLGizmoSupportZones::ensure_raycaster()
 {
     const ModelObject *mo  = current_object();
@@ -353,11 +403,21 @@ void GLGizmoSupportZones::ensure_raycaster()
     if (m_raycaster && m_raycaster_obj_idx == idx)
         return;
 
-    m_mesh = mo->raw_mesh();
-    m_raycaster.reset(new MeshRaycaster(m_mesh));
+    park_raycaster();
+    SupportZones::PartsKey key = SupportZones::parts_key(*mo);
+    if (m_raycaster_parked && key == m_raycaster_key) {
+        // La pieza es la misma: `m_mesh`, normales y vecinos siguen siendo los suyos. Todo lo demás
+        // (lo pintado, los mapas) se limpia igual, aquí abajo.
+        m_raycaster = std::move(m_raycaster_parked);
+    } else {
+        m_raycaster_parked.reset();
+        m_mesh = mo->raw_mesh();
+        m_raycaster.reset(new MeshRaycaster(m_mesh));
+        m_face_normals   = its_face_normals(m_mesh.its);
+        m_face_neighbors = its_face_neighbors(m_mesh.its);
+    }
+    m_raycaster_key     = std::move(key);
     m_raycaster_obj_idx = idx;
-    m_face_normals      = its_face_normals(m_mesh.its);
-    m_face_neighbors    = its_face_neighbors(m_mesh.its);
     // 🚨 s299 — la malla es OTRA, así que el lienzo cacheado (la región, su proyección y el mapa de
     // alturas) apunta a triángulos que ya no existen. Se tira aquí, que es el único sitio por el
     // que pasa un cambio de malla.
@@ -408,8 +468,7 @@ void GLGizmoSupportZones::clear_pick()
     m_candidates.clear();
     m_hover_model.reset();
     m_target_model.reset();
-    m_raycaster.reset();
-    m_raycaster_obj_idx = -1;
+    park_raycaster();
 }
 
 void GLGizmoSupportZones::update_candidates(const Vec2d &mouse_pos)
@@ -1059,6 +1118,13 @@ bool GLGizmoSupportZones::resolve_landing_plumb(Vec3d &out_pos, bool &out_on_bed
         // Sin huella todavía (el sólido aún no se ha levantado): el punto señalado sirve igual.
         c = Vec2d(m_target_world_pos.x(), m_target_world_pos.y());
     }
+    // 24dic — en Choose, el centro de TODO lo pintado. `target_footprint_world()` se queda con la isla
+    // más grande, y por eso el pie dependía de por dónde se empezara a pintar.
+    if (m_foot_shape == FootShape::Choose) {
+        Vec2d p;
+        if (choose_foot_centre(0., p))
+            c = p;
+    }
 
     const Vec3d src(c.x(), c.y(), m_target_world_pos.z());
     const Vec3d dir(0., 0., -1.);
@@ -1446,7 +1512,7 @@ const std::vector<int> &GLGizmoSupportZones::region_for(int seed_facet) const
         tris.emplace_back(std::move(q));
     }
     if (! tris.empty())
-        m_region_area_cache = offset_ex(union_ex(tris), scaled<float>(0.002f));   // 19dic: unir primero
+        m_region_area_cache = offset_ex(zone_union_tris(tris), scaled<float>(0.002f));   // 19dic: unir primero
     return m_region_cache;
 }
 
@@ -1886,7 +1952,7 @@ ExPolygons GLGizmoSupportZones::painted_area_world() const
         if (! tris.empty())
             // 🚨 19dic — UNIR PRIMERO y engordar después. Engordar cada triángulo suelto y luego
             // unir es lo que hacía tardar minutos con los 16.000 triángulos de un clic del dinoseto.
-            out = offset_ex(union_ex(tris), scaled<float>(0.002f));
+            out = offset_ex(zone_union_tris(tris), scaled<float>(0.002f));
     }
     m_painted_area       = out;
     m_painted_area_stamp = m_stamp_stamp;
@@ -2792,6 +2858,7 @@ const GLGizmoSupportZones::HeadFoot &GLGizmoSupportZones::head_foot() const
     hf.floor_z  = floor_z;
     hf.foot_bot = foot_bot;
     Polygons head_tris, foot_tris;
+    std::vector<double> head_tri_z;
     double hz0 = std::numeric_limits<double>::max(), hz1 = std::numeric_limits<double>::lowest();
     for (int f : m_painted_list) {
         if (f < 0 || f >= int(m_mesh.its.indices.size()))
@@ -2817,6 +2884,7 @@ const GLGizmoSupportZones::HeadFoot &GLGizmoSupportZones::head_foot() const
             hz0 = std::min(hz0, z0);
             hz1 = std::max(hz1, z1);
             head_tris.emplace_back(std::move(q));
+            head_tri_z.emplace_back(z0);
         }
     }
     // El mismo micro-offset que cierra las costuras en `painted_area_world`.
@@ -2827,7 +2895,7 @@ const GLGizmoSupportZones::HeadFoot &GLGizmoSupportZones::head_foot() const
         ExPolygons out;
         if (tris.empty())
             return out;
-        out = offset_ex(union_ex(tris), scaled<float>(0.002f));   // 19dic: unir primero
+        out = offset_ex(zone_union_tris(tris), scaled<float>(0.002f));   // 19dic: unir primero
         // Con el filtro de voladizo quedan migas de uno o dos triángulos sueltos (medido en la
         // tabla: 4-12 islas de menos de 1 mm²). Un prisma por miga no sujeta nada y ensucia el
         // corte: fuera.
@@ -2837,6 +2905,28 @@ const GLGizmoSupportZones::HeadFoot &GLGizmoSupportZones::head_foot() const
         return out;
     };
     hf.head = to_area(head_tris);
+    // 24dic — a qué altura empieza cada isla. El motor lleva cada una por su cuenta al tocón, así que
+    // la ruta tiene que salir de cada una y no del centro de todas.
+    hf.head_z.assign(hf.head.size(), std::numeric_limits<double>::max());
+    if (hf.head.size() == 1)
+        hf.head_z[0] = hz0;
+    else if (! hf.head.empty()) {
+        std::vector<BoundingBox> bbs;
+        bbs.reserve(hf.head.size());
+        for (const ExPolygon &ep : hf.head)
+            bbs.emplace_back(get_extents(ep));
+        for (size_t i = 0; i < head_tris.size(); ++ i) {
+            const Points &t = head_tris[i].points;
+            const Point   c((t[0].x() + t[1].x() + t[2].x()) / 3, (t[0].y() + t[1].y() + t[2].y()) / 3);
+            for (size_t k = 0; k < hf.head.size(); ++ k)
+                if (head_tri_z[i] < hf.head_z[k] && bbs[k].contains(c) && hf.head[k].contains(c)) {
+                    hf.head_z[k] = head_tri_z[i];
+                    break;
+                }
+        }
+    }
+    for (double &z : hf.head_z)
+        z = (z == std::numeric_limits<double>::max()) ? hz0 : std::max(z, floor_z);
     hf.foot = to_area(foot_tris);
     if (! hf.head.empty()) {
         hf.head_bot = std::max(hz0, floor_z);
@@ -2933,7 +3023,16 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
     indexed_triangle_set its;
     double roof_lo = 1e9, roof_hi = -1e9;
     int    n_terraces = 0;
-    if (m_foot_shape == FootShape::Choose && ! hf.head.empty()) {
+    HeadMeshCache &hc = m_head_mesh_cache;
+    const bool head_same = hc.stamp == m_stamp_stamp && hc.trafo.isApprox(m_world_trafo) && hc.bot == head_bot
+                        && hc.top == head_top && hc.floor == hf.floor_z && hc.shrink == m_footprint_shrink_mm
+                        && hc.tip == m_choose_tip_mm;
+    if (choose_mode && ! hf.head.empty() && head_same) {
+        its        = hc.its;
+        roof_lo    = hc.roof_lo;
+        roof_hi    = hc.roof_hi;
+        n_terraces = hc.n_terraces;
+    } else if (m_foot_shape == FootShape::Choose && ! hf.head.empty()) {
         // NEOTKO_SUPPORTZONES_TAG s344 — CHOOSE: LA CABEZA EN TERRAZAS.
         //
         // 🔑 El fallo del pincel grande (log del 27-nov: `desnivel 0.00`, techo único a 131 mm)
@@ -2984,7 +3083,7 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
                 continue;
             // s344b — 0.8 mm hacia fuera de serie: la parte de abajo de una punta vista desde
             // arriba es una astilla que no se puede extruir. Encima va el mando `head` como siempre.
-            ExPolygons area = offset_ex(union_ex(band), scaled<float>(0.5f * std::max(0.2f, m_choose_tip_mm)));   // 19dic: unir primero
+            ExPolygons area = offset_ex(zone_union_tris(band), scaled<float>(0.5f * std::max(0.2f, m_choose_tip_mm)));   // 19dic: unir primero
             if (std::abs(e) > 1e-6)
                 area = offset_ex(area, scaled<float>(- e), ClipperLib::jtRound);
             area = expolygons_simplify(area, scaled<double>(0.05));
@@ -3017,6 +3116,11 @@ bool GLGizmoSupportZones::build_block_tree_mesh(TriangleMesh &out_world) const
         }
         if (its.indices.empty())
             return false;
+        hc.stamp = m_stamp_stamp;  hc.trafo = m_world_trafo;
+        hc.bot   = head_bot;       hc.top   = head_top;      hc.floor = hf.floor_z;
+        hc.shrink = m_footprint_shrink_mm;  hc.tip = m_choose_tip_mm;
+        hc.its   = its;
+        hc.roof_lo = roof_lo;  hc.roof_hi = roof_hi;  hc.n_terraces = n_terraces;
     } else if (! head.empty())
         zone_extrude_prism(head, head_bot, head_top, its);
     if (! hf.head.empty() && its.indices.empty())
@@ -3551,17 +3655,81 @@ double GLGizmoSupportZones::reach_radius_mm(double z_landing) const
     // 🚨 Y la altura que cuenta es donde EMPIEZA la inclinación, no donde pinchaste: el sólido es
     // vertical desde el techo hasta el punto más bajo del parche (build_pillar_mesh). Medir desde
     // el clic regalaría un presupuesto que el tramo inclinado no tiene.
-    const double h = lean_top_z() - z_landing;
+    // 24dic — con tocones hay que llegar a su TAPA, no a la cama: el tocón se planta recto. Sin esto el
+    // panel decía «llega» en el límite mientras la ruta salía en rojo.
+    const double h = lean_top_z() - z_landing - (block_tree_mode() ? STUMP_HEIGHT_MM : 0.);
     if (h <= 0.)
         return 0.;
     constexpr double deg2rad = 0.01745329251994329576923690768489;
     return h * std::tan(m_lean_angle_deg * deg2rad);
 }
 
+double GLGizmoSupportZones::choose_worst_slack_mm(const Vec2d &foot, double z_foot) const
+{
+    const HeadFoot &hf = head_foot();
+    const double    t  = std::tan(Geometry::deg2rad(std::clamp(double(m_lean_angle_deg), 0., SupportZones::SUPPORT_ZONE_MAX_LEAN_DEG)));
+    double          worst = std::numeric_limits<double>::max();
+    for (size_t k = 0; k < hf.head.size(); ++ k) {
+        const Point  cp = hf.head[k].contour.centroid();
+        const Vec2d  c(unscaled<double>(cp.x()), unscaled<double>(cp.y()));
+        const double z  = k < hf.head_z.size() ? hf.head_z[k] : hf.head_bot;
+        worst = std::min(worst, std::max(0., z - z_foot - STUMP_HEIGHT_MM) * t - (foot - c).norm());
+    }
+    return worst;
+}
+
+bool GLGizmoSupportZones::choose_foot_centre(double z_foot, Vec2d &out) const
+{
+    // 🚨 De `painted_area_world()` y no de `head_foot()`: aquél depende del pie (el suelo sale de los
+    // tocones) y esto se llama justo para decidir dónde va el pie.
+    const ExPolygons area = painted_area_world();
+    Vec2d  acc = Vec2d::Zero();
+    double w   = 0.;
+    for (const ExPolygon &ep : area) {
+        const double a  = std::abs(unscaled<double>(unscaled<double>(ep.area())));
+        const Point  cp = ep.contour.centroid();
+        acc += a * Vec2d(unscaled<double>(cp.x()), unscaled<double>(cp.y()));
+        w   += a;
+    }
+    if (w <= 0.)
+        return false;
+    out = acc / w;
+    if (! m_has_landing || area.size() < 2)
+        return true;
+    double best = choose_worst_slack_mm(out, z_foot);
+    if (best >= 0. || best == std::numeric_limits<double>::max())
+        return true;
+    // Desde el centro no llegan todas: un paso cada vez más corto hacia la que peor lo tiene.
+    const HeadFoot &hf = head_foot();
+    const double    t  = std::tan(Geometry::deg2rad(std::clamp(double(m_lean_angle_deg), 0., SupportZones::SUPPORT_ZONE_MAX_LEAN_DEG)));
+    Vec2d p = out;
+    for (int it = 1; it <= 120 && best < 0.; ++ it) {
+        Vec2d  worst_c = p;
+        double low = std::numeric_limits<double>::max();
+        for (size_t k = 0; k < hf.head.size(); ++ k) {
+            const Point  cp = hf.head[k].contour.centroid();
+            const Vec2d  c(unscaled<double>(cp.x()), unscaled<double>(cp.y()));
+            const double z  = k < hf.head_z.size() ? hf.head_z[k] : hf.head_bot;
+            const double s  = std::max(0., z - z_foot - STUMP_HEIGHT_MM) * t - (p - c).norm();
+            if (s < low) { low = s; worst_c = c; }
+        }
+        p += (worst_c - p) / double(it + 1);
+        const double now = choose_worst_slack_mm(p, z_foot);
+        if (now > best) { best = now; out = p; }
+    }
+    return true;
+}
+
 double GLGizmoSupportZones::landing_offset_mm() const
 {
     if (! m_has_target || ! m_has_landing)
         return 0.;
+    // Choose: la isla que peor lo tiene, dicha en la misma escala que `reach_radius_mm()`. Así el
+    // número, el color del disco y la ruta no se contradicen.
+    if (m_foot_shape == FootShape::Choose && ! head_foot().head.empty()) {
+        const double z = m_landing_world_pos.z();
+        return std::max(0., reach_radius_mm(z) - choose_worst_slack_mm(Vec2d(m_landing_world_pos.x(), m_landing_world_pos.y()), z));
+    }
     const std::vector<Vec2d> foot = target_footprint_world();
     if (foot.empty())
         return 0.;
@@ -3583,6 +3751,8 @@ bool GLGizmoSupportZones::landing_out_of_reach() const
     // ⚠️ Es un aviso, no un veto: el motor recorta a `d_max` por capa y la isla que no llegue se
     // dice en `wavesupport.log` con su capa y su área («esta raíz no da para todo»). Aquí sólo se
     // adelanta antes de crear nada.
+    if (m_foot_shape == FootShape::Choose && m_extra_stumps.empty())
+        return choose_worst_slack_mm(Vec2d(m_landing_world_pos.x(), m_landing_world_pos.y()), m_landing_world_pos.z()) < -1e-6;
     if (block_tree_mode()) {
         const std::vector<Vec2d> foot = target_footprint_world();
         if (foot.empty())
@@ -3603,6 +3773,16 @@ void GLGizmoSupportZones::bring_landing_into_reach()
 {
     if (! landing_out_of_reach())
         return;
+    if (m_foot_shape == FootShape::Choose) {
+        Vec2d p;
+        if (choose_foot_centre(m_landing_world_pos.z(), p)) {
+            m_landing_world_pos.x() = p.x();
+            m_landing_world_pos.y() = p.y();
+            m_preview_dirty = m_footprint_model_dirty = true;
+            m_parent.set_as_dirty();
+        }
+        return;
+    }
     const std::vector<Vec2d> foot = target_footprint_world();
     if (foot.empty())
         return;
@@ -3763,6 +3943,10 @@ void GLGizmoSupportZones::update_reach_model()
 void GLGizmoSupportZones::render_reach()
 {
     if (! m_has_target)
+        return;
+    // 24dic — el disco dice hasta dónde llega UNA isla. Con varias pintadas estaría centrado en una y
+    // mentiría sobre las demás: ahí contesta la ruta, que sale de cada una y se pone roja si no llega.
+    if (m_foot_shape == FootShape::Choose && head_foot().head.size() > 1)
         return;
     // Rebuilt only when the geometry it describes actually moved.
     const double z = m_has_landing ? m_landing_world_pos.z() : 0.;
@@ -4045,10 +4229,21 @@ bool GLGizmoSupportZones::compute_route(std::vector<Vec3f> &ok_pts, std::vector<
     if (! hf.ok || hf.head.empty())
         return false;
 
-    // Cada isla de la cabeza a su tocón más cercano, y por tocón el centroide ponderado por área.
+    // Las ramas: de dónde sale cada una, a qué altura y a qué tocón va.
+    //   · Choose (24dic): cada ISLA viaja por su cuenta, como en el motor (`support_trunk_step`). Con
+    //     un tocón, una rama por isla. Con varios, cada isla al más cercano; y el tocón al que no le
+    //     toque ninguna recibe la suya desde el centro, porque el motor baja una pata a cada uno.
+    //   · Las zonas viejas: el centro ponderado de lo que le cae más cerca a cada tocón, como siempre.
+    struct Branch { Vec2d c; double z; size_t stump; };
+    std::vector<Branch> branches;
+    const bool          by_island = m_foot_shape == FootShape::Choose;
     std::vector<Vec2d>  acc(stumps.size(), Vec2d::Zero());
     std::vector<double> wgt(stumps.size(), 0.);
-    for (const ExPolygon &ep : hf.head) {
+    std::vector<char>   served(stumps.size(), char(0));
+    Vec2d               all_acc = Vec2d::Zero();
+    double              all_w   = 0.;
+    for (size_t k = 0; k < hf.head.size(); ++ k) {
+        const ExPolygon &ep = hf.head[k];
         const double a = std::abs(unscaled<double>(unscaled<double>(ep.area())));
         if (a <= 0.)
             continue;
@@ -4060,25 +4255,29 @@ bool GLGizmoSupportZones::compute_route(std::vector<Vec3f> &ok_pts, std::vector<
             const double d = (Vec2d(stumps[i].p.x(), stumps[i].p.y()) - c).squaredNorm();
             if (d < bd) { bd = d; best = i; }
         }
-        // s344f — Choose baja en PATAS: toda la cabeza va a TODOS los tocones, como en el motor.
-        if (m_foot_shape == FootShape::Choose) {
-            for (size_t i = 0; i < stumps.size(); ++ i) {
-                acc[i] += a * c;
-                wgt[i] += a;
-            }
-            continue;
+        all_acc += a * c;
+        all_w   += a;
+        if (by_island) {
+            branches.push_back({ c, k < hf.head_z.size() ? hf.head_z[k] : hf.head_bot, best });
+            served[best] = char(1);
+        } else {
+            acc[best] += a * c;
+            wgt[best] += a;
         }
-        acc[best] += a * c;
-        wgt[best] += a;
+    }
+    for (size_t i = 0; i < stumps.size(); ++ i) {
+        if (! by_island && wgt[i] > 0.)
+            branches.push_back({ Vec2d(acc[i] / wgt[i]), hf.head_bot, i });
+        else if (by_island && served[i] == 0 && all_w > 0.)
+            branches.push_back({ Vec2d(all_acc / all_w), hf.head_bot, i });
     }
 
     const double t = std::tan(Geometry::deg2rad(std::clamp(double(m_lean_angle_deg), 0., SupportZones::SUPPORT_ZONE_MAX_LEAN_DEG)));
-    for (size_t i = 0; i < stumps.size(); ++ i) {
-        if (wgt[i] <= 0.)
-            continue;
-        const Vec2d  c     = acc[i] / wgt[i];
+    for (const Branch &br : branches) {
+        const size_t i     = br.stump;
+        const Vec2d  c     = br.c;
         const Vec2d  s     = Vec2d(stumps[i].p.x(), stumps[i].p.y());
-        const double z_top = hf.head_bot - choose_body_drop_mm();   // s344e: bajo el cono
+        const double z_top = br.z - choose_body_drop_mm();   // s344e: bajo el cono
         const double z_stp = stumps[i].p.z() + STUMP_HEIGHT_MM;
         const double dist  = (s - c).norm();
         const double drop  = (t > 1e-6) ? dist / t : std::numeric_limits<double>::max();
@@ -6685,6 +6884,12 @@ void GLGizmoSupportZones::render_zone_cards()
         ImGui::PushID(z.volume_idx);
 
         const ImVec2 p = ImGui::GetCursorScreenPos();
+        // 24dic — con la lista en su caja, una zona recién duplicada quedaba fuera de la vista.
+        if (sel && m_cards_scrolled_to != z.volume_idx) {
+            m_cards_scrolled_to = z.volume_idx;
+            if (! ImGui::IsRectVisible(ImVec2(avail, card_h)))
+                ImGui::SetScrollFromPosY(p.y + 0.5f * card_h - ImGui::GetWindowPos().y, 0.5f);
+        }
         // 🚨 Los dos botones de acción se SOMETEN ANTES que la tarjeta, y no es un capricho de orden:
         // en ImGui el primero que reclama el hover se lo queda, así que sometiéndolos antes el clic
         // sobre el icono no llega también a la tarjeta de debajo. La comprobación manual de más abajo
@@ -7356,7 +7561,18 @@ void GLGizmoSupportZones::render_panel_body()
         ImGui::TextWrapped("%s", _u8L("No support zones yet. A zone is a support enforcer volume: add one from the object list, or pick a surface below.").c_str());
         ImGui::PopStyleColor();
     } else {
+        // 24dic — LA LISTA TIENE TOPE. Con diez zonas empujaba «Create the pillar» fuera de la vista y
+        // había que bajar a buscarlo en cada pilar. A partir de cuatro y media se desplaza ella sola.
+        // 🚨 La caja se cierra aquí y no dentro: `render_zone_cards()` sale antes de tiempo al pulsar
+        // sus iconos, y un `EndChild` que falta rompe el resto del panel.
+        const float card  = 3.18f * neo_u() + ImGui::GetStyle().ItemSpacing.y * 2.f;
+        const float n_vis = std::min(float(m_zones.size()), 4.5f);
+        const bool  boxed = float(m_zones.size()) > n_vis;
+        if (boxed)
+            ImGui::BeginChild("##zonecards", ImVec2(avail, card * n_vis), false);
         render_zone_cards();
+        if (boxed)
+            ImGui::EndChild();
         // ⛔ s301b — AQUÍ VIVÍAN «grab only at its roof» Y «print the whole block», Y SE HAN QUITADO.
         //
         // 🚨 Medido por el dueño en el gcode del primer build de s301: las dos son la causa de los

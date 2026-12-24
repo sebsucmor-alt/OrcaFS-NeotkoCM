@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "../../Point.hpp"
@@ -46,6 +47,7 @@ namespace Slic3r {
 
 class ModelObject;
 class ModelVolume;
+class TriangleMesh;
 
 namespace SupportZones {
 
@@ -62,6 +64,24 @@ struct LitSample
     // along it.
     Vec3f normal;
 };
+
+// NEOTKO_SUPPORTZONES_TAG 24dic — «¿es la misma pieza que la última vez?». La usan la sonda y el gizmo
+// para no volver a preparar una pieza que no ha cambiado. Retiene las mallas, así que un puntero no se
+// puede reciclar por debajo; y lleva unos vértices de muestra porque hay código que mueve una malla
+// sin cambiarla de puntero.
+struct PartsKey
+{
+    struct Part
+    {
+        std::shared_ptr<const TriangleMesh> mesh;
+        Transform3d                         trafo { Transform3d::Identity() };
+        size_t                              n_tris { 0 };
+        std::vector<Vec3f>                  stamp;
+    };
+    std::vector<Part> parts;
+    bool operator==(const PartsKey &o) const;
+};
+PartsKey parts_key(const ModelObject &object, const Transform3d &orient = Transform3d::Identity());
 
 struct ZoneProbe
 {
@@ -81,9 +101,10 @@ struct ZoneProbe
 // `grid_step_mm` is meant to be `support_base_pattern_spacing`; it is clamped so a huge spacing on
 // a small block still gets a few samples, and so a tiny spacing on a large block cannot explode.
 //
-// ⚠️ This builds an AABB tree over the object's parts on every call. Callers that ask per frame
-// must cache: the natural key is the object's mesh identity plus the volume transforms. Keeping
-// the cache OUT of here is deliberate — the GUI knows when the model changed, this does not.
+// 24dic — the object's parts are prepared ONCE and shared by every zone (`prepared_parts()` in the
+// .cpp, keyed by mesh identity plus transforms). It used to build the part's AABB tree on every
+// call, which froze the app for 4 s with 11 zones on a 914k-triangle part. The zone's own small
+// tree is still built per call, so this is cheap per zone but still not meant for every frame.
 // 🚨 s343 — `orient` es la ORIENTACIÓN de la instancia (su matriz sin la traslación). Sin ella la
 // sonda miraba «hacia abajo» en el espacio del OBJETO: con una pieza girada 90° (la tabla de surf
 // de canto) el abajo del mapa era un costado. Las muestras salen ya orientadas; quien dibuja sólo

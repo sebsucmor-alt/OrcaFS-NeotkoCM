@@ -24,8 +24,8 @@ notes for the full feature set).
   walls tracing what rests on top, in assemblies and in single parts.
 - **NozzleAutoTune: mix nozzle sizes on the U1.** Pick 0.2 on one head in the sidebar, choose *Use as
   virtual nozzle*, and every path of that head follows the real nozzle by itself. The printer keeps 0.4.
-- **Support Zones improved.** Square is simpler (no more *cut*), and painted supports grow as one trunk
-  from what you paint down to the stump, with no gap and no plate under the head.
+- **Support Zones improved, and no longer slow.** Creating a pillar on a 914,000 triangle model went from 4 seconds
+  to 0.05. Every tip you paint finds its own way to the stump, and Square is simpler (no more *cut*).
 - **Clean edges in Clay and Surface Effects.** No more broken pixels on raised letters, engraved shapes and
   textures: straight sides are straight and round dots are round.
 - **Recipes, bump zones and stickers survive too.** Cut, Split, booleans, Effects, Simplify and repairs keep
@@ -246,24 +246,34 @@ It is clearly more stable now. Still room to improve, see the end of this sectio
 
 **Painting (Choose)**
 
-- **Supports grow as one trunk.** From the first painted contact down to the stump, every layer is the
-  one above moved toward the stump at your lean angle, plus the new contacts at that height. Tips painted
-  at different heights join on the way down. No gap under the head, no plate, no hourglass waist.
+- **Every tip reaches the stump.** Each patch you paint travels on its own at your lean angle, and they join when
+  they meet. Tips that were far apart could be left floating before. No gap under the head, no plate.
+- **The column closes while it travels**, so a support that leans far uses less filament. With the stump
+  straight below it uses a little more than before. Thin branches grow to about 3 mm where there is room.
+- **A wall in the way?** The column slides down next to it to the bed instead of ending in the air.
+- **The stump starts in the centre of everything you painted**, wherever you began.
+
+![Three cases, before and in 2.5.2: two tips that reach one stump, a leaning column that uses less filament, and a column that slides down a wall to the bed](docs/images/SupportZones-252-trunk.webp)
+
 - **Assemblies:** the brush skips faces that rest on (or sit inside) another part, so no more supports
   inside the model.
 - **One pillar per island:** new button under *Create the pillar*. Every separate painted patch gets its
   own pillar straight down, as its own zone, so you can lean it or move it later with *Move it again*.
 - **Choosing *Landing* over an older zone** no longer selects it (you used to lose what you painted).
-- **Much faster after painting dense meshes.** One click with a 40 px brush can mark 16,000 triangles
-  on a detailed model; that used to freeze the panel for minutes.
+
+**Speed and panel**
+
+- **No more freezes on dense models.** Measured on 914,000 triangles: opening the tool with 10 zones went from 1.9
+  seconds to 0.013, duplicating a zone from 2.95 to 0.013, creating a pillar from 4.0 to 0.05.
+- **The list of zones has a fixed height**, so many zones no longer push the buttons off the screen.
+- *Catches nothing* no longer shows up on zones that do catch something.
 
 **Tips and known limits**
 
-- On very dense meshes, **paint click by click** instead of dragging. Each click can grab thousands of
-  triangles.
-- The centre of the trunk depends a bit on where you start painting.
-- Speed can still improve, and *Square* grows in width and length at once (separate width/length would
-  give more control).
+- **Choose zones you saved in an earlier version will print with the new shape.** Slice and look before you
+  print them. Square zones and automatic supports come out the same as before.
+- Tested by slicing 30 difficult cases. This new shape has not been printed yet.
+- *Square* grows in width and length at once (separate width/length would give more control).
 
 ---
 

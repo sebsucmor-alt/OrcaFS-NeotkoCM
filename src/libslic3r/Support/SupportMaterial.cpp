@@ -2868,6 +2868,10 @@ static constexpr double SUPPORT_CORRIDOR_K = SupportZones::SUPPORT_CORRIDOR_K;
 // repisas que nadie pidió.
 static constexpr int ZONE_LANDING_LAYERS = 3;
 
+// NEOTKO_SUPPORTZONES_TAG 24dic — el radio al que engorda una rama fina del tronco, en anchos de línea.
+// 3,5 líneas de 0,42 son 1,5 mm: una rama de 3 mm, que se imprime con un par de vueltas y aguanta 45°.
+static constexpr double TRUNK_BODY_LINES = 3.5;
+
 // Area-weighted centroid of a polygon set, in scaled coordinates.
 // ⚠️ §4.2: a single global centroid lies as soon as the corridor forks. For F0 (one block, one
 // corridor) it is enough; from F2 on, connected components have to be paired up first.
@@ -2948,6 +2952,117 @@ static Polygons support_stump_cell(const std::vector<Vec2d> &centres, size_t i, 
         cell = intersection(cell, Polygons{ half });
     }
     return cell;
+}
+
+// NEOTKO_SUPPORTZONES_TAG 24dic — UN PASO DEL TRONCO (zonas Choose), de una capa a la de debajo.
+// docs/WIP/SUPPORT_ZONES_PALOS/01_ESTUDIO.md §2.
+//
+// Lo que había movía TODO el trozo con un solo centroide y sólo cerraba con lo que sobraba del
+// presupuesto. Medido laminando: dos puntas a 16 mm con un pie en medio no se juntaban nunca (el
+// centroide ya estaba encima del tocón) y una se moría de hambre a media altura; y con el pie a
+// 30 mm una losa bajaba entera, 4,7 veces más material.
+//
+// 🔑 La regla ahora es por PUNTO, no por trozo: cada punto del contorno avanza hacia el tocón como
+// mucho `d_max`, y se para al llegar a él. Con eso, sin casos especiales:
+//   · cada isla viaja por su cuenta y se funden al encontrarse;
+//   · una cara ancha se cierra MIENTRAS viaja;
+//   · la capa de arriba siempre queda a `d_max` o menos de la de abajo: es la inclinación pedida.
+//
+// Dos garantías encima, que son las que hacen que el laminado sea bueno:
+//   1. CUERPO: una isla fina engorda poco a poco hasta `body_r`. Una punta de pelo no baja como un
+//      hilo, y no puede morirse de hambre.
+//   2. NADA SE QUEDA SIN SUELO: si al moverse choca con la pieza (`solid`), el trozo de arriba
+//      que se quedaría sin apoyo baja a plomo en vez de desaparecer.
+static Polygons support_trunk_step(const Polygons &above, const Vec2d &stump_c, const Polygons &stump,
+                                   const Polygons &solid, const Polygons &solid_gap, double d_max, double body_r)
+{
+    // 🚨 Dos contornos de la pieza, y no son intercambiables:
+    //   · `solid`: la pieza tal cual. Es lo único que corta la columna.
+    //   · `solid_gap`: con su separación. Es lo que se le quitará AL IMPRIMIR, y aquí sólo sirve para
+    //     medir cuánta rama va a quedar de verdad. Cortar con éste borraba el soporte entero en una
+    //     pared casi vertical, donde el contacto nace dentro de la propia separación.
+    if (above.empty())
+        return {};
+    // El radio del tocón: dentro de él no hay a dónde ir.
+    const double stump_r = std::sqrt(std::abs(area(stump)) / PI);
+    const double seg_max = scaled<double>(1.);   // un lado largo se trocea: el movimiento no es lineal
+    auto step_ring = [&](const Polygon &ring) {
+        Polygon out;
+        out.points.reserve(ring.points.size() * 2);
+        for (size_t i = 0; i < ring.points.size(); ++ i) {
+            const Vec2d  a = ring.points[i].cast<double>();
+            const Vec2d  b = ring.points[(i + 1) % ring.points.size()].cast<double>();
+            const int    n = std::max(1, int(std::ceil((b - a).norm() / seg_max)));
+            for (int k = 0; k < n; ++ k) {
+                const Vec2d  p  = a + (b - a) * (double(k) / double(n));
+                const Vec2d  q  = p - stump_c;
+                const double rr = q.norm();
+                const Vec2d  m  = (rr <= stump_r) ? p : Vec2d(stump_c + q * (std::max(stump_r, rr - d_max) / rr));
+                out.points.emplace_back(coord_t(std::lround(m.x())), coord_t(std::lround(m.y())));
+            }
+        }
+        return out;
+    };
+
+    Polygons moved;
+    for (const ExPolygon &isl : union_ex(above)) {
+        polygons_append(moved, Polygons{ step_ring(isl.contour) });
+        for (const Polygon &h : isl.holes) {
+            Polygon hh = step_ring(h);
+            if (hh.size() >= 3)
+                moved.emplace_back(std::move(hh));
+        }
+    }
+    moved = union_(moved);
+    if (! solid.empty())
+        moved = diff(moved, solid);
+    auto printable = [&solid_gap](const Polygons &p) { return solid_gap.empty() ? p : diff(p, solid_gap); };
+    // El CUERPO: lo que no llega a tenerlo engorda `d_max` por capa hacia donde haya sitio. Ser más
+    // ancho que la capa de arriba nunca es un voladizo. 🔑 Se engorda DESPUÉS de recortar contra la
+    // pieza y se vuelve a recortar: con un disco centrado, una astilla pegada a una pared perdía por
+    // un lado lo que ganaba por el otro y la rama se cortaba a media altura.
+    {
+        const double body_area = PI * body_r * body_r;
+        Polygons     grown;
+        for (const ExPolygon &isl : union_ex(moved)) {
+            const Polygons self = to_polygons(isl);
+            const Polygons real = printable(self);
+            if (std::abs(area(real)) < body_area || opening(real, float(0.5 * body_r)).empty())
+                polygons_append(grown, offset(self, float(d_max)));
+        }
+        if (! grown.empty())
+            moved = union_(moved, solid.empty() ? grown : diff(grown, solid));
+    }
+    // El pie se abre al ritmo de la inclinación en cuanto se pisa (s344c), nunca de golpe.
+    if (! intersection(moved, stump).empty())
+        moved = union_(moved, intersection(stump, offset(moved, float(d_max))));
+
+    if (! solid.empty()) {
+        moved = diff(moved, solid);   // el tocón puede apoyar pegado a la pieza
+        const Polygons above_free = diff(above, solid);
+        const float    reach      = float(d_max + scaled<double>(0.02));
+        const float    half_w     = float(0.5 * body_r);
+        // 1. Lo que arriba tiene grosor imprimible tiene que tener debajo, a `d_max` o menos, algo con
+        //    grosor imprimible. Si no, ahí se baja a plomo y se vuelve a intentar en la capa siguiente.
+        //    🔑 Se mira el GROSOR y no si hay algo debajo: contra una pared la pieza se come un poco por
+        //    capa, y cada capa por separado parece apoyada hasta que ya no queda nada (con un muro en
+        //    medio moría a 5 mm de la cama; detrás de un poste se deshacía en migas).
+        Polygons lost = diff(opening(printable(above_free), half_w), offset(opening(printable(moved), half_w), reach));
+        // Sólo junto a la pieza, que es la que se come el grosor. Al aire, una esquina que se cierra
+        // también «pierde grosor» y es justo lo que se quiere: sin esto la columna no estrechaba.
+        if (! lost.empty())
+            lost = opening(intersection(lost, offset(solid_gap, float(body_r))), scaled<float>(0.05f));
+        if (! lost.empty())
+            moved = union_(moved, intersection(above_free, offset(lost, float(body_r))));
+        // 2. Y lo fino, que aún no tiene grosor, al menos tiene que tener algo.
+        Polygons orphan = opening(diff(above_free, offset(moved, reach)), scaled<float>(0.05f));
+        if (! orphan.empty())
+            moved = union_(moved, intersection(above_free, offset(orphan, float(body_r))));
+    }
+    for (Polygon &poly : moved)
+        poly.douglas_peucker(scaled<double>(0.005));
+    moved.erase(std::remove_if(moved.begin(), moved.end(), [](const Polygon &p) { return p.size() < 3; }), moved.end());
+    return moved;
 }
 
 static std::vector<CorridorShift> support_corridor_pair_components(const Polygons &corridor_above, const Polygons &corridor_here)
@@ -3348,6 +3463,9 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
 
     // Last top contact layer visited when collecting the projection of contact areas.
     int       contact_idx = int(top_contacts.size()) - 1;
+    // 24dic — la pieza en la capa actual, sin y con su separación, una vez para todas las zonas.
+    Polygons  trunk_solid, trunk_solid_gap;
+    int       trunk_solid_layer = -1;
     for (int layer_id = int(object.total_layer_count()) - 2; layer_id >= 0; -- layer_id) {
         BOOST_LOG_TRIVIAL(trace) << "Support generator - bottom_contact_layers - layer " << layer_id;
         const Layer &layer = *object.get_layer(layer_id);
@@ -3474,6 +3592,24 @@ SupportGeneratorLayersPtr PrintObjectSupportMaterial::bottom_contact_layers_and_
                     if (part.empty())
                         continue;
                     ++ n_parts;
+                    // NEOTKO_SUPPORTZONES_TAG 24dic — el tronco de Choose baja punto a punto
+                    // (`support_trunk_step`). Las zonas viejas sin patas siguen por lo de abajo,
+                    // para que lo ya guardado con Whole patch, Round o Paint salga igual que siempre.
+                    if (zones[zi].legs) {
+                        if (trunk_solid_layer != layer_id) {
+                            trunk_solid          = to_polygons(layer.lslices);
+                            trunk_solid_gap      = offset(layer.lslices, float(scale_(m_support_params.gap_xy)));
+                            trunk_solid_layer = layer_id;
+                        }
+                        const Polygons &stump  = zone_stumps[zi][si].poly;
+                        const double    r_foot = std::sqrt(std::abs(area(stump)) / PI);
+                        const double    body_r = std::min(r_foot, scaled<double>(TRUNK_BODY_LINES * m_support_params.support_material_flow.width()));
+                        part = support_trunk_step(part, centres[si], stump, trunk_solid, trunk_solid_gap, corridor_d_max, body_r);
+                        if (legs)
+                            zone_legs[zi][si] = part;
+                        polygons_append(moved, std::move(part));
+                        continue;
+                    }
                     // 🚨 El desplazamiento se mide desde el centroide del TROZO, no del acumulador
                     // entero: es la mitad que va a este tocón, y preguntarle al conjunto sería el
                     // mismo error que el §4.2 documenta para el corredor bifurcado.

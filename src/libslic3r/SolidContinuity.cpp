@@ -59,12 +59,12 @@ ExPolygons blockers(const PrintObject &object, size_t layer_idx, bool with_mixed
             expolygons_append(out, ColorStitch::painted_footprint_in_z_range(&object, slot, z_lo, z_hi, false));
 
     if (!mo->colorstitch_stickers.empty()) {
-        const std::vector<size_t> near = ColorStitch::enumerate_stickers_in_z_range(&object, z_lo, z_hi, false);
+        const std::vector<size_t> stickers_here = ColorStitch::enumerate_stickers_in_z_range(&object, z_lo, z_hi, false);
         for (size_t i = 0; i < mo->colorstitch_stickers.size(); ++i) {
             const ColorStitchSticker &st = mo->colorstitch_stickers[i];
             if (st.hidden || st.svg_data.empty())
                 continue;
-            bool uses_layer = std::find(near.begin(), near.end(), i) != near.end();
+            bool uses_layer = std::find(stickers_here.begin(), stickers_here.end(), i) != stickers_here.end();
             // Depth recipe: every layer it reaches (it only cuts internal solid infill, never top surface).
             if (st.depth_mode && !uses_layer) {
                 const int n = int(st.colors.size());

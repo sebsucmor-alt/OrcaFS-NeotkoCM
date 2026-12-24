@@ -28,6 +28,7 @@
 #ifndef slic3r_GLGizmoSupportZones_hpp_
 #define slic3r_GLGizmoSupportZones_hpp_
 
+#include "libslic3r/Feature/SupportZones/SupportZoneProbe.hpp"
 #include "GLGizmoBase.hpp"
 #include "slic3r/GUI/GLModel.hpp"
 #include "slic3r/GUI/MeshUtils.hpp"
@@ -207,6 +208,7 @@ private:
     };
     std::vector<ZoneRow> m_zones;
     int                  m_selected_zone = -1;   // index into m_zones, -1 = none
+    int                  m_cards_scrolled_to = -1;   // 24dic: la lista salta a la elegida UNA vez, al cambiar
     // Selección diferida por índice de VOLUMEN, para cuando se pide antes de que la fila exista
     // (duplicar crea el volumen y la lista se reconstruye después). -1 = nada pendiente.
     int                  m_select_volume_idx_pending = -1;
@@ -230,6 +232,12 @@ private:
     // world transform is refreshed every call and the mesh/tree only when the object changes.
     std::unique_ptr<MeshRaycaster> m_raycaster;
     int                            m_raycaster_obj_idx = -1;
+    // 24dic — el árbol de la pieza, aparcado al soltar el gesto. Crear o editar una zona no cambia la
+    // pieza, y levantarlo otra vez eran 0,2 s con 900.000 triángulos. `ensure_raycaster()` lo recupera
+    // si `m_raycaster_key` dice que sigue siendo la misma.
+    std::unique_ptr<MeshRaycaster> m_raycaster_parked;
+    SupportZones::PartsKey         m_raycaster_key;
+    void                           park_raycaster();
     Transform3d                    m_world_trafo { Transform3d::Identity() };
     TriangleMesh                   m_mesh;
     std::vector<Vec3f>             m_face_normals;
@@ -756,6 +764,7 @@ private:
         double     foot_bot  { 0. };
         double     foot_top  { 0. };
         double     floor_z   { 0. };      // -inf si no hay tocones
+        std::vector<double> head_z;       // 24dic: lo más bajo de cada isla de `head`, para la ruta
     };
     const HeadFoot &head_foot() const;
     mutable HeadFoot    m_hf_cache;
@@ -763,6 +772,18 @@ private:
     mutable Transform3d m_hf_trafo  { Transform3d::Identity() };
     mutable double      m_hf_floor  { 0. };
     mutable double      m_hf_fbot   { 0. };
+    // 24dic — las terrazas de la cabeza ya levantadas. Mover el pie no las cambia, y rehacerlas en
+    // cada movimiento del ratón era lo que hacía que arrastrar el apoyo fuera a tirones.
+    struct HeadMeshCache {
+        size_t               stamp { size_t(-1) };
+        Transform3d          trafo { Transform3d::Identity() };
+        double               bot { 0. }, top { 0. }, floor { 0. };
+        float                shrink { 0.f }, tip { 0.f };
+        indexed_triangle_set its;
+        double               roof_lo { 0. }, roof_hi { 0. };
+        int                  n_terraces { 0 };
+    };
+    mutable HeadMeshCache m_head_mesh_cache;
     // Los ADICIONALES. El primario es `m_landing_world_pos` / `m_landing_on_bed`, que ya existen,
     // ya se siembran a plomo (`resolve_landing_plumb`, s300g) y ya se guardan en el gesto.
     std::vector<StumpSpot> m_extra_stumps;
@@ -792,6 +813,12 @@ private:
     bool   landing_out_of_reach() const;
     // How far the current landing sits from straight below the target, in mm.
     double landing_offset_mm() const;
+    // 24dic — Choose: cada isla pintada viaja por su cuenta, así que «¿llega?» se pregunta por isla y a
+    // su altura. `choose_worst_slack_mm` es lo que le SOBRA de alcance a la que peor lo tiene (negativo:
+    // no llega). `choose_foot_centre` es dónde plantar el pie: el centro de todo lo pintado, y si ahí
+    // no llegan todas, el sitio que mejor reparte.
+    double choose_worst_slack_mm(const Vec2d &foot, double z_foot) const;
+    bool   choose_foot_centre(double z_foot, Vec2d &out) const;
     // Where the lean starts: the LOWEST point of the picked patch. Above it the pillar is vertical
     // (it has to wrap a patch that spans height), so that is the only stretch the corridor has to
     // walk sideways in, and the only height the reach may be measured over.

@@ -75,7 +75,7 @@
     <ul class="badges">
       <li class="badge badge--gate">Libre Mode</li>
       <li class="badge badge--free">printed in 2.4.4 and 2.4.5</li>
-      <li class="badge badge--wip">rebuilt in 2.5.1, tested by slicing</li>
+      <li class="badge badge--wip">rebuilt in 2.5.1 and 2.5.2, tested by slicing</li>
             <li class="badge badge--ver badge--plain">since 2.4.4</li>
     </ul>
 
@@ -143,7 +143,14 @@
     </table>
     </div>
 
-    <p>Each tip gets its own roof at its own height, and tips painted at different heights join on the way down into <b>one trunk</b>. The first stump is planted for you, plumb under what you painted, and one is nearly always enough. With several it comes down as <b>legs</b>, one for each stump, like a tripod.</p>
+    <p>Each tip gets its own roof at its own height, travels to the stump on its own and joins the others when they meet, into <b>one trunk</b>. The first stump is planted for you, under the centre of everything you painted, and one is nearly always enough. With several it comes down as <b>legs</b>, one for each stump, like a tripod.</p>
+
+    <p>The column closes while it travels, so leaning far costs less filament. If a wall is in the way, it slides down next to it to the bed.</p>
+
+    <figure>
+      <img src="../images/SupportZones-252-trunk.webp" width="1560" height="740" loading="lazy" alt="Three cases, before and in 2.5.2: two tips that reach one stump, a leaning column that uses less filament, and a column that slides down a wall to the bed">
+      <figcaption>The same three cases before and in 2.5.2, cut from the sliced G-code.</figcaption>
+    </figure>
 
     <p>In an assembly the brush skips the faces that rest on another part.</p>
 
@@ -263,9 +270,8 @@
     <h3 id="zoneslimits" data-short="Limits">What to know before you use it</h3>
 
     <ul>
-      <li>It was printed in 2.4.4 and 2.4.5. The shape was rebuilt in 2.5.1 and 2.5.2, and that part is tested by slicing.</li>
-      <li>On very dense meshes, paint click by click instead of dragging. Each click can take thousands of triangles.</li>
-      <li>The centre of the trunk depends a little on where you start painting.</li>
+      <li>It was printed in 2.4.4 and 2.4.5. The shape was rebuilt in 2.5.1 and 2.5.2. That part is tested by slicing and has not been printed yet.</li>
+      <li>Choose zones saved before 2.5.2 print with the new shape of the trunk. Slice and look before you print them.</li>
       <li>Square grows in width and length at once.</li>
       <li>A stump too far for the lean is not reached. The tool says so: bring it closer, or raise the lean.</li>
       <li>Zones made before 2.5.1 with Whole patch, Round or Paint still open and print.</li>

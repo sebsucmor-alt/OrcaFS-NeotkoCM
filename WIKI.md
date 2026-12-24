@@ -2573,7 +2573,13 @@ Brush over the tips with a circle on screen. **What lights up yellow is what a c
 | **stump** | How wide each foot is where it stands. |
 | **One pillar per island** | Every separate patch you painted gets its own pillar, as its own zone, so you can lean it or move it later. |
 
-Each tip gets its own roof at its own height, and tips painted at different heights join on the way down into **one trunk**. The first stump is planted for you, plumb under what you painted, and one is nearly always enough. With several it comes down as **legs**, one for each stump, like a tripod.
+Each tip gets its own roof at its own height, travels to the stump on its own and joins the others when they meet, into **one trunk**. The first stump is planted for you, under the centre of everything you painted, and one is nearly always enough. With several it comes down as **legs**, one for each stump, like a tripod.
+
+The column closes while it travels, so leaning far costs less filament. If a wall is in the way, it slides down next to it to the bed.
+
+![Three cases, before and in 2.5.2: two tips that reach one stump, a leaning column that uses less filament, and a column that slides down a wall to the bed](docs/images/SupportZones-252-trunk.webp)
+
+*The same three cases before and in 2.5.2, cut from the sliced G-code.*
 
 In an assembly the brush skips the faces that rest on another part.
 
@@ -2641,9 +2647,8 @@ A pillar is one column that goes where you put it, and the head prints it in one
 
 ### What to know before you use it
 
-- It was printed in 2.4.4 and 2.4.5. The shape was rebuilt in 2.5.1 and 2.5.2, and that part is tested by slicing.
-- On very dense meshes, paint click by click instead of dragging. Each click can take thousands of triangles.
-- The centre of the trunk depends a little on where you start painting.
+- It was printed in 2.4.4 and 2.4.5. The shape was rebuilt in 2.5.1 and 2.5.2. That part is tested by slicing and has not been printed yet.
+- Choose zones saved before 2.5.2 print with the new shape of the trunk. Slice and look before you print them.
 - Square grows in width and length at once.
 - A stump too far for the lean is not reached. The tool says so: bring it closer, or raise the lean.
 - Zones made before 2.5.1 with Whole patch, Round or Paint still open and print.
