@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The map — Neotko for Snapmaker Orca</title>
+<title>The map — NeotkoCM for Snapmaker Orca</title>
 <meta name="description" content="Every feature on one page: which gate it needs, how finished it actually is, which version it landed in, and where the control lives.">
 <link rel="stylesheet" href="assets/tour.css">
 <style>
@@ -21,8 +21,7 @@
     backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
     border: 1px solid var(--rule); border-radius: var(--radius);
   }
-  .filters__lbl { font-family: var(--mono); font-size: .64rem; letter-spacing: .11em;
-                  text-transform: uppercase; color: var(--ink-faint); margin-right: .2rem; }
+  .filters__lbl { font-size: .84rem; color: var(--ink-faint); margin-right: .2rem; }
   .filters input[type="search"] {
     font: inherit; font-size: .85rem; padding: .28rem .5rem; flex: 1 1 150px; min-width: 120px;
     border: 1px solid var(--rule-firm); border-radius: var(--radius-sm);
@@ -36,38 +35,34 @@
     padding: .6rem 0; border-top: 1px solid var(--rule); margin: 0;
   }
   .timeline b { font-family: var(--mono); font-size: .8rem; color: var(--accent); }
-  .timeline span { font-size: .9rem; line-height: 1.5; }
+  .timeline span { font-size: 1rem; line-height: 1.5; }
+  .timeline span i { font-style: normal; color: var(--ink-soft); display: inline-block; width: 3.6rem; }
 
   .legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px,1fr)); gap: .6rem; margin: 1.2rem 0; }
   .legend div { border: 1px solid var(--rule); border-radius: 6px; padding: .5rem .6rem; background: var(--surface); }
   .legend p { margin: .3rem 0 0; font-size: .82rem; color: var(--ink-soft); line-height: 1.45; }
 </style>
+<!-- share -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NeotkoCM">
+<meta property="og:title" content="The map — NeotkoCM for Snapmaker Orca">
+<meta property="og:description" content="Every feature on one page: which gate it needs, how finished it actually is, which version it landed in, and where the control lives.">
+<meta property="og:url" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/map.html">
+<meta property="og:image" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/images/share/index.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /share -->
 </head>
 <body>
 
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="topbar">
-  <div class="topbar__in">
-    <a class="brand" href="index.html"><span class="brand__mark"></span>Neotko<span class="brand__sub">tour</span></a>
-    <nav class="topnav" aria-label="Sections">
-      <a href="../index.html" class="topnav__home">Home</a>
-      <a href="index.html#colour">Colour</a>
-      <a href="index.html#output">Output</a>
-      <a href="index.html#build">Build &amp; fix</a>
-      <a href="index.html#placing">Placing</a>
-      <a href="index.html#structure">Structure</a>
-      <a href="play.html">Playground</a>
-      <a href="map.html" aria-current="page">Everything</a>
-    </nav>
-    <button class="iconbtn" data-theme-toggle type="button" aria-label="Change theme">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="4.2"/>
-        <path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2M5.4 5.4l1.4 1.4M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4"/>
-      </svg>
-    </button>
-  </div>
-</header>
+<header class="hd"><div class="hd__in"><a class="hd__name" href="../index.html">NeotkoCM</a>
+<details><summary>All tools</summary><nav class="menu" aria-label="All tools"><div class="menu__in"><section><b>Colour and paint</b><a href="painter.html">ColorStitch Painter</a><a href="sandwich.html">The Sandwich</a><a href="colorstitch.html">ColorStitch</a><a href="pathblend.html">PathBlend</a><a href="stickers.html">SVG stickers</a><a href="painter.html#vector">Decals and shape mask</a><a href="optics.html">Filament TD and the gamut</a><a href="stack3d.html">The stack, in section</a></section><section><b>Cut, build and repair</b><a href="cut.html">Surface Cut</a><a href="construct.html">Align &amp; Construct</a><a href="construct.html#ac-remesh">Remesh</a><a href="primitives.html">Primitive Generator</a><a href="construct.html#keeppaint">The painting survives</a></section><section><b>Sculpt and texture</b><a href="draw.html#brush">Vector Brush</a><a href="draw.html#clay">Clay</a><a href="surface.html">Surface Effects</a><a href="relief.html">Bump mapping and ZBump</a></section><section><b>Arrange and support</b><a href="support.html#zones">Support Zones</a><a href="support.html#perobject">PerObject Support</a><a href="place.html#gravity">Gravity</a><a href="place.html#snapdrag">Snap &amp; Drag</a><a href="place.html#printorder">Print order</a><a href="libre.html">Libre Mode</a></section><section><b>Walls, layers and infill</b><a href="walls.html">Walls: NeoArachne and more</a><a href="walls.html#innerfaces">Walls on inner faces</a><a href="height.html">Precision layer height</a><a href="effects.html">Height Adaptive Effects</a><a href="libre.html#solid">Force solid continuity</a></section><section><b>Nozzles, tower and G-code</b><a href="nozzles.html">NozzleAutoTune</a><a href="tower.html">NeoTower</a><a href="extras.html#reprocessor">G-code Reprocessor</a><a href="extras.html#energy">Hotends off when done</a><a href="extras.html#bridging">Bridges and kerning</a></section><section><b>See it before you print</b><a href="realcolor.html">RealColor</a><a href="realcolor.html#photo">Photo Mode</a><a href="play-mixer.html">The Colour Mixer</a><a href="play.html">All the simulators</a></section><section><b>Reference</b><a href="map.html" aria-current="page">Feature map</a><a href="../beginners.html">Video series</a><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">Written manual</a><button class="themeb" type="button" data-theme-toggle>Light / dark</button></section></div></nav></details>
+<a class="opt" href="reel-252.html">What is new</a><a class="opt" href="play.html">Playground</a>
+<a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/releases">Download</a>
+<button class="themeb opt" type="button" data-theme-toggle>Light / dark</button></div></header>
 
 <div class="shell">
 <div class="page">
@@ -104,7 +99,7 @@
           <td><a href="sandwich.html">The Sandwich (pass stack)</a> <span class="muted">§1</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.3</td>
+          <td>1.7</td>
           <td>ColorStitch Painter › Pro. The Sandwich editor in Quality was removed in 2.4.6</td>
         </tr>
         <tr data-gate="none" data-mat="print">
@@ -118,35 +113,35 @@
           <td><a href="colorstitch.html">ColorStitch pass</a> <span class="muted">§1b</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.3</td>
-          <td>Painter › Pro › a ColorStitch pass › ADV…</td>
+          <td>1.1</td>
+          <td>Painter › Pro › a ColorStitch pass › Pattern…</td>
         </tr>
         <tr data-gate="none" data-mat="print">
           <td><a href="pathblend.html">PathBlend pass</a> <span class="muted">§1c</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.3</td>
-          <td>Painter › Pro › a PathBlend Half or Full pass › ADV…</td>
+          <td>1.1</td>
+          <td>Painter › Pro › a PathBlend Half or Full pass › Profile…</td>
         </tr>
         <tr data-gate="none" data-mat="print">
           <td><a href="colorstitch.html#field">Stripes in mm, gradients by position</a> <span class="muted">§1f</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
           <td>2.4.6</td>
-          <td>Nothing to switch on. Stripes in mm and Gradient scale are in the ColorStitch ADV… dialog</td>
+          <td>Nothing to switch on. Stripes in mm and Gradient scale are in the ColorStitch Pattern… dialog</td>
         </tr>
         <tr data-gate="none" data-mat="print">
           <td><a href="optics.html">Filament &amp; TD</a> <span class="muted">§1e</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.3</td>
+          <td>1.12</td>
           <td>Painter › Object &amp; TD</td>
         </tr>
         <tr data-gate="none" data-mat="print">
           <td><a href="optics.html#studio">Palette generators (was ColorStitch Studio)</a> <span class="muted">§1g</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.3</td>
+          <td>2.0</td>
           <td>Painter › Generator. Target + Match was removed in 2.4.6</td>
         </tr>
         <tr data-gate="none" data-mat="wip">
@@ -223,28 +218,28 @@
           <td><a href="painter.html">ColorStitch Painter</a> <span class="muted">§6</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.3, reworked 2.4.0</td>
+          <td>1.61, reworked 2.4.0</td>
           <td>Left gizmo toolbar</td>
         </tr>
         <tr data-gate="none" data-mat="beta">
           <td><a href="painter.html#mixedfilament">MixedFilament Object mode</a> <span class="muted">§6g</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--wip">beta</span></td>
-          <td>2.3.7</td>
+          <td>2.3.3</td>
           <td>Painter › Object &amp; TD › MixedFilament Object</td>
         </tr>
         <tr data-gate="none" data-mat="risk">
           <td><a href="stickers.html">Stickers (SVG)</a> <span class="muted">§6</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--risk">experimental, top and bottom since 2.4.8</span></td>
-          <td>2.3.8</td>
+          <td>2.3.4</td>
           <td>Painter › Stickers (tool + tab)</td>
         </tr>
         <tr data-gate="none" data-mat="print">
           <td><a href="construct.html">Align &amp; Construct</a> <span class="muted">§7</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.3.4, rebuilt 2.4.8</td>
+          <td>2.3, rebuilt 2.4.8</td>
           <td>Top toolbar › Align &amp; Construct</td>
         </tr>
         <tr data-gate="none" data-mat="beta">
@@ -447,7 +442,7 @@
           <td><a href="walls.html#neoarachne">NeoArachne</a> <span class="muted">§8</span></td>
           <td><span class="badge badge--gate">Libre</span></td>
           <td><span class="badge badge--free">shipped</span></td>
-          <td>2.3</td>
+          <td>1.9</td>
           <td>Quality › Wall generator › NeoArachne</td>
         </tr>
         <tr data-gate="envvar" data-mat="risk">
@@ -461,7 +456,7 @@
           <td><a href="tower.html">NeoTower</a> <span class="muted">§9</span></td>
           <td><span class="badge badge--free">auto for Sandwich</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.3</td>
+          <td>1.5</td>
           <td>Quality › Prime tower › Tower type</td>
         </tr>
         <tr data-gate="libre" data-mat="wip">
@@ -482,7 +477,7 @@
           <td><a href="height.html#alh">Precision Adaptive Layer Height</a> <span class="muted">§11</span></td>
           <td><span class="badge badge--gate">Libre</span></td>
           <td><span class="badge badge--free">shipped</span></td>
-          <td>2.3.6</td>
+          <td>2.3.5</td>
           <td>Left gizmo toolbar</td>
         </tr>
         <tr data-gate="libre" data-mat="wip">
@@ -517,7 +512,7 @@
           <td><a href="walls.html#promode">Painter Pro Mode</a> <span class="muted">§13</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.3</td>
+          <td>2.3.6</td>
           <td>Left gizmo toolbar › Color Painting › Pro Mode</td>
         </tr>
         <tr data-gate="none" data-mat="print">
@@ -555,19 +550,19 @@
           <td>2.4.4 · 2.5.1</td>
           <td>Left-side gizmo toolbar › Support Zones</td>
         </tr>
-        <tr data-gate="libre" data-mat="print">
-          <td><a href="support.html#blocktrees">Support Zones · block trees</a> <span class="muted">§24</span></td>
+        <tr data-gate="libre" data-mat="wip">
+          <td><a href="support.html#blocktrees">Support Zones · Choose, for tips and hair</a> <span class="muted">§24</span></td>
           <td><span class="badge badge--gate">Libre</span></td>
-          <td><span class="badge badge--free">print-verified</span></td>
-          <td>2.4.5</td>
-          <td>Support Zones panel › Footprint › Paint</td>
+          <td><span class="badge badge--wip">rebuilt, tested by slicing</span></td>
+          <td>2.4.5 · 2.5.1</td>
+          <td>Support Zones panel › Choose</td>
         </tr>
         <tr data-gate="libre" data-mat="wip">
-          <td><a href="support.html#footprint">Support Zones · brush and cover</a> <span class="muted">§24</span></td>
+          <td><a href="support.html#footprint">Support Zones · Square</a> <span class="muted">§24</span></td>
           <td><span class="badge badge--gate">Libre</span></td>
-          <td><span class="badge badge--wip">brush print-verified, cover print-pending</span></td>
-          <td>2.4.4</td>
-          <td>Support Zones panel › Footprint</td>
+          <td><span class="badge badge--wip">rebuilt, tested by slicing</span></td>
+          <td>2.4.4 · 2.5.1</td>
+          <td>Support Zones panel › Square</td>
         </tr>
         <tr data-gate="libre" data-mat="print">
           <td><a href="support.html#roof">Support Zones · roof filament</a> <span class="muted">§24</span></td>
@@ -615,7 +610,7 @@
           <td><a href="realcolor.html">RealColor View</a> <span class="muted">§20</span></td>
           <td><span class="badge badge--free">none</span></td>
           <td><span class="badge badge--free">shipped</span></td>
-          <td>2.4.0</td>
+          <td>2.3.3</td>
           <td>Preview › view-type dropdown › RealColor</td>
         </tr>
         <tr data-gate="none" data-mat="print">
@@ -728,30 +723,51 @@
       why this list reads the way it does.
     </p>
 
-    <ul class="timeline">
-      <li><b>2.3</b><span>The Sandwich lands: pass stacks, ColorStitch, PathBlend, the Studio, the Painter, Libre Mode, NeoArachne, NeoTower, Align &amp; Stack.</span></li>
-      <li><b>2.3.1</b><span>The wipe tower stays coherent under variable layer height. Adaptive layers × multi-tool × Sandwich becomes possible.</span></li>
-      <li><b>2.3.5</b><span>The Bump Mapping Editor, behind its double gate.</span></li>
-      <li><b>2.3.6</b><span>Precision Adaptive Layer Height: the point-based curve editor.</span></li>
-      <li><b>2.3.7</b><span>NeoWave support. MixedFilament Object mode. The first G-code Reprocessor, and the U1 toolchange cleanup.</span></li>
-      <li><b>2.3.8</b><span>Surface depth and Per color in Pro Mode. Flow, Z-offset and Avoid Wipetower in the Reprocessor. Adapt to Color and Slope Recolor.</span></li>
-      <li><b>2.3.9</b><span>PerObject Support. True Objects and Snap &amp; Drag. Typographic Spacing. Realistic shading in Prepare. NeoStitch, and the NeoWave contact layer.</span></li>
-      <li><b>2.4.0</b><span>The Painter rework: departments, zone chips, Bottom everywhere, highlight active colour, paint visible outside the gizmo, MMU coexistence. RealColor. Bridging expansion.</span></li>
-      <li><b>2.4.2</b><span>Photo Mode in Prepare.</span></li>
-      <li><b>2.4.3</b><span>Height Adaptive Effects. The Snap &amp; Drag magnet panel, and Move selection as one block.</span></li>
-      <li><b>2.4.4</b><span>Photo Mode inside the G-code viewer, with movable lights, cast shadows on the part's own face, and PNG export with the shadow in the alpha.</span></li>
-      <li><b>2.4.5</b><span>Hotends that finished their work switch off, and Extra Energy Save. The wall an overhang lands on slows down too. Support Zones get block trees and a placed foot.</span></li>
-      <li><b>2.4.6</b><span>PathBlend follows your lines on any shape. Patterns keep their size in mm. The Sandwich editor goes: a recipe lives where you paint it. The Painter panel is reorganised.</span></li>
-      <li><b>2.4.7</b><span>The previews cut the model like the slice does. Support Zones get easier painting and a cut tool. Moved onto Snapmaker Orca 2.4.0.</span></li>
-      <li><b>2.4.8</b><span>Stickers get their own tab, with multicolour SVG, gradients and the bottom face. Align &amp; Construct replaces Align &amp; Stack: extrude a face, booleans, parts. Booleans and Split keep the painting. Stacked objects can print with real layers.</span></li>
-      <li><b>2.4.9</b><span>Remesh rebuilds a broken model from voxels, grows it or hollows it, and keeps the painting. Cut keeps the painting. Shape mask with curves, Vector mode with SVG decals and their parts, and Mirror brush in the multi-material painting.</span></li>
-      <li><b>2.5.0</b><span>Vector Brush with Quill strokes and brush effects, a filament per stroke. Clay raises decals as real parts or carves them in, and Living Clay keeps them tied to the decal. Draw on surface. Primitive Generator with OpenSCAD scripts. Sticker Depth recipe and Select area. MixedFilament Depth recipe with Chamfer. Remesh keeps decals and Clay parts. Cut connectors listed. A much smoother 3D view with heavy models.</span></li>
-      <li><b>2.5.1</b><span>Support Zones rebuilt around Square and Choose: what you draw is what prints, with legs for tips and the route always in view. Surface Effects: texture, rust, smooth and colour on a zone you pick, Save as Surface Area, and painted gradients with real filaments only. Align &amp; Construct in three tabs with Quick repair and Fill inside. Moved onto Snapmaker Orca 2.4.2, with the painting kept through Cut, dovetails and mesh subdivision.</span></li>
-      <li><b>2.5.2</b><span>Surface Cut splits a model along a curve, gives each piece a flat base to print lying down and joins them with pins, clips that click or magnets. NozzleAutoTune mixes nozzle sizes on the U1. Walls on inner faces. Force solid continuity prints a solid layer as one solid. Clean edges in Clay and Surface Effects. Sandwich recipes, bump zones and stickers survive every edit too. Booleans checked with any mix of parts, and Support Zones simpler and steadier.</span></li>
-    </ul>
+    <ul class="timeline"><!-- historia-lista -->
+      <li><b>1.1</b><span><i>9 Apr</i> The first public build, on top of FullSpectrum 0.95. ColorMix (today ColorStitch) and PathBlend in one panel.</span></li>
+      <li><b>1.12</b><span><i>19 Apr</i> MultiPass and its colour planning by TD, reworked.</span></li>
+      <li><b>1.13</b><span><i>20 Apr</i> PathBlend prints its second pass right. A Libre Mode crash with the wipe tower, gone.</span></li>
+      <li><b>1.14</b><span><i>22 Apr</i> PathBlend gets a maximum height, easing and TD.</span></li>
+      <li><b>1.2</b><span><i>25 Apr</i> A new MultiPass panel, and filament matching by TD that works.</span></li>
+      <li><b>1.21</b><span><i>25 Apr</i> MultiPass passes talk to each other, so the wipe tower shrinks.</span></li>
+      <li><b>1.03</b><span><i>9 May</i> A round of bug fixes, published as still buggy.</span></li>
+      <li><b>1.5</b><span><i>16 May</i> Moved onto FullSpectrum 0.99. NeoTower appears and MultiPass prints well.</span></li>
+      <li><b>1.6</b><span><i>20 May</i> Replaced the same day by 1.61.</span></li>
+      <li><b>1.61</b><span><i>20 May</i> The first Painter: save an effect as a profile and paint it on flat faces.</span></li>
+      <li><b>1.7</b><span><i>29 May</i> Wipe order, purge control and tower volume fixed. The first Sandwich, in alpha.</span></li>
+      <li><b>1.8</b><span><i>3 Jun</i> PathBlend with real height changes along the path instead of changes in flow.</span></li>
+      <li><b>1.9</b><span><i>6 Jun</i> NeoArachne, with an engine for each kind of wall and a preview before slicing.</span></li>
+      <li><b>2.0</b><span><i>11 Jun</i> Snapmaker starts sponsoring the project. ColorMix becomes ColorStitch, with the Studio. NeoTower plans after slicing.</span></li>
+      <li><b>2.1</b><span><i>16 Jun</i> The Painter gets Pro mode and an eyedropper. Match a colour by ΔE2000.</span></li>
+      <li><b>2.2</b><span><i>18 Jun</i> The last one on FullSpectrum.</span></li>
+      <li><b>2.3</b><span><i>24 Jun</i> The whole pack moves onto the official Snapmaker Orca. The Sandwich as a stack of passes, Libre Mode as a real set of tools, Align &amp; Stack, Simplify3D import.</span></li>
+      <li><b>2.3.1</b><span><i>25 Jun</i> The wipe tower stays coherent under variable layer height. The weave drawn on the model.</span></li>
+      <li><b>2.3.2</b><span><i>25 Jun</i> Penultimate effects print with any shell setting.</span></li>
+      <li><b>2.3.3</b><span><i>2 Jul</i> Paint the underside. MixedFilament Object mode. The first RealColor.</span></li>
+      <li><b>2.3.4</b><span><i>4 Jul</i> The Painter in departments. The first SVG stickers.</span></li>
+      <li><b>2.3.5</b><span><i>9 Jul</i> Precision Adaptive Layer Height. The Bump Mapping Editor, behind its double gate. PathBlend start and end zones.</span></li>
+      <li><b>2.3.6</b><span><i>14 Jul</i> Painter Pro Mode with its full toolset, out of Libre Mode. ColorStitch patterns by category, with textile weaves.</span></li>
+      <li><b>2.3.7</b><span><i>19 Jul</i> The first G-code Reprocessor. NeoWave contact layer. NeoStitch.</span></li>
+      <li><b>2.3.8</b><span><i>23 Jul</i> NeoArachne 1.0. Surface depth and Per color in Pro Mode. The Reprocessor as a chart. Adapt to Color and Slope Recolor.</span></li>
+      <li><b>2.3.9</b><span><i>28 Jul</i> PerObject Support. True Objects and Snap &amp; Drag. Typographic Spacing. Realistic shading in Prepare. NeoStitch, and the NeoWave contact layer.</span></li>
+      <li><b>2.4.0</b><span><i>30 Jul</i> The Painter gone over end to end, and its paint visible outside the tool. Bridging expansion.</span></li>
+      <li><b>2.4.1</b><span><i>1 Aug</i> Painted colours no longer lose their recipe. Five purge tower problems fixed.</span></li>
+      <li><b>2.4.2</b><span><i>6 Aug</i> Photo Mode in Prepare. Its own settings folder, apart from the official app.</span></li>
+      <li><b>2.4.3</b><span><i>8 Aug</i> Height Adaptive Effects. The Snap &amp; Drag magnet panel, and Move selection as one block.</span></li>
+      <li><b>2.4.4</b><span><i>27 Aug</i> Photo Mode inside the G-code viewer, with movable lights, cast shadows on the part's own face, and PNG export with the shadow in the alpha.</span></li>
+      <li><b>2.4.5</b><span><i>4 Sep</i> Hotends that finished their work switch off, and Extra Energy Save. The wall an overhang lands on slows down too. Support Zones get block trees and a placed foot.</span></li>
+      <li><b>2.4.6</b><span><i>23 Sep</i> PathBlend follows your lines on any shape. Patterns keep their size in mm. The Sandwich editor goes: a recipe lives where you paint it. The Painter panel is reorganised.</span></li>
+      <li><b>2.4.7</b><span><i>30 Sep</i> The previews cut the model like the slice does. Support Zones get easier painting and a cut tool. Moved onto Snapmaker Orca 2.4.0.</span></li>
+      <li><b>2.4.8</b><span><i>16 Oct</i> Stickers get their own tab, with multicolour SVG, gradients and the bottom face. Align &amp; Construct replaces Align &amp; Stack: extrude a face, booleans, parts. Booleans and Split keep the painting. Stacked objects can print with real layers.</span></li>
+      <li><b>2.4.9</b><span><i>29 Oct</i> Remesh rebuilds a broken model from voxels, grows it or hollows it, and keeps the painting. Cut keeps the painting. Shape mask with curves, Vector mode with SVG decals and their parts, and Mirror brush in the multi-material painting.</span></li>
+      <li><b>2.5.0</b><span><i>13 Nov</i> Vector Brush with Quill strokes and brush effects, a filament per stroke. Clay raises decals as real parts or carves them in, and Living Clay keeps them tied to the decal. Draw on surface. Primitive Generator with OpenSCAD scripts. Sticker Depth recipe and Select area. MixedFilament Depth recipe with Chamfer. Remesh keeps decals and Clay parts. Cut connectors listed. A much smoother 3D view with heavy models.</span></li>
+      <li><b>2.5.1</b><span><i>4 Dec</i> Support Zones rebuilt around Square and Choose: what you draw is what prints, with legs for tips and the route always in view. Surface Effects: texture, rust, smooth and colour on a zone you pick, Save as Surface Area, and painted gradients with real filaments only. Align &amp; Construct in three tabs with Quick repair and Fill inside. Moved onto Snapmaker Orca 2.4.2, with the painting kept through Cut, dovetails and mesh subdivision.</span></li>
+      <li><b>2.5.2</b><span><i>Dec</i> Surface Cut splits a model along a curve, gives each piece a flat base to print lying down and joins them with pins, clips that click or magnets. NozzleAutoTune mixes nozzle sizes on the U1. Walls on inner faces. Force solid continuity prints a solid layer as one solid. Clean edges in Clay and Surface Effects. Sandwich recipes, bump zones and stickers survive every edit too. Booleans checked with any mix of parts, and Support Zones simpler and steadier.</span></li>
+
+<!-- /historia-lista --></ul>
 
     <p class="small">
-      Every version has its own written notes in the repository, from 2.3 onward.
+      From 2.3 onward every version has its own written notes in the repository. The earlier ones are on the releases page.
     </p>
 
     <!-- ================================================================= -->
@@ -844,7 +860,7 @@
     </p>
 
     <nav class="pager">
-      <a href="index.html"><small>Back</small><b>All features</b></a>
+      <a href="../index.html"><small>Back</small><b>All features</b></a>
       <a class="is-next" href="play.html"><small>Go and play</small><b>The Playground →</b></a>
     </nav>
 
@@ -855,7 +871,7 @@
 <footer class="foot">
   <div class="foot__in">
     <div>
-      <p><strong>Neotko</strong>, a pile of features living on top of Snapmaker Orca 2.4.0.</p>
+      <p><strong>NeotkoCM</strong>, a pile of features living on top of Snapmaker Orca 2.4.2.</p>
       <p class="small">
         Features designed by <a href="https://github.com/sebsucmor-alt">Neotko</a>, who invented
         Neosanding, the thing now called <em>Ironing</em> in OrcaSlicer, PrusaSlicer, Bambu Studio

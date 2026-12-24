@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Playground — Neotko for Snapmaker Orca</title>
+<title>The Playground — NeotkoCM for Snapmaker Orca</title>
 <meta name="description" content="Full-size simulators running the slicer's own colour and pattern maths. Build a recipe, change the filaments, and see what comes out before you slice anything.">
 <link rel="stylesheet" href="assets/tour.css">
 <style>
@@ -29,33 +29,81 @@
   .simcard__d { font-size: .875rem; line-height: 1.5; color: var(--ink-soft); margin: 0; }
   .simcard__f { display: flex; flex-wrap: wrap; gap: .3rem; }
   .simcard__f .badge { font-size: .655rem; padding: .12rem .38rem; }
+  .ribbon {
+    display: grid;
+    grid-template-columns: repeat(25, 1fr);
+    gap: 3px;
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .ribbon i {
+    display: block;
+    aspect-ratio: 1;
+    border-radius: 3px;
+    cursor: crosshair;
+    transition: transform .12s;
+    box-shadow: inset 0 0 0 1px rgba(128,128,128,.18);
+  }
+  .ribbon i:hover { transform: scale(1.22); z-index: 2; position: relative; box-shadow: var(--shadow-md); }
+  .ribbon__cap {
+    display: flex; justify-content: space-between; gap: 1rem;
+    margin-top: .7rem; font-size: .8rem; color: var(--ink-soft);
+    font-family: var(--mono); min-height: 2.6em;
+  }
+
+  .band { border-top: 1px solid var(--rule); }
+  .band:nth-of-type(odd) { background: var(--paper-2); }
+  .band__in {
+    max-width: var(--shell); margin: 0 auto; padding: 1.5rem 1.5rem;
+    display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+    gap: 1.2rem 2.4rem; align-items: center;
+  }
+  @media (max-width: 820px) { .band__in { grid-template-columns: 1fr; } }
+  .band__t {
+    font-family: var(--serif); font-size: 1.22rem; font-weight: 600;
+    letter-spacing: -.012em; margin: 0 0 .35rem;
+  }
+  .band__d { margin: 0 0 .5rem; font-size: .9rem; line-height: 1.5; color: var(--ink-soft); }
+  .band__go { font-size: .82rem; font-family: var(--mono); }
+  .band__live { display: grid; gap: .5rem; min-width: 0; }
+
+  .tstrip { height: 54px; border-radius: 6px; overflow: hidden;
+            box-shadow: inset 0 0 0 1px rgba(128,128,128,.22); }
+  .trow { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap;
+          font-family: var(--mono); font-size: .74rem; color: var(--ink-faint); }
+  .trow b { color: var(--ink); font-weight: 500; }
+  .trow input[type="range"] { flex: 1 1 160px; min-width: 120px; }
+
+  .tpair { display: grid; grid-template-columns: 1fr auto 1fr; gap: .7rem; align-items: center; }
+  .tpair__one { border-radius: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(128,128,128,.22); }
+  .tpair__sw { height: 62px; }
+  .tpair__lb { font-family: var(--mono); font-size: .66rem; color: var(--ink-faint);
+               padding: .25rem .4rem; background: var(--surface); text-align: center; }
+
+  @media (max-width: 700px) { .ribbon { grid-template-columns: repeat(10, 1fr); } }
 </style>
+<!-- share -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NeotkoCM">
+<meta property="og:title" content="The Playground — NeotkoCM for Snapmaker Orca">
+<meta property="og:description" content="Full-size simulators running the slicer's own colour and pattern maths. Build a recipe, change the filaments, and see what comes out before you slice anything.">
+<meta property="og:url" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/play.html">
+<meta property="og:image" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/images/share/index.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /share -->
 </head>
 <body>
 
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="topbar">
-  <div class="topbar__in">
-    <a class="brand" href="index.html"><span class="brand__mark"></span>Neotko<span class="brand__sub">tour</span></a>
-    <nav class="topnav" aria-label="Sections">
-      <a href="../index.html" class="topnav__home">Home</a>
-      <a href="index.html#colour">Colour</a>
-      <a href="index.html#output">Output</a>
-      <a href="index.html#build">Build &amp; fix</a>
-      <a href="index.html#placing">Placing</a>
-      <a href="index.html#structure">Structure</a>
-      <a href="play.html" aria-current="page">Playground</a>
-      <a href="map.html">Everything</a>
-    </nav>
-    <button class="iconbtn" data-theme-toggle type="button" aria-label="Change theme">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="4.2"/>
-        <path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2M5.4 5.4l1.4 1.4M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4"/>
-      </svg>
-    </button>
-  </div>
-</header>
+<header class="hd"><div class="hd__in"><a class="hd__name" href="../index.html">NeotkoCM</a>
+<details><summary>All tools</summary><nav class="menu" aria-label="All tools"><div class="menu__in"><section><b>Colour and paint</b><a href="painter.html">ColorStitch Painter</a><a href="sandwich.html">The Sandwich</a><a href="colorstitch.html">ColorStitch</a><a href="pathblend.html">PathBlend</a><a href="stickers.html">SVG stickers</a><a href="painter.html#vector">Decals and shape mask</a><a href="optics.html">Filament TD and the gamut</a><a href="stack3d.html">The stack, in section</a></section><section><b>Cut, build and repair</b><a href="cut.html">Surface Cut</a><a href="construct.html">Align &amp; Construct</a><a href="construct.html#ac-remesh">Remesh</a><a href="primitives.html">Primitive Generator</a><a href="construct.html#keeppaint">The painting survives</a></section><section><b>Sculpt and texture</b><a href="draw.html#brush">Vector Brush</a><a href="draw.html#clay">Clay</a><a href="surface.html">Surface Effects</a><a href="relief.html">Bump mapping and ZBump</a></section><section><b>Arrange and support</b><a href="support.html#zones">Support Zones</a><a href="support.html#perobject">PerObject Support</a><a href="place.html#gravity">Gravity</a><a href="place.html#snapdrag">Snap &amp; Drag</a><a href="place.html#printorder">Print order</a><a href="libre.html">Libre Mode</a></section><section><b>Walls, layers and infill</b><a href="walls.html">Walls: NeoArachne and more</a><a href="walls.html#innerfaces">Walls on inner faces</a><a href="height.html">Precision layer height</a><a href="effects.html">Height Adaptive Effects</a><a href="libre.html#solid">Force solid continuity</a></section><section><b>Nozzles, tower and G-code</b><a href="nozzles.html">NozzleAutoTune</a><a href="tower.html">NeoTower</a><a href="extras.html#reprocessor">G-code Reprocessor</a><a href="extras.html#energy">Hotends off when done</a><a href="extras.html#bridging">Bridges and kerning</a></section><section><b>See it before you print</b><a href="realcolor.html">RealColor</a><a href="realcolor.html#photo">Photo Mode</a><a href="play-mixer.html">The Colour Mixer</a><a href="play.html" aria-current="page">All the simulators</a></section><section><b>Reference</b><a href="map.html">Feature map</a><a href="../beginners.html">Video series</a><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">Written manual</a><button class="themeb" type="button" data-theme-toggle>Light / dark</button></section></div></nav></details>
+<a class="opt" href="reel-252.html">What is new</a><a class="opt" href="play.html">Playground</a>
+<a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/releases">Download</a>
+<button class="themeb opt" type="button" data-theme-toggle>Light / dark</button></div></header>
+<nav class="sib" aria-label="See it before you print"><div class="sib__in"><b>See it before you print</b><a href="realcolor.html">RealColor</a><a href="realcolor.html#photo">Photo Mode</a><a href="play-mixer.html">The Colour Mixer</a><a href="play.html" class="here" aria-current="page">All the simulators</a></div></nav>
 
 <main id="main">
 
@@ -118,7 +166,7 @@
       <span class="simcard__art" data-demo="art-pb"></span>
       <span class="simcard__b">
         <span class="simcard__t">PathBlend staircase</span>
-        <p class="simcard__d">Drag the two ADV handles and watch the physical ramp rebuild itself,
+        <p class="simcard__d">Drag the two Profile handles and watch the physical ramp rebuild itself,
         one print-height step per fill line, with the optical gradient it produces underneath.</p>
         <span class="simcard__f"><span class="badge badge--free">real geometry</span></span>
       </span>
@@ -158,6 +206,60 @@
 
   </ul>
 
+</div>
+<section class="wide" style="margin-top:3.5rem;margin-bottom:2rem">
+  <h2 style="margin-top:0">Four filaments. All of these colours.</h2>
+  <div class="ribbon" data-demo="hero-ribbon" aria-hidden="true"></div>
+  <p class="ribbon__cap" data-ribbon-cap><span>Every square is a real recipe, composited with the fork's own optics.</span></p>
+</section>
+<section class="band">
+  <div class="band__in">
+    <div>
+      <h2 class="band__t">Two filaments, any ratio</h2>
+      <p class="band__d">Every fill line gets its own tool, in a sequence chosen so that any small
+      window holds the ratio you asked for. The printer does not alternate to do it: it prints
+      every line of one tool, then every line of the other.</p>
+      <p class="band__go"><a href="colorstitch.html">The whole thing →</a></p>
+    </div>
+    <div class="band__live" data-demo="band-dither"></div>
+  </div>
+</section>
+<section class="band">
+  <div class="band__in">
+    <div>
+      <h2 class="band__t">Order is not decorative</h2>
+      <p class="band__d">The same two passes, swapped. Light is absorbed going down and again
+      coming back up, so a translucent pass over an opaque one is a different colour from the
+      other way round.</p>
+      <p class="band__go"><a href="sandwich.html">The whole thing →</a></p>
+    </div>
+    <div class="band__live" data-demo="band-order"></div>
+  </div>
+</section>
+<section class="band">
+  <div class="band__in">
+    <div>
+      <h2 class="band__t">Thickness is colour</h2>
+      <p class="band__d">One filament over one base, getting thicker left to right. How fast it
+      stops letting the base through is its Transmission Density, and it is the number everything
+      else rests on.</p>
+      <p class="band__go"><a href="optics.html">The whole thing →</a></p>
+    </div>
+    <div class="band__live" data-demo="band-td"></div>
+  </div>
+</section>
+<section class="band">
+  <div class="band__in">
+    <div>
+      <h2 class="band__t">A gradient made of geometry</h2>
+      <p class="band__d">One filament climbs as a real ramp inside the layer, one print-height
+      step per fill line, and a second caps the rest. Nothing is dithered and nothing is mixed.</p>
+      <p class="band__go"><a href="pathblend.html">The whole thing →</a></p>
+    </div>
+    <div class="band__live" data-demo="band-pb"></div>
+  </div>
+</section>
+<div class="wide">
   <section style="max-width:46rem;margin:3.5rem 0 5rem">
     <h2>A few things to try</h2>
     <ul>
@@ -180,12 +282,12 @@
 <footer class="foot">
   <div class="foot__in">
     <div>
-      <p><strong>Neotko</strong>, a pile of features living on top of Snapmaker Orca 2.4.0.</p>
+      <p><strong>NeotkoCM</strong>, a pile of features living on top of Snapmaker Orca 2.4.2.</p>
       <p class="small">The simulators are JavaScript ports of the engine's own functions. Where one
         is a diagram instead, it says so on the demo.</p>
     </div>
     <div class="small">
-      <p><a href="index.html">All features</a></p>
+      <p><a href="../index.html">All features</a></p>
       <p><a href="../beginners.html">Beginners video series</a></p>
     </div>
   </div>
@@ -327,6 +429,250 @@
     }, { height: 96 });
   });
 })();
+</script>
+
+<script>
+/* ---------------------------------------------------------------------------
+ * hero-ribbon — 50 real recipes from the same four filaments.
+ *
+ * Each square is a two-pass Solid stack: tool A underneath at thickness dA,
+ * tool B on top at dB, over a white base. The pair walks the six ordered
+ * combinations of the four slots and the split walks across the row, so what
+ * you are looking at is literally the "Flat color (predict)" gamut the
+ * ColorStitch Studio generates — computed here by the same formula.
+ * ------------------------------------------------------------------------- */
+
+/* ---------------------------------------------------------------------------
+ * Taster bands. Each one is a single idea with one control, running the same
+ * ports the full simulators use. Deliberately small: the job is to make
+ * somebody touch the thing in the first ten seconds.
+ * ------------------------------------------------------------------------- */
+(function () {
+  var el = Tour.el, F = Optics.DEFAULT_FILAMENTS, LAYER = 0.20, BASE = '#8d9199';
+
+  function passOf(tool, mm) {
+    return { colorHex: F[tool].hex, thickness: mm, tdMm: Optics.tdToMm(F[tool].td, LAYER) };
+  }
+
+  /* --- 1. the dither ---------------------------------------------------- */
+  Tour.demo('band-dither', function (host) {
+    var pct = 50, N = 168, A = 1, B = 3;
+    var stripHost = el('div.tstrip');
+    var out = el('span');
+    host.appendChild(stripHost);
+
+    var strip = Tour.canvas(stripHost, function (ctx, w, h) {
+      var seq = Stitch.build(N, { style: 'blend2', tools: [A, B], pctA: pct,
+                                  easing: Stitch.EASING.LINEAR });
+      var bw = w / N;
+      for (var i = 0; i < N; i++) {
+        ctx.fillStyle = Optics.linearToCss(Optics.blendStacked([passOf(seq[i], 0.10)], BASE));
+        ctx.fillRect(i * bw, 0, bw + 1, h);
+      }
+    }, { height: 54 });
+
+    var range = el('input', { type: 'range', min: 0, max: 100, value: pct, 'aria-label': 'Mix' });
+    host.appendChild(el('div.trow', null, [
+      el('span', { text: F[A].name }), range, el('span', { text: F[B].name }), out
+    ]));
+
+    function upd() {
+      strip.render();
+      var seq = Stitch.build(N, { style: 'blend2', tools: [A, B], pctA: pct,
+                                  easing: Stitch.EASING.LINEAR });
+      var cache = {}, s = [0, 0, 0];
+      for (var i = 0; i < N; i++) {
+        var c = cache[seq[i]] || (cache[seq[i]] = Optics.blendStacked([passOf(seq[i], 0.10)], BASE));
+        s[0] += c[0]; s[1] += c[1]; s[2] += c[2];
+      }
+      // The engine groups the lines by tool and prints one block per tool
+      // (SurfaceColorMix.cpp:2169), so the cost is the number of tools used,
+      // not the number of times the colours alternate across the surface.
+      var used = {};
+      seq.forEach(function (t) { used[t] = 1; });
+      var nTools = Object.keys(used).length;
+      out.innerHTML = '<b>' + pct + ' / ' + (100 - pct) + '</b> · ' +
+        Optics.linearToHex([s[0] / N, s[1] / N, s[2] / N]) +
+        ' · <b>' + nTools + '</b> tool' + (nTools === 1 ? '' : 's') +
+        ', <b>' + Math.max(0, nTools - 1) + '</b> toolchange' + (nTools === 2 ? '' : 's');
+    }
+    range.addEventListener('input', function () { pct = parseInt(range.value, 10); upd(); });
+    upd();
+    Tour.attract({ host: host, period: 7000, render: upd,
+      onFrame: function (k) { pct = Math.round(6 + k * 88); range.value = pct; } });
+  });
+
+  /* --- 2. order matters ------------------------------------------------- */
+  Tour.demo('band-order', function (host) {
+    var lo = 2, hi = 1, split = 0.55, TOTAL = 0.30;   // magenta / blue
+
+    function slot(label) {
+      var sw = el('div.tpair__sw');
+      var lb = el('div.tpair__lb', { text: label });
+      return { node: el('div.tpair__one', null, [sw, lb]), sw: sw, lb: lb };
+    }
+    var a = slot(''), b = slot('');
+    var de = el('span.de', { style: 'font-family:var(--mono);font-size:.72rem;padding:.15rem .4rem;border-radius:4px;border:1px solid var(--rule)' });
+
+    host.appendChild(el('div.tpair', null, [a.node, de, b.node]));
+
+    var range = el('input', { type: 'range', min: 15, max: 85, value: split * 100, 'aria-label': 'Split' });
+    host.appendChild(el('div.trow', null, [el('span', { text: 'split' }), range,
+      el('button.btn.btn--sm', { type: 'button', text: 'swap the pair', onclick: function () {
+        var t = lo; lo = hi; hi = t; upd();
+      }})]));
+
+    function upd() {
+      var d1 = TOTAL * split, d2 = TOTAL - d1;
+      var up   = Optics.blendStacked([passOf(lo, d1), passOf(hi, d2)], BASE);
+      var down = Optics.blendStacked([passOf(hi, d2), passOf(lo, d1)], BASE);
+      a.sw.style.background = Optics.linearToCss(up);
+      b.sw.style.background = Optics.linearToCss(down);
+      a.lb.textContent = F[lo].name + ' under ' + F[hi].name;
+      b.lb.textContent = F[hi].name + ' under ' + F[lo].name;
+      var d = Optics.colourDistance(up, down);
+      de.textContent = 'ΔE ' + d.toFixed(1);
+      de.style.color = d < 2 ? 'var(--ink-faint)' : d < 5 ? 'var(--warn)' : 'var(--alert)';
+    }
+    range.addEventListener('input', function () { split = parseInt(range.value, 10) / 100; upd(); });
+    upd();
+    Tour.attract({ host: host, period: 8200, render: upd,
+      onFrame: function (k) { split = 0.18 + k * 0.64; range.value = Math.round(split * 100); } });
+  });
+
+  /* --- 3. TD ------------------------------------------------------------ */
+  Tour.demo('band-td', function (host) {
+    var td = 0.78, hex = '#d61f5c';
+    var stripHost = el('div.tstrip');
+    var out = el('span');
+    host.appendChild(stripHost);
+
+    var strip = Tour.canvas(stripHost, function (ctx, w, h) {
+      var tdmm = Optics.tdToMm(td, LAYER), N = 40;
+      for (var i = 0; i < N; i++) {
+        var d = 0.02 + (i / (N - 1)) * 0.58;
+        ctx.fillStyle = Optics.linearToCss(
+          Optics.blendStacked([{ colorHex: hex, thickness: d, tdMm: tdmm }], '#f2f0eb'));
+        ctx.fillRect(i * w / N, 0, w / N + 1, h);
+      }
+    }, { height: 54 });
+
+    var range = el('input', { type: 'range', min: 5, max: 270, value: td * 100, 'aria-label': 'TD' });
+    host.appendChild(el('div.trow', null, [el('span', { text: 'TD' }), range, out]));
+
+    function upd() {
+      strip.render();
+      var tdmm = Optics.tdToMm(td, LAYER);
+      out.innerHTML = '<b>' + td.toFixed(2) + '</b> · ' + Optics.tdBand(td) +
+        ' · at 0.2 mm, <b>' + (Optics.transmittance(0.2, tdmm) * 100).toFixed(0) +
+        '%</b> of the base still shows';
+    }
+    range.addEventListener('input', function () { td = parseInt(range.value, 10) / 100; upd(); });
+    upd();
+    Tour.attract({ host: host, period: 7600, render: upd,
+      onFrame: function (k) { td = 0.08 + k * 2.5; range.value = Math.round(td * 100); } });
+  });
+
+  /* --- 4. PathBlend ----------------------------------------------------- */
+  Tour.demo('band-pb', function (host) {
+    var rampEnd = 0.20, LH = 0.20, N = 120, ramp = 2, cap = 1;
+
+    var secHost = el('div', { style: 'border-radius:6px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(128,128,128,.22)' });
+    var topHost = el('div', { style: 'border-radius:6px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(128,128,128,.22)' });
+    host.appendChild(secHost);
+    host.appendChild(topHost);
+
+    function hAt(t) { return Math.min(rampEnd, 0.04 + t * (rampEnd - 0.04)); }
+
+    var sec = Tour.canvas(secHost, function (ctx, w, h) {
+      for (var i = 0; i < N; i++) {
+        var t = i / (N - 1), hh = hAt(t);
+        var x = i * w / N, cw = w / N + 1;
+        ctx.fillStyle = F[cap].hex;  ctx.fillRect(x, 0, cw, h * (1 - hh / LH));
+        ctx.fillStyle = F[ramp].hex; ctx.fillRect(x, h * (1 - hh / LH), cw, h * (hh / LH));
+      }
+    }, { height: 56 });
+
+    var top = Tour.canvas(topHost, function (ctx, w, h) {
+      for (var i = 0; i < N; i++) {
+        var t = i / (N - 1), hh = hAt(t);
+        var st = [passOf(ramp, hh)];
+        if (LH - hh > 0.001) st.push(passOf(cap, LH - hh));
+        ctx.fillStyle = Optics.linearToCss(Optics.blendStacked(st, '#f2f0eb'));
+        ctx.fillRect(i * w / N, 0, w / N + 1, h);
+      }
+    }, { height: 40 });
+
+    var out = el('span');
+    var range = el('input', { type: 'range', min: 6, max: 20, value: rampEnd * 100, 'aria-label': 'Ramp end' });
+    host.appendChild(el('div.trow', null, [el('span', { text: 'ramp end' }), range, out]));
+
+    function upd() {
+      sec.render(); top.render();
+      out.innerHTML = '<b>' + rampEnd.toFixed(2) + ' mm</b> of ' + F[ramp].name +
+        (rampEnd >= LH - 0.001 ? ' · full "techo", no cap colour at that end' : ' · capped with ' + F[cap].name);
+    }
+    range.addEventListener('input', function () { rampEnd = parseInt(range.value, 10) / 100; upd(); });
+    upd();
+    Tour.attract({ host: host, period: 6600, render: upd,
+      onFrame: function (k) { rampEnd = (6 + Math.round(k * 14)) / 100; range.value = rampEnd * 100; } });
+  });
+})();
+
+Tour.demo('hero-ribbon', function (host) {
+  var F = Optics.DEFAULT_FILAMENTS;
+  var LAYER = 0.2;                 // nominal layer height, mm
+  var TOTAL = 0.36;                // the Sandwich's total thickness, mm
+  var COLS = 10, ROWS = 5;
+
+  // Ordered pairs, chosen for spread. Note rows 2 and 4 are the SAME two
+  // filaments in the opposite order and do not produce the same colours —
+  // Beer-Lambert compositing is associative but not commutative, which is the
+  // whole reason the pass stack has an order at all.
+  var pairs = [[1,3],[2,1],[3,2],[1,2],[0,3]];
+  var cap = document.querySelector('[data-ribbon-cap]');
+  var cells = [];
+
+  for (var r = 0; r < ROWS; r++) {
+    var pair = pairs[r % pairs.length];
+    for (var c = 0; c < COLS; c++) {
+      // The split walks across the row. It never reaches either extreme: at
+      // both ends both tools are still contributing, which is where the
+      // interesting colours live.
+      var f = COLS === 1 ? 0.5 : c / (COLS - 1);
+      var dTop = TOTAL * (0.10 + f * 0.72);
+      var dBot = TOTAL - dTop;
+
+      var passes = [
+        { colorHex: F[pair[0]].hex, thickness: dBot, tdMm: Optics.tdToMm(F[pair[0]].td, LAYER) },
+        { colorHex: F[pair[1]].hex, thickness: dTop, tdMm: Optics.tdToMm(F[pair[1]].td, LAYER) }
+      ];
+      var rgb = Optics.blendStacked(passes, '#f2f0eb');
+
+      var i = document.createElement('i');
+      i.style.background = Optics.linearToCss(rgb);
+      i.dataset.desc =
+        F[pair[0]].name + ' ' + dBot.toFixed(2) + ' mm  ·  ' +
+        F[pair[1]].name + ' ' + dTop.toFixed(2) + ' mm';
+      i.dataset.hex = Optics.linearToHex(rgb);
+      host.appendChild(i);
+      cells.push(i);
+    }
+  }
+
+  var idle = 'Every square is a real recipe, composited with the fork’s own optics.';
+  function show(e) {
+    if (!cap) return;
+    cap.innerHTML = '<span>' + e.dataset.desc + '</span><span>' + e.dataset.hex + '</span>';
+  }
+  function clear() { if (cap) cap.innerHTML = '<span>' + idle + '</span>'; }
+
+  host.addEventListener('mouseover', function (ev) {
+    if (ev.target.tagName === 'I') show(ev.target);
+  });
+  host.addEventListener('mouseleave', clear);
+  clear();
+});
 </script>
 
 </body>

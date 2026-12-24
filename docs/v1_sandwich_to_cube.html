@@ -115,7 +115,7 @@
 <body>
 
 <div class="step-num" id="stepNum">STEP 01 / 05</div>
-<div class="title">NEOTKOCM · FULLSPECTRUM · v1</div>
+<div class="title">NEOTKOCM · THE SANDWICH · v1</div>
 
 <div id="stage">
 <svg viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg">
@@ -173,12 +173,12 @@
     </g>
 
     <text x="0" y="-130" text-anchor="middle" class="label label-big" data-fade id="lbl-sandwich">SANDWICH</text>
-    <text x="0" y="-110" text-anchor="middle" class="label label-dim" data-fade id="lbl-sandwich2">[ FullSpectrum surface stack ]</text>
+    <text x="0" y="-110" text-anchor="middle" class="label label-dim" data-fade id="lbl-sandwich2">[ the surface stack ]</text>
 
     <!-- editor-style ingredient labels (step 3+) -->
     <g data-fade id="ing-labels">
       <line x1="170" y1="31" x2="240" y2="31" class="stroke-dim"/>
-      <text x="248" y="35" class="label">[01] COLORMIX · pass 2</text>
+      <text x="248" y="35" class="label">[01] COLORSTITCH · pass 2</text>
       <text x="248" y="50" class="label label-dim">stripes 45° · pink ⇄ blue</text>
 
       <line x1="170" y1="61" x2="240" y2="61" class="stroke-dim"/>
@@ -241,7 +241,7 @@
     <g id="slice-colormix" data-fade>
       <polygon points="0,-70 190,-180 0,-290 -190,-180"
                fill="url(#colormix)" stroke="#e6fbf7" stroke-width="1.4" opacity="0.88"/>
-      <text x="200" y="-180" class="label">COLORMIX</text>
+      <text x="200" y="-180" class="label">COLORSTITCH</text>
       <text x="200" y="-166" class="label label-dim">pass 2 · stripes 45°</text>
       <line x1="190" y1="-180" x2="198" y2="-180" class="stroke-dim"/>
     </g>
@@ -341,7 +341,7 @@ const states = [
   // STEP 3 — Sandwich Editor: labels appear, top bun lifts
   ()=>{
     fade('ing-labels',true);
-    setText('top-label','SANDWICH EDITOR');
+    setText('top-label','THE SANDWICH');
     setText('top-sub','top layer · passes 1 + 2');
     const t = $('#topbun');
     // keep existing transform-clearing then offset
@@ -358,7 +358,7 @@ const states = [
     // overlay slices fade in stacked above top face
     fade('slice-solid',true);
     setTimeout(()=>fade('slice-colormix',true), 350);
-    setText('top-label','STACK · SOLID + COLORMIX');
+    setText('top-label','STACK · SOLID + COLORSTITCH');
     setText('top-sub','two passes hovering above top layer');
   },
   // STEP 5 — merge: slices descend and rest exactly on the top face with transparency. No spin.
@@ -368,7 +368,7 @@ const states = [
     fade('conn-cheese',false);
     fade('conn-tomato',false);
     setText('top-label','RESULT · FULL SANDWICH');
-    setText('top-sub','solid + colormix · stacked · z = 0.20 mm');
+    setText('top-sub','solid + colorstitch · stacked · z = 0.20 mm');
   }
 ];
 

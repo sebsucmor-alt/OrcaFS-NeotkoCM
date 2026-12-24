@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The ColorStitch Painter — Neotko for Snapmaker Orca</title>
+<title>The ColorStitch Painter — NeotkoCM for Snapmaker Orca</title>
 <meta name="description" content="Save Sandwiches as profiles and flood-fill them onto individual faces. Different steps of one object, each with its own recipe, with the weave drawn live on the model.">
 <link rel="stylesheet" href="assets/tour.css">
 <style>
@@ -64,7 +64,7 @@
     border: 1px solid var(--rule); border-radius: var(--radius-sm); background: var(--surface-2);
     padding: .75rem .9rem; min-height: 8.5rem;
   }
-  .pm-leg-where { margin: 0 0 .25rem; font-family: var(--mono); font-size: .62rem; letter-spacing: .11em; text-transform: uppercase; color: var(--ink-faint); }
+  .pm-leg-where { margin: 0 0 .25rem; font-size: .84rem; color: var(--ink-faint); }
   .pm-leg-name { margin: 0 0 .3rem; font-family: var(--sans); font-size: .98rem; font-weight: 600; }
   .pm-leg-text { margin: 0; font-size: .88rem; line-height: 1.45; color: var(--ink-soft); }
   @container demo (max-width: 640px) {
@@ -246,35 +246,30 @@
   .steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .9rem; margin: 1.6rem 0; }
   .steps figure { margin: 0; }
   .steps figcaption { font-size: .8rem; padding: .5rem .6rem; }
-  .steps b { font-family: var(--mono); font-size: .66rem; letter-spacing: .08em;
-             text-transform: uppercase; color: var(--accent); display: block; margin-bottom: .2rem; }
+  .steps b { font-size: .84rem; color: var(--accent); display: block; margin-bottom: .2rem; }
 </style>
+<!-- share -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NeotkoCM">
+<meta property="og:title" content="The ColorStitch Painter — NeotkoCM for Snapmaker Orca">
+<meta property="og:description" content="Save Sandwiches as profiles and flood-fill them onto individual faces. Different steps of one object, each with its own recipe, with the weave drawn live on the model.">
+<meta property="og:url" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/painter.html">
+<meta property="og:image" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/images/share/painter.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /share -->
 </head>
 <body>
 
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="topbar">
-  <div class="topbar__in">
-    <a class="brand" href="index.html"><span class="brand__mark"></span>Neotko<span class="brand__sub">tour</span></a>
-    <nav class="topnav" aria-label="Sections">
-      <a href="../index.html" class="topnav__home">Home</a>
-      <a href="index.html#colour" aria-current="page">Colour</a>
-      <a href="index.html#output">Output</a>
-      <a href="index.html#build">Build &amp; fix</a>
-      <a href="index.html#placing">Placing</a>
-      <a href="index.html#structure">Structure</a>
-      <a href="play.html">Playground</a>
-      <a href="map.html">Everything</a>
-    </nav>
-    <button class="iconbtn" data-theme-toggle type="button" aria-label="Change theme">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="4.2"/>
-        <path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2M5.4 5.4l1.4 1.4M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4"/>
-      </svg>
-    </button>
-  </div>
-</header>
+<header class="hd"><div class="hd__in"><a class="hd__name" href="../index.html">NeotkoCM</a>
+<details><summary>All tools</summary><nav class="menu" aria-label="All tools"><div class="menu__in"><section><b>Colour and paint</b><a href="painter.html" aria-current="page">ColorStitch Painter</a><a href="sandwich.html">The Sandwich</a><a href="colorstitch.html">ColorStitch</a><a href="pathblend.html">PathBlend</a><a href="stickers.html">SVG stickers</a><a href="painter.html#vector">Decals and shape mask</a><a href="optics.html">Filament TD and the gamut</a><a href="stack3d.html">The stack, in section</a></section><section><b>Cut, build and repair</b><a href="cut.html">Surface Cut</a><a href="construct.html">Align &amp; Construct</a><a href="construct.html#ac-remesh">Remesh</a><a href="primitives.html">Primitive Generator</a><a href="construct.html#keeppaint">The painting survives</a></section><section><b>Sculpt and texture</b><a href="draw.html#brush">Vector Brush</a><a href="draw.html#clay">Clay</a><a href="surface.html">Surface Effects</a><a href="relief.html">Bump mapping and ZBump</a></section><section><b>Arrange and support</b><a href="support.html#zones">Support Zones</a><a href="support.html#perobject">PerObject Support</a><a href="place.html#gravity">Gravity</a><a href="place.html#snapdrag">Snap &amp; Drag</a><a href="place.html#printorder">Print order</a><a href="libre.html">Libre Mode</a></section><section><b>Walls, layers and infill</b><a href="walls.html">Walls: NeoArachne and more</a><a href="walls.html#innerfaces">Walls on inner faces</a><a href="height.html">Precision layer height</a><a href="effects.html">Height Adaptive Effects</a><a href="libre.html#solid">Force solid continuity</a></section><section><b>Nozzles, tower and G-code</b><a href="nozzles.html">NozzleAutoTune</a><a href="tower.html">NeoTower</a><a href="extras.html#reprocessor">G-code Reprocessor</a><a href="extras.html#energy">Hotends off when done</a><a href="extras.html#bridging">Bridges and kerning</a></section><section><b>See it before you print</b><a href="realcolor.html">RealColor</a><a href="realcolor.html#photo">Photo Mode</a><a href="play-mixer.html">The Colour Mixer</a><a href="play.html">All the simulators</a></section><section><b>Reference</b><a href="map.html">Feature map</a><a href="../beginners.html">Video series</a><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">Written manual</a><button class="themeb" type="button" data-theme-toggle>Light / dark</button></section></div></nav></details>
+<a class="opt" href="reel-252.html">What is new</a><a class="opt" href="play.html">Playground</a>
+<a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/releases">Download</a>
+<button class="themeb opt" type="button" data-theme-toggle>Light / dark</button></div></header>
+<nav class="sib" aria-label="Colour and paint"><div class="sib__in"><b>Colour and paint</b><a href="painter.html" class="here" aria-current="page">ColorStitch Painter</a><a href="sandwich.html">The Sandwich</a><a href="colorstitch.html">ColorStitch</a><a href="pathblend.html">PathBlend</a><a href="stickers.html">SVG stickers</a><a href="painter.html#vector" class="here">Decals and shape mask</a><a href="optics.html">Filament TD and the gamut</a><a href="stack3d.html">The stack, in section</a></div></nav>
 
 <div class="shell">
 <div class="page">
@@ -285,7 +280,7 @@
 
   <main class="article" id="main">
 
-    <p class="eyebrow">§6 — Colour</p>
+    <p class="eyebrow"><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">Manual</a> §6</p>
     <h1>The ColorStitch Painter</h1>
     <p class="lede">
       A Sandwich in the settings applies to the whole object. The Painter breaks that apart: save
@@ -494,40 +489,34 @@
     <!-- ================================================================= -->
     <h2 id="walkthrough" data-short="Painting one, step by step">Painting one, step by step</h2>
 
-    <p class="small">
-      The panel in these shots is older than 2.4.0, so they still show the old Top Surface /
-      Bottom Surface switch and the TD grid inside Pro. The workflow is the same; for the current
-      layout see the map and the four department shots above.
-    </p>
-
     <div class="steps">
       <figure>
-        <img src="../images/Como-Pintar-SandwichMultipass01.png" width="529" height="583" alt="The object is selected and the ColorStitch Painter is picked from the gizmo toolbar" loading="lazy">
-        <figcaption><b>1</b>Select the object, open the Painter from the gizmo toolbar.</figcaption>
+        <img src="../images/Painter-252-step-1.webp" width="1108" height="1092" alt="The cube is selected and the ColorStitch Painter is one of the icons of the toolbar" loading="lazy">
+        <figcaption><b>1</b>Select the object, open the Painter from the toolbar.</figcaption>
       </figure>
       <figure>
-        <img src="../images/Como-Pintar-SandwichMultipass02.png" width="729" height="535" alt="Generator department showing a gradient ramp between a Start A and End B filament pair, with a hovered swatch reporting T3 and T4 at 0.09 and 0.11 mm" loading="lazy">
-        <figcaption><b>2</b>Generator: a ramp between a Start (A) and End (B) pair. Hovering a swatch shows the two tools and their real thicknesses.</figcaption>
+        <img src="../images/Painter-252-step-2.webp" width="1108" height="1092" alt="Generator: a gradient ramp from filament 4 to filament 1, and the chosen swatch says A 0.07 and B 0.13 mm" loading="lazy">
+        <figcaption><b>2</b>Generator: a ramp between two filaments, A and B. Hovering a swatch shows the two and their real thicknesses.</figcaption>
       </figure>
       <figure>
-        <img src="../images/Como-Pintar-SandwichMultipass03.png" width="726" height="530" alt="A swatch is chosen as the active colour and painted onto the top face of a cube" loading="lazy">
+        <img src="../images/Painter-252-step-3.webp" width="1108" height="1092" alt="The top face of the cube painted with the chosen colour, outlined in green" loading="lazy">
         <figcaption><b>3</b>Pick a swatch, click the top face. That is the whole painting gesture.</figcaption>
       </figure>
       <figure>
-        <img src="../images/Como-Pintar-SandwichMultipass04.png" width="719" height="608" alt="Pro department showing the recipe behind that colour: two solid passes, T3 then T4, with Recipe and Result previews" loading="lazy">
-        <figcaption><b>4</b>Pro shows what is behind that colour: two Solid passes, T3 then T4.</figcaption>
+        <img src="../images/Painter-252-step-4.webp" width="1108" height="1092" alt="Pro shows the recipe behind that colour: two Solid passes, filament 4 at 0.07 mm over filament 1 at 0.13" loading="lazy">
+        <figcaption><b>4</b>Pro shows what is behind that colour: two Solid passes, filament 4 over filament 1.</figcaption>
       </figure>
       <figure>
-        <img src="../images/Como-Pintar-SandwichMultipass05.png" width="721" height="646" alt="A third solid pass has been added and the painted face updates to the new predicted colour" loading="lazy">
-        <figcaption><b>5</b>Add a third pass. The painted face updates to the new predicted colour immediately.</figcaption>
+        <img src="../images/Painter-252-step-5.webp" width="1072" height="1120" alt="A third Solid pass in yellow on top, and the painted face changes to the new predicted colour" loading="lazy">
+        <figcaption><b>5</b><b>Add pass</b> puts a third one on top. The painted face updates to the new predicted colour.</figcaption>
       </figure>
       <figure>
-        <img src="../images/Como-Pintar-SandwichMultipass06.png" width="723" height="638" alt="Changing a pass kind: the dropdown offers Solid, ColorStitch, PB Half and PB Full" loading="lazy">
-        <figcaption><b>6</b>Any pass can change kind: Solid, ColorStitch, PB Half, PB Full.</figcaption>
+        <img src="../images/Painter-252-step-6.webp" width="1072" height="1120" alt="Pass 1 changed to ColorStitch with its icon, and the face shows fine lines" loading="lazy">
+        <figcaption><b>6</b>Any pass can change kind with its four icons: Solid, ColorStitch, PathBlend Half and PathBlend Full.</figcaption>
       </figure>
       <figure>
-        <img src="../images/Como-Pintar-SandwichMultipass07.png" width="715" height="672" alt="Pass one switched to ColorStitch: the top face now shows the two-tool per-line pattern while passes two and three stay solid underneath" loading="lazy">
-        <figcaption><b>7</b>Pass 1 switched to ColorStitch. The face shows the real per-line pattern, with the Solid passes still underneath.</figcaption>
+        <img src="../images/Painter-252-step-7.webp" width="1072" height="1120" alt="Pass 1 is ColorStitch in 8 mm stripes, drawn on the face, with the two Solid passes underneath" loading="lazy">
+        <figcaption><b>7</b><b>Pattern…</b> opens its options. Here, stripes of 8 mm. The face shows the real pattern, with the Solid passes still underneath.</figcaption>
       </figure>
     </div>
 
@@ -1040,7 +1029,7 @@
 <footer class="foot">
   <div class="foot__in">
     <div>
-      <p><strong>Neotko</strong>, a pile of features living on top of Snapmaker Orca 2.4.0.</p>
+      <p><strong>NeotkoCM</strong>, a pile of features living on top of Snapmaker Orca 2.4.2.</p>
       <p class="small">This page covers <b>§6</b> of the
         <a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">written WIKI</a>.</p>
     </div>

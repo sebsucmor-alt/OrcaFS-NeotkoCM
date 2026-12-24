@@ -80,7 +80,20 @@ jobs:
         shell: pwsh
         run: |
           choco install strawberryperl
-          .\build_release_vs2022.bat deps
+          # PowerShell does not stop when a .bat fails, so check it here: otherwise a half built
+          # set of deps is cached as good. A rerun only repeats what is missing (GitHub answers
+          # some downloads with HTTP 429 when it is busy).
+          for ($try = 1; $try -le 3; $try++) {
+            .\build_release_vs2022.bat deps
+            $depsExit = $LASTEXITCODE
+            if ($depsExit -eq 0) { break }
+            Write-Host "::warning::Dependency build failed (attempt $try of 3)"
+            if ($try -lt 3) { Start-Sleep -Seconds 180 }
+          }
+          if ($depsExit -ne 0) {
+            Write-Host "::error::The Windows dependencies did not build. Nothing is cached."
+            exit 1
+          }
           .\build_release_vs2022.bat pack
           cd "${{ github.workspace }}/deps/build"
 

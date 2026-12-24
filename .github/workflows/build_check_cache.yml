@@ -45,7 +45,13 @@ jobs:
           else
             dep_folder="/destdir"
           fi
-          echo "cache-key=${{ inputs.os }}-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}" >> "$GITHUB_OUTPUT"
+          # Bump cache_rev to throw away a bad cache. v2: the Windows one of 24 Dec 2026 was saved without
+          # OpenCV, because its download got HTTP 429 and the step carried on as if it had worked.
+          cache_rev=""
+          if [ "${{ inputs.os }}" = "windows-2022" ]; then
+            cache_rev="-v2"
+          fi
+          echo "cache-key=${{ inputs.os }}-cache-orcaslicer_deps-build${cache_rev}-${{ hashFiles('deps/**') }}" >> "$GITHUB_OUTPUT"
           echo "cache-path=${{ github.workspace }}/deps/build${dep_folder}" >> "$GITHUB_OUTPUT"
             
       - name: load cache

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Sandwich — Neotko for Snapmaker Orca</title>
+<title>The Sandwich — NeotkoCM for Snapmaker Orca</title>
 <meta name="description" content="Your top surface stops being one flat fill and becomes a stack of passes you compose yourself. Build one live, with the slicer's own optics.">
 <link rel="stylesheet" href="assets/tour.css">
 <style>
@@ -28,8 +28,7 @@
     display: flex; align-items: center; gap: .5rem;
     padding: .35rem .55rem;
     border-bottom: 1px solid var(--rule);
-    font-family: var(--mono); font-size: .72rem; letter-spacing: .05em;
-    text-transform: uppercase; color: var(--ink-soft);
+    font-size: .84rem; color: var(--ink-soft);
   }
   .zone__chip { width: 8px; height: 8px; border-radius: 2px; flex: none; }
   .zone__hd .btn { margin-left: auto; }
@@ -94,32 +93,28 @@
   .fila__td { font-family: var(--mono); font-size: .64rem; color: var(--ink-faint); }
   .fila input[type="range"] { height: 14px; }
 </style>
+<!-- share -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NeotkoCM">
+<meta property="og:title" content="The Sandwich — NeotkoCM for Snapmaker Orca">
+<meta property="og:description" content="Your top surface stops being one flat fill and becomes a stack of passes you compose yourself. Build one live, with the slicer's own optics.">
+<meta property="og:url" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/sandwich.html">
+<meta property="og:image" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/images/share/index.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /share -->
 </head>
 <body>
 
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="topbar">
-  <div class="topbar__in">
-    <a class="brand" href="index.html"><span class="brand__mark"></span>Neotko<span class="brand__sub">tour</span></a>
-    <nav class="topnav" aria-label="Sections">
-      <a href="../index.html" class="topnav__home">Home</a>
-      <a href="index.html#colour" aria-current="page">Colour</a>
-      <a href="index.html#output">Output</a>
-      <a href="index.html#build">Build &amp; fix</a>
-      <a href="index.html#placing">Placing</a>
-      <a href="index.html#structure">Structure</a>
-      <a href="play.html">Playground</a>
-      <a href="map.html">Everything</a>
-    </nav>
-    <button class="iconbtn" data-theme-toggle type="button" aria-label="Change theme">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="4.2"/>
-        <path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2M5.4 5.4l1.4 1.4M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4"/>
-      </svg>
-    </button>
-  </div>
-</header>
+<header class="hd"><div class="hd__in"><a class="hd__name" href="../index.html">NeotkoCM</a>
+<details><summary>All tools</summary><nav class="menu" aria-label="All tools"><div class="menu__in"><section><b>Colour and paint</b><a href="painter.html">ColorStitch Painter</a><a href="sandwich.html" aria-current="page">The Sandwich</a><a href="colorstitch.html">ColorStitch</a><a href="pathblend.html">PathBlend</a><a href="stickers.html">SVG stickers</a><a href="painter.html#vector">Decals and shape mask</a><a href="optics.html">Filament TD and the gamut</a><a href="stack3d.html">The stack, in section</a></section><section><b>Cut, build and repair</b><a href="cut.html">Surface Cut</a><a href="construct.html">Align &amp; Construct</a><a href="construct.html#ac-remesh">Remesh</a><a href="primitives.html">Primitive Generator</a><a href="construct.html#keeppaint">The painting survives</a></section><section><b>Sculpt and texture</b><a href="draw.html#brush">Vector Brush</a><a href="draw.html#clay">Clay</a><a href="surface.html">Surface Effects</a><a href="relief.html">Bump mapping and ZBump</a></section><section><b>Arrange and support</b><a href="support.html#zones">Support Zones</a><a href="support.html#perobject">PerObject Support</a><a href="place.html#gravity">Gravity</a><a href="place.html#snapdrag">Snap &amp; Drag</a><a href="place.html#printorder">Print order</a><a href="libre.html">Libre Mode</a></section><section><b>Walls, layers and infill</b><a href="walls.html">Walls: NeoArachne and more</a><a href="walls.html#innerfaces">Walls on inner faces</a><a href="height.html">Precision layer height</a><a href="effects.html">Height Adaptive Effects</a><a href="libre.html#solid">Force solid continuity</a></section><section><b>Nozzles, tower and G-code</b><a href="nozzles.html">NozzleAutoTune</a><a href="tower.html">NeoTower</a><a href="extras.html#reprocessor">G-code Reprocessor</a><a href="extras.html#energy">Hotends off when done</a><a href="extras.html#bridging">Bridges and kerning</a></section><section><b>See it before you print</b><a href="realcolor.html">RealColor</a><a href="realcolor.html#photo">Photo Mode</a><a href="play-mixer.html">The Colour Mixer</a><a href="play.html">All the simulators</a></section><section><b>Reference</b><a href="map.html">Feature map</a><a href="../beginners.html">Video series</a><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">Written manual</a><button class="themeb" type="button" data-theme-toggle>Light / dark</button></section></div></nav></details>
+<a class="opt" href="reel-252.html">What is new</a><a class="opt" href="play.html">Playground</a>
+<a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/releases">Download</a>
+<button class="themeb opt" type="button" data-theme-toggle>Light / dark</button></div></header>
+<nav class="sib" aria-label="Colour and paint"><div class="sib__in"><b>Colour and paint</b><a href="painter.html">ColorStitch Painter</a><a href="sandwich.html" class="here" aria-current="page">The Sandwich</a><a href="colorstitch.html">ColorStitch</a><a href="pathblend.html">PathBlend</a><a href="stickers.html">SVG stickers</a><a href="painter.html#vector">Decals and shape mask</a><a href="optics.html">Filament TD and the gamut</a><a href="stack3d.html">The stack, in section</a></div></nav>
 
 <div class="shell">
 <div class="page">
@@ -130,7 +125,7 @@
 
   <main class="article" id="main">
 
-    <p class="eyebrow">§1 · §3 — Colour</p>
+    <p class="eyebrow"><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">Manual</a> §1 · §3</p>
     <h1>The Sandwich</h1>
     <p class="lede">
       A normal slicer prints the top of your part once: one filament, one pattern, one pass.
@@ -141,7 +136,7 @@
     <ul class="badges">
       <li class="badge badge--free">no gate</li>
       <li class="badge badge--free">print-verified</li>
-      <li class="badge badge--ver badge--plain">since 2.3</li>
+      <li class="badge badge--ver badge--plain">since 1.7</li>
     </ul>
 
     <p class="where">
@@ -407,7 +402,7 @@
     </ul>
 
     <nav class="pager">
-      <a href="index.html"><small>Back</small><b>All features</b></a>
+      <a href="../index.html"><small>Back</small><b>All features</b></a>
       <a class="is-next" href="stack3d.html"><small>Next</small><b>The stack, in section →</b></a>
     </nav>
 
@@ -418,7 +413,7 @@
 <footer class="foot">
   <div class="foot__in">
     <div>
-      <p><strong>Neotko</strong>, a pile of features living on top of Snapmaker Orca 2.4.0.</p>
+      <p><strong>NeotkoCM</strong>, a pile of features living on top of Snapmaker Orca 2.4.2.</p>
       <p class="small">This page covers <b>§1</b>, <b>§2</b> and <b>§3</b> of the
         <a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">written WIKI</a>.</p>
     </div>

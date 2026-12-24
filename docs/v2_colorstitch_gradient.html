@@ -205,18 +205,18 @@
 
     <!-- compare widget: reused for Line Distribution Mode (step 9) then Monotonic Line gotcha (step 10) -->
     <g data-fade id="compare-widget" transform="translate(-110,150)">
-      <text x="0" y="-14" class="label label-dim" id="cmp-heading">LINE DISTRIBUTION MODE</text>
+      <text x="0" y="-14" class="label label-dim" id="cmp-heading">LINES CUT BY A HOLE</text>
       <g>
         <rect x="0" y="0" width="90" height="90" fill="none" stroke="#e6fbf7" stroke-width="1.2"/>
         <g id="cmp-left-bands"></g>
         <rect x="0" y="0" width="90" height="90" fill="none" stroke="#e6fbf7" stroke-width="1.2"/>
-        <text x="45" y="108" text-anchor="middle" class="label label-dim" id="cmp-left-label" style="font-size:9px">DEFAULT</text>
+        <text x="45" y="108" text-anchor="middle" class="label label-dim" id="cmp-left-label" style="font-size:9px">BEFORE 2.4.6</text>
       </g>
       <g transform="translate(130,0)">
         <rect x="0" y="0" width="90" height="90" fill="none" stroke="#e6fbf7" stroke-width="1.2"/>
         <g id="cmp-right-bands"></g>
         <rect x="0" y="0" width="90" height="90" fill="none" stroke="#e6fbf7" stroke-width="1.2"/>
-        <text x="45" y="108" text-anchor="middle" class="label label-dim" id="cmp-right-label" style="font-size:9px">LANEQUANT</text>
+        <text x="45" y="108" text-anchor="middle" class="label label-dim" id="cmp-right-label" style="font-size:9px">SINCE 2.4.6</text>
       </g>
     </g>
   </g>
@@ -287,13 +287,13 @@
   <g data-fade id="shot-smooth">
     <text x="800" y="120" text-anchor="middle" class="label label-big">IN THE APP · SMOOTH BLEND</text>
     <g class="shot-card" transform="translate(485,190)">
-      <rect class="shot-frame" x="-14" y="-42" width="659" height="629" rx="10"/>
+      <rect class="shot-frame" x="-14" y="-42" width="659" height="635" rx="10"/>
       <rect class="shot-bar" x="-14" y="-42" width="659" height="30" rx="10"/>
       <circle cx="4" cy="-27" r="4.5" fill="#ff5f57"/><circle cx="20" cy="-27" r="4.5" fill="#febc2e"/><circle cx="36" cy="-27" r="4.5" fill="#28c840"/>
-      <text class="shot-name" x="315" y="-22" text-anchor="middle">COLORSTITCH · TOP SURFACE · ADVANCED</text>
-      <image href="images/colotstitch-slowstart.png" x="0" y="0" width="631" height="573"/>
-      <rect class="spot" x="116" y="299" width="164" height="34" rx="8"/>
-      <rect class="spot2" x="10" y="394" width="608" height="42" rx="8"/>
+      <text class="shot-name" x="315" y="-22" text-anchor="middle">COLORSTITCH · TOP SURFACE · PATTERN</text>
+      <image href="images/ColorStitch-252-blend.webp" x="0" y="0" width="631" height="579"/>
+      <rect class="spot" x="104" y="220" width="186" height="28" rx="8"/>
+      <rect class="spot2" x="12" y="314" width="510" height="42" rx="8"/>
     </g>
     <text x="800" y="830" text-anchor="middle" class="label label-dim">6 transition shapes (Even · Slow start/end · S-curve · custom γ · Hard step). The preview bar shows the exact per-line sequence that prints</text>
   </g>
@@ -301,22 +301,22 @@
   <!-- STEP 12 · 3-colour S-curve + Stripes, side by side -->
   <g data-fade id="shot-styles">
     <text x="800" y="120" text-anchor="middle" class="label label-big">3-COLOUR BLEND · EXACT STRIPES</text>
-    <g class="shot-card" transform="translate(125,250) scale(0.82)">
-      <rect class="shot-frame" x="-14" y="-42" width="653" height="499" rx="10"/>
+    <g class="shot-card" transform="translate(125,220) scale(0.82)">
+      <rect class="shot-frame" x="-14" y="-42" width="653" height="630" rx="10"/>
       <rect class="shot-bar" x="-14" y="-42" width="653" height="30" rx="10"/>
       <text class="shot-name" x="312" y="-22" text-anchor="middle">SMOOTH BLEND · 3 COLOURS · S-CURVE</text>
-      <image href="images/colotstitch-S-curve-3colorblend.png" x="0" y="0" width="625" height="443"/>
-      <rect class="spot" x="52" y="44" width="572" height="32" rx="8"/>
-      <rect class="spot2" x="14" y="322" width="597" height="44" rx="8"/>
+      <image href="images/ColorStitch-252-scurve.webp" x="0" y="0" width="625" height="574"/>
+      <rect class="spot" x="103" y="219" width="184" height="27" rx="8"/>
+      <rect class="spot2" x="12" y="312" width="505" height="41" rx="8"/>
     </g>
-    <g class="shot-card" transform="translate(800,250) scale(0.82)">
-      <rect class="shot-frame" x="-14" y="-42" width="665" height="547" rx="10"/>
+    <g class="shot-card" transform="translate(800,220) scale(0.82)">
+      <rect class="shot-frame" x="-14" y="-42" width="665" height="629" rx="10"/>
       <rect class="shot-bar" x="-14" y="-42" width="665" height="30" rx="10"/>
-      <text class="shot-name" x="318" y="-22" text-anchor="middle">STRIPES · MANUAL BAND SIZES</text>
-      <image href="images/colotstitch-stripes.png" x="0" y="0" width="637" height="491"/>
-      <rect class="spot" x="144" y="238" width="106" height="108" rx="8"/>
+      <text class="shot-name" x="318" y="-22" text-anchor="middle">STRIPES · SIZES IN MM</text>
+      <image href="images/ColorStitch-252-stripes.webp" x="0" y="0" width="637" height="573"/>
+      <rect class="spot" x="118" y="140" width="118" height="96" rx="8"/>
     </g>
-    <text x="800" y="830" text-anchor="middle" class="label label-dim">3 colours share the surface by %. Stripes repeat exact counts: 10×A, 20×B, until the surface is full</text>
+    <text x="800" y="830" text-anchor="middle" class="label label-dim">3 colours share the surface by %. Stripes have a real size in mm and repeat until the surface is full</text>
   </g>
 
   <!-- STEP 13 · real print proof: gcode vs printed part -->
@@ -520,12 +520,12 @@ const states = [
     setPill('pill-scurve',true);
     setText('top-sub','S-curve · sharper 50/50 crossover, same 2 colors');
   },
-  // STEP 9 — Line Distribution Mode: same colors, wrong order vs. clean order on complex tops
+  // STEP 9 — a line cut by a hole: before 2.4.6 the count scrambled, since 2.4.6 position decides (Line distribution mode is gone)
   ()=>{
     fade('compare-widget',true);
     const clean = buildLineColors('smooth2','scurve');
-    redrawCompare('LINE DISTRIBUTION MODE', 'DEFAULT · fragmented', 'LANEQUANT · clean', scramble(clean), clean);
-    setText('top-sub','holes/concavities can scramble print order');
+    redrawCompare('LINES CUT BY A HOLE', 'BEFORE 2.4.6', 'SINCE 2.4.6', scramble(clean), clean);
+    setText('top-sub','every line takes its colour from where it sits, so a hole changes nothing');
   },
   // STEP 10 — switch style to Stripes + Monotonic Line gotcha (reuse compare widget)
   ()=>{
@@ -568,9 +568,9 @@ function rebuildTo(n){
   ['inset-bands','cubetop-bands','cmp-left-bands','cmp-right-bands'].forEach(id=>{ const e=document.getElementById(id); if(e) e.innerHTML=''; });
   setText('top-label','CUBE · BASE STATE');
   setText('top-sub','single tool · uniform color');
-  setText('cmp-heading','LINE DISTRIBUTION MODE');
-  setText('cmp-left-label','DEFAULT');
-  setText('cmp-right-label','LANEQUANT');
+  setText('cmp-heading','LINES CUT BY A HOLE');
+  setText('cmp-left-label','BEFORE 2.4.6');
+  setText('cmp-right-label','SINCE 2.4.6');
   for(let i=0;i<=n;i++) states[i]();
 }
 

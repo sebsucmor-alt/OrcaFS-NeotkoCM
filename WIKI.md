@@ -2,18 +2,17 @@
 
 > Features conceived and designed by **[Neotko](https://github.com/sebsucmor-alt)** — inventor of *Neosanding*, now known as **Ironing** in OrcaSlicer, PrusaSlicer, Bambu Studio and Cura.
 
-> **Prefer to play rather than read?** There is an
-> **[interactive tour](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/)** covering everything
-> in this document, with live demos running the slicer's own colour and pattern code. This file
-> stays the written reference; every page over there carries its `§` number so the two match up.
+> **Prefer to play rather than read?** Open **[the site](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/)**: every tool has its own page, with
+> demos you can touch. This file stays the written reference, and the pages over there carry the `§`
+> numbers of the sections they cover.
 
-> **On the name.** The fork is **Neotko**. *FullSpectrum* is **Radu/Radoux's** fork, which this
+> **On the name.** The fork is **NeotkoCM**, made by Neotko. *FullSpectrum* is **Radu/Radoux's** fork, which this
 > one grew out of. Radu joined the Snapmaker team and that work went into the official Snapmaker
 > Orca base, which is what this pack now sits on. The two are separate projects.
 
-This is Neotko's feature pack, ported on top of the official **Snapmaker Orca 2.3.5** base. It adds a set of surface-quality, colour-blending, wall-generation and workflow features. Everything here is **opt-in** — with the new options left at their defaults, Snapmaker Orca behaves like the stock build. This guide explains what each feature does and how to use it; no programming knowledge required.
+This is Neotko's feature pack, on top of the official **Snapmaker Orca 2.4.2** (since 2.5.1). It adds a set of surface-quality, colour-blending, wall-generation and workflow features. Everything here is **opt-in** — with the new options left at their defaults, Snapmaker Orca behaves like the stock build. This guide explains what each feature does and how to use it; no programming knowledge required.
 
-> **About this build.** This is a feature pack meant for **pick & choose** — each block (ColorStitch, Penultimate, Libre Mode, NeoArachne, NeoTower, Align & Stack) can be adopted independently. Some surfaces are marked **(WIP)**: they are usable but still being refined, or not yet wired in this base. Review your G-code before long prints.
+> **About this build.** This is a feature pack meant for **pick & choose** — each block (ColorStitch, Penultimate, Libre Mode, NeoArachne, NeoTower, Align & Construct) can be adopted independently. Some surfaces are marked **(WIP)**: they are usable but still being refined, or not yet wired in this base. Review your G-code before long prints.
 
 ---
 
@@ -31,94 +30,145 @@ The two zones together form the Sandwich over your fill. You build it in one pla
 
 The goal is not "presets that work" — it is a **playground**. Mix, stack, experiment, save profiles, paint them, and see what surface comes out.
 
-Beyond surface effects the pack also adds a **new wall-generation engine** — **NeoArachne** (§8) — a **post-slice wipe-tower planner** — **NeoTower** (§9) — and a set of professional/experimental unlocks under **Libre Mode** (§4), including the **Align & Stack** gizmo (§7).
+Beyond surface effects the pack also adds a **new wall-generation engine** — **NeoArachne** (§8) — a **post-slice wipe-tower planner** — **NeoTower** (§9) — and a set of professional/experimental unlocks under **Libre Mode** (§4), plus tools that work on the model itself: **Align & Construct** (§7), **Surface Cut** (§27), **Vector Brush and Clay** (§30), **Surface Effects** (§31) and the **Primitive Generator** (§32).
 
 ---
 
 ## Table of Contents
 
-1. [Surface ColorStitch — the Sandwich](#1-surface-colorstitch--the-sandwich)
-   - 1a. [The pass stack & pass kinds](#1a-the-pass-stack--pass-kinds)
-   - 1b. [ColorStitch pass — per-line color patterns](#1b-colorstitch-pass--per-line-color-patterns)
-   - 1c. [PathBlend pass — smooth gradient](#1c-pathblend-pass--smooth-gradient)
-   - 1d. [Zone and filament filters (retired in 2.4.6)](#1d-zone-and-filament-filters-retired-in-246)
-   - 1e. [Filament & TD preview](#1e-filament--td-preview)
-   - 1f. [How gradients and stripes find their lines (2.4.6)](#1f-how-gradients-and-stripes-find-their-lines-246)
-   - 1g. [Palette generators (the old ColorStitch Studio)](#1g-palette-generators-the-old-colorstitch-studio)
-2. [Neoweaving + Monotonic Interlayer Nesting (WIP)](#2-neoweaving--monotonic-interlayer-nesting-wip)
-3. [Penultimate Top Layers](#3-penultimate-top-layers)
-4. [Libre Mode](#4-libre-mode)
-   - 4a. [Enabling Libre Mode](#4a-enabling-libre-mode)
-   - 4b. [Floating objects](#4b-floating-objects)
-   - 4c. [Assembled Boolean mode](#4c-assembled-boolean-mode)
-   - 4d. [Per-volume XY compensation](#4d-per-volume-xy-compensation)
-   - 4e. [Copy / Paste Process Settings](#4e-copy--paste-process-settings)
-   - 4f. [Assembled Parts — full options](#4f-assembled-parts--full-options)
-   - 4g. [World-space import (WIP)](#4g-world-space-import-wip)
-   - 4h. [Internal-bridge handling](#4h-internal-bridge-handling)
-   - 4i. [Realistic Shading (2.3.9) — Phong + SSAO + contact shadow in Prepare](#4i-realistic-shading-239--phong--ssao--contact-shadow-in-prepare)
-5. [S3DFactory — Simplify3D project import](#5-s3dfactory--simplify3d-project-import)
-6. [Surface Effect Profiles & ColorStitch Painter](#6-surface-effect-profiles--colorstitch-painter)
-   - 6a. [Saving and managing profiles](#6a-saving-and-managing-profiles)
-   - 6b. [The ColorStitch Painter gizmo](#6b-the-colorstitch-painter-gizmo)
-   - 6c. [Palette groups, slot cap & Save All](#6c-palette-groups-slot-cap--save-all)
-   - 6d. [Painter mode at slice time](#6d-painter-mode-at-slice-time)
-   - 6e. [Profile persistence and 3MF round-trip](#6e-profile-persistence-and-3mf-round-trip)
-   - 6f. [Weave preview on the painted surface](#6f-weave-preview-on-the-painted-surface)
-   - 6g. [MixedFilament Object mode (Beta)](#6g-mixedfilament-object-mode-beta)
-   - 6h. [Highlight active colour — where is this colour applied? (2.4.0)](#6h-highlight-active-colour--where-is-this-colour-applied-240)
-   - 6i. [Painted colours stay visible outside the painter (2.4.0)](#6i-painted-colours-stay-visible-outside-the-painter-240)
-7. [Align & Stack — align and stack two objects](#7-align--stack--align-and-stack-two-objects)
-8. [NeoArachne — alternative wall generator](#8-neoarachne--alternative-wall-generator)
-   - 8a. [Turning it on](#8a-turning-it-on)
-   - 8b. [Per-feature engine choice](#8b-per-feature-engine-choice)
-   - 8c. [Edge Closure controls](#8c-edge-closure-controls)
-   - 8d. [Preview Lab](#8d-preview-lab)
-9. [NeoTower — post-slice wipe tower](#9-neotower--post-slice-wipe-tower)
-   - 9a. [Tower type](#9a-tower-type)
-   - 9b. [Zigurat taper](#9b-zigurat-taper)
-   - 9c. [Sandwich purge compaction](#9c-sandwich-purge-compaction)
-   - 9d. [Sandwich wipe reserve](#9d-sandwich-wipe-reserve)
-   - 9e. [Adaptive layers × multi-tool × Sandwich (WIP)](#9e-adaptive-layers--multi-tool--sandwich-wip)
-10. [Bump Mapping Editor — texture-driven wall & top-surface relief](#10-bump-mapping-editor--texture-driven-wall--top-surface-relief)
-    - 10a. [All mode — object-wide wall texture](#10a-all-mode--object-wide-wall-texture)
-    - 10b. [Painter mode — per-zone texture](#10b-painter-mode--per-zone-texture)
-    - 10c. [Top mode — ZBump, top-surface height-map relief](#10c-top-mode--zbump-top-surface-height-map-relief)
-11. [Precision Adaptive Layer Height — point-based layer height curve](#11-precision-adaptive-layer-height--point-based-layer-height-curve)
-    - 11a. [Adapt to Color — color-aware height guidance](#11a-adapt-to-color-238-wip--color-aware-height-guidance)
-    - 11b. [Slope Pattern Recolor — keep the pattern alive on slopes](#11b-slope-pattern-recolor-238-wipexperimental--keep-the-pattern-alive-on-slopes)
-12. [NeoWave Support (WIP) — Wave-Huygens roof + hollow pillar + contact layer](#12-neowave-support-wip--wave-huygens-roof--hollow-pillar--contact-layer)
-13. [Painter Pro Mode — precision tools for the stock Color Painting gizmo](#13-painter-pro-mode--precision-tools-for-the-stock-color-painting-gizmo)
-    - 13a. [Brush precision](#13a-brush-precision)
-    - 13b. [Paint perimeters only + Extra walls](#13b-paint-perimeters-only--extra-walls)
-    - 13c. [Rectangle & Polygon masks](#13c-rectangle--polygon-masks)
-    - 13d. [Surface depth (2.3.8) — project a painted surface into the object](#13d-surface-depth-238--project-a-painted-surface-into-the-object)
-    - 13e. [Per color (2.3.8) — different Walls / Depth per painted color](#13e-per-color-238--different-walls--depth-per-painted-color)
-14. [NeoStitch Interlock (WIP, ⚠️ UNTESTED) — Z-axis layer interlocking](#14-neostitch-interlock-wip--untested--z-axis-layer-interlocking)
-15. [Expert G-code Reprocessor (2.3.8) — layer-ranged, per-tool G-code post-processing](#15-expert-g-code-reprocessor-238--layer-ranged-per-tool-g-code-post-processing)
-16. [PerObject Support (2.3.9) — support that avoids the other objects on the plate](#16-perobject-support-239--support-that-avoids-the-other-objects-on-the-plate)
-17. [Gravity ("True Objects") — real floor, honest bridges](#17-gravity-true-objects--real-floor-honest-bridges)
+- [1. Surface ColorStitch — the Sandwich](#1-surface-colorstitch--the-sandwich)
+    - [1a. The pass stack & pass kinds](#1a-the-pass-stack--pass-kinds)
+    - [1b. ColorStitch pass — per-line color patterns](#1b-colorstitch-pass--per-line-color-patterns)
+    - [1c. PathBlend pass — smooth gradient](#1c-pathblend-pass--smooth-gradient)
+    - [1d. Zone and filament filters (retired in 2.4.6)](#1d-zone-and-filament-filters-retired-in-246)
+    - [1e. Filament & TD preview](#1e-filament--td-preview)
+    - [1f. How gradients and stripes find their lines (2.4.6)](#1f-how-gradients-and-stripes-find-their-lines-246)
+    - [1g. Palette generators (the old ColorStitch Studio)](#1g-palette-generators-the-old-colorstitch-studio)
+- [2. Neoweaving + Monotonic Interlayer Nesting (WIP)](#2-neoweaving--monotonic-interlayer-nesting-wip)
+- [3. Penultimate Top Layers](#3-penultimate-top-layers)
+- [4. Libre Mode](#4-libre-mode)
+    - [4a. Enabling Libre Mode](#4a-enabling-libre-mode)
+    - [4b. Floating objects](#4b-floating-objects)
+    - [4c. Assembled Boolean mode](#4c-assembled-boolean-mode)
+    - [4d. Per-volume XY compensation](#4d-per-volume-xy-compensation)
+    - [4e. Copy / Paste Process Settings](#4e-copy--paste-process-settings)
+    - [4f. Assembled Parts — full options](#4f-assembled-parts--full-options)
+    - [4g. World-space import (WIP)](#4g-world-space-import-wip)
+    - [4h. Internal-bridge handling](#4h-internal-bridge-handling)
+    - [4i. Realistic Shading (2.3.9) — Phong + SSAO + contact shadow in Prepare](#4i-realistic-shading-239--phong--ssao--contact-shadow-in-prepare)
+    - [4j. Force solid continuity (2.5.2)](#4j-force-solid-continuity-252)
+    - [4k. Disable minimum sparse infill threshold (2.5.2)](#4k-disable-minimum-sparse-infill-threshold-252)
+- [5. S3DFactory — Simplify3D project import](#5-s3dfactory--simplify3d-project-import)
+- [6. Surface Effect Profiles & ColorStitch Painter](#6-surface-effect-profiles--colorstitch-painter)
+    - [6a. Saving and managing profiles](#6a-saving-and-managing-profiles)
+    - [6b. The ColorStitch Painter gizmo](#6b-the-colorstitch-painter-gizmo)
+    - [6c. Palette groups, slot cap & Save All](#6c-palette-groups-slot-cap--save-all)
+    - [6d. Painter mode at slice time](#6d-painter-mode-at-slice-time)
+    - [6e. Profile persistence and 3MF round-trip](#6e-profile-persistence-and-3mf-round-trip)
+    - [6f. Weave preview on the painted surface](#6f-weave-preview-on-the-painted-surface)
+    - [6g. MixedFilament Object mode (Beta)](#6g-mixedfilament-object-mode-beta)
+    - [6h. Highlight active colour — where is this colour applied? (2.4.0)](#6h-highlight-active-colour--where-is-this-colour-applied-240)
+    - [6i. Painted colours stay visible outside the painter (2.4.0)](#6i-painted-colours-stay-visible-outside-the-painter-240)
+    - [6j. SVG stickers (2.4.8, extended in 2.5.0 and 2.5.1)](#6j-svg-stickers-248-extended-in-250-and-251)
+    - [6k. MixedFilament Depth recipe (2.5.0, experimental)](#6k-mixedfilament-depth-recipe-250-experimental)
+- [7. Align & Construct — place, build and repair](#7-align--construct--place-build-and-repair)
+    - [7a. Three tabs (2.5.1)](#7a-three-tabs-251)
+    - [7b. See where it lands, and build parts (2.4.8)](#7b-see-where-it-lands-and-build-parts-248)
+    - [7c. Remesh (voxels): repair, offset and hollow (2.4.9)](#7c-remesh-voxels-repair-offset-and-hollow-249)
+    - [7d. Quick repair and Fill inside (2.5.1)](#7d-quick-repair-and-fill-inside-251)
+    - [7e. Booleans with any mix of parts (2.5.2)](#7e-booleans-with-any-mix-of-parts-252)
+- [8. NeoArachne — alternative wall generator](#8-neoarachne--alternative-wall-generator)
+    - [8a. Turning it on](#8a-turning-it-on)
+    - [8b. Per-feature engine choice](#8b-per-feature-engine-choice)
+    - [8c. Edge Closure controls](#8c-edge-closure-controls)
+    - [8d. Preview Lab](#8d-preview-lab)
+- [9. NeoTower — post-slice wipe tower](#9-neotower--post-slice-wipe-tower)
+    - [9a. Tower type](#9a-tower-type)
+    - [9b. Zigurat taper](#9b-zigurat-taper)
+    - [9c. Sandwich purge compaction](#9c-sandwich-purge-compaction)
+    - [9d. Sandwich wipe reserve](#9d-sandwich-wipe-reserve)
+    - [9e. Variable layer height (Experimental)](#9e-variable-layer-height-experimental)
+- [10. Bump Mapping Editor — texture-driven wall & top-surface relief](#10-bump-mapping-editor--texture-driven-wall--top-surface-relief)
+    - [10a. All mode — object-wide wall texture](#10a-all-mode--object-wide-wall-texture)
+    - [10b. Painter mode — per-zone texture](#10b-painter-mode--per-zone-texture)
+    - [10c. Top mode — ZBump, top-surface height-map relief](#10c-top-mode--zbump-top-surface-height-map-relief)
+- [11. Precision Adaptive Layer Height — point-based layer height curve](#11-precision-adaptive-layer-height--point-based-layer-height-curve)
+    - [11a. Adapt to Color (2.3.8, WIP) — color-aware height guidance](#11a-adapt-to-color-238-wip--color-aware-height-guidance)
+    - [11b. Slope Pattern Recolor (2.3.8, WIP/experimental) — keep the pattern alive on slopes](#11b-slope-pattern-recolor-238-wipexperimental--keep-the-pattern-alive-on-slopes)
+- [12. NeoWave Support (WIP) — Wave-Huygens roof + hollow pillar + contact layer](#12-neowave-support-wip--wave-huygens-roof--hollow-pillar--contact-layer)
+    - [12a. Contact layer (new, WIP — slice-verified, print-pending)](#12a-contact-layer-new-wip--slice-verified-print-pending)
+- [13. Painter Pro Mode — precision tools for the stock Color Painting gizmo](#13-painter-pro-mode--precision-tools-for-the-stock-color-painting-gizmo)
+    - [13a. Brush precision](#13a-brush-precision)
+    - [13b. Paint perimeters only + Extra walls](#13b-paint-perimeters-only--extra-walls)
+    - [13c. Rectangle & Polygon masks](#13c-rectangle--polygon-masks)
+    - [13d. Surface depth (2.3.8) — project a painted surface into the object](#13d-surface-depth-238--project-a-painted-surface-into-the-object)
+    - [13e. Per color (2.3.8) — different Walls / Depth per painted color](#13e-per-color-238--different-walls--depth-per-painted-color)
+- [14. NeoStitch Interlock (WIP, ⚠️ UNTESTED) — Z-axis layer interlocking](#14-neostitch-interlock-wip--untested--z-axis-layer-interlocking)
+- [15. Expert G-code Reprocessor (2.3.8) — layer-ranged, per-tool G-code post-processing](#15-expert-g-code-reprocessor-238--layer-ranged-per-tool-g-code-post-processing)
+- [16. PerObject Support (2.3.9) — support that avoids the other objects on the plate](#16-perobject-support-239--support-that-avoids-the-other-objects-on-the-plate)
+- [17. Gravity ("True Objects") — real floor, honest bridges](#17-gravity-true-objects--real-floor-honest-bridges)
     - [17a. Snap & Drag — auto-rest on the real surface below (2.3.9, extended 2.4.0 and 2.4.3)](#17a-snap--drag--auto-rest-on-the-real-surface-below-239-extended-240-and-243)
-18. [Typographic Spacing (2.3.9) — real kerning for embossed text](#18-typographic-spacing-239--real-kerning-for-embossed-text)
-19. [Bridging infill extra expansion (2.4.0) — anchor bridges before they cross](#19-bridging-infill-extra-expansion-240--anchor-bridges-before-they-cross)
-20. [RealColor View — see the colour you are actually going to print](#20-realcolor-view--see-the-colour-you-are-actually-going-to-print)
-    - 20a. [Photo Mode in the G-code viewer (2.4.4)](#20a-photo-mode-in-the-g-code-viewer-244)
-21. [Real prints — what this actually looks like off the bed](#21-real-prints--what-this-actually-looks-like-off-the-bed)
-22. [Photo Mode (2.4.2) — a photo studio inside Prepare](#22-photo-mode-242--a-photo-studio-inside-prepare)
-23. [Height Adaptive Effects (2.4.3) — settings that change with height](#23-height-adaptive-effects-243--settings-that-change-with-height)
-24. [Support Zones (2.4.4, extended in 2.4.5) — supports you aim](#24-support-zones-244-extended-in-245--supports-you-aim)
-    - 23a. [Building the list](#23a-building-the-list)
-    - 23b. [Drawing the curve](#23b-drawing-the-curve)
-    - 23c. [Steps or ramp — and the number that decides](#23c-steps-or-ramp--and-the-number-that-decides)
-    - 23d. [The effects](#23d-the-effects)
-    - 23e. [What it does to a real print, measured](#23e-what-it-does-to-a-real-print-measured)
-25. [Overhang Shadow (2.4.5) — the wall an overhang lands on](#25-overhang-shadow-245--the-wall-an-overhang-lands-on)
-26. [NeoStroke (2.4.6, debug mode only) — walls planned as strokes, for lettering](#26-neostroke-246-debug-mode-only--walls-planned-as-strokes-for-lettering)
-    - 26a. [What it actually does](#26a-what-it-actually-does)
-    - 26b. [Turning it on](#26b-turning-it-on)
-    - 26c. [The three controls that matter](#26c-the-three-controls-that-matter)
-    - 26d. [The path viewer](#26d-the-path-viewer)
-    - 26e. [Where it stands](#26e-where-it-stands)
+- [18. Typographic Spacing (2.3.9) — real kerning for embossed text](#18-typographic-spacing-239--real-kerning-for-embossed-text)
+    - [18a. Turning it on](#18a-turning-it-on)
+    - [18b. When the checkbox is greyed out](#18b-when-the-checkbox-is-greyed-out)
+    - [18c. macOS fonts — a fix specific to this fork](#18c-macos-fonts--a-fix-specific-to-this-fork)
+    - [18d. Font search actually filters now](#18d-font-search-actually-filters-now)
+    - [18e. Under the hood (and what comes next)](#18e-under-the-hood-and-what-comes-next)
+- [19. Bridging infill extra expansion (2.4.0) — anchor bridges before they cross](#19-bridging-infill-extra-expansion-240--anchor-bridges-before-they-cross)
+- [20. RealColor View — see the colour you are actually going to print](#20-realcolor-view--see-the-colour-you-are-actually-going-to-print)
+    - [20a. Photo Mode in the G-code viewer (2.4.4)](#20a-photo-mode-in-the-g-code-viewer-244)
+    - [20b. Notes](#20b-notes)
+    - [20c. The RealView light (2.4.9)](#20c-the-realview-light-249)
+- [21. Real prints — what this actually looks like off the bed](#21-real-prints--what-this-actually-looks-like-off-the-bed)
+- [22. Photo Mode (2.4.2) — a photo studio inside Prepare](#22-photo-mode-242--a-photo-studio-inside-prepare)
+    - [22a. The stage](#22a-the-stage)
+    - [22b. Lights](#22b-lights)
+    - [22c. Materials, per filament slot](#22c-materials-per-filament-slot)
+    - [22d. Environment](#22d-environment)
+    - [22e. Quality, and the floor reflection](#22e-quality-and-the-floor-reflection)
+    - [22f. Getting the picture out](#22f-getting-the-picture-out)
+    - [22g. Presets](#22g-presets)
+- [23. Height Adaptive Effects (2.4.3) — settings that change with height](#23-height-adaptive-effects-243--settings-that-change-with-height)
+    - [23a. Building the list](#23a-building-the-list)
+    - [23b. Drawing the curve](#23b-drawing-the-curve)
+    - [23c. Steps or ramp — and the number that decides](#23c-steps-or-ramp--and-the-number-that-decides)
+    - [23d. The effects](#23d-the-effects)
+    - [23e. What it does to a real print, measured](#23e-what-it-does-to-a-real-print-measured)
+- [24. Support Zones (2.4.4, rebuilt in 2.5.1) — supports you aim](#24-support-zones-244-rebuilt-in-251--supports-you-aim)
+- [25. Overhang Shadow (2.4.5) — the wall an overhang lands on](#25-overhang-shadow-245--the-wall-an-overhang-lands-on)
+- [26. NeoStroke (2.4.6, debug mode only) — walls planned as strokes, for lettering](#26-neostroke-246-debug-mode-only--walls-planned-as-strokes-for-lettering)
+    - [26a. What it actually does](#26a-what-it-actually-does)
+    - [26b. Turning it on](#26b-turning-it-on)
+    - [26c. The three controls that matter](#26c-the-three-controls-that-matter)
+    - [26d. The path viewer](#26d-the-path-viewer)
+    - [26e. Where it stands](#26e-where-it-stands)
+- [27. Surface Cut (2.5.2) — pieces that print lying flat, and click together](#27-surface-cut-252--pieces-that-print-lying-flat-and-click-together)
+- [28. NozzleAutoTune (2.5.2) — a different nozzle on each head](#28-nozzleautotune-252--a-different-nozzle-on-each-head)
+- [29. Vector mode, SVG decals and Shape mask (2.4.9)](#29-vector-mode-svg-decals-and-shape-mask-249)
+    - [29a. Shape mask with curves](#29a-shape-mask-with-curves)
+    - [29b. Vector mode and SVG decals](#29b-vector-mode-and-svg-decals)
+- [30. Vector Brush and Clay (2.5.0) — draw on the model and give it volume](#30-vector-brush-and-clay-250--draw-on-the-model-and-give-it-volume)
+    - [30a. Vector Brush](#30a-vector-brush)
+    - [30b. Brush effects](#30b-brush-effects)
+    - [30c. Clay (experimental)](#30c-clay-experimental)
+    - [30d. Draw on surface and Wrap (experimental)](#30d-draw-on-surface-and-wrap-experimental)
+- [31. Surface Effects (2.5.1) — texture, rust, smooth and colour where you choose](#31-surface-effects-251--texture-rust-smooth-and-colour-where-you-choose)
+    - [31a. Clean edges, here and in Clay (2.5.2)](#31a-clean-edges-here-and-in-clay-252)
+- [32. Primitive Generator (2.5.0) — shapes by their real sizes, and OpenSCAD](#32-primitive-generator-250--shapes-by-their-real-sizes-and-openscad)
+    - [32a. OpenSCAD scripts](#32a-openscad-scripts)
+- [33. Walls on inner faces (2.5.2)](#33-walls-on-inner-faces-252)
+- [34. The painting survives every edit](#34-the-painting-survives-every-edit)
+    - [34a. Booleans and Split (2.4.8)](#34a-booleans-and-split-248)
+    - [34b. Cut (2.4.9)](#34b-cut-249)
+    - [34c. Recipes, bump zones and stickers too (2.5.2)](#34c-recipes-bump-zones-and-stickers-too-252)
+- [35. Print order and stacked objects](#35-print-order-and-stacked-objects)
+    - [35a. Print order (2.4.9, experimental)](#35a-print-order-249-experimental)
+    - [35b. Stacked objects: real layers (2.4.8)](#35b-stacked-objects-real-layers-248)
+- [36. Hotends that switch off, and Extra Energy Save (2.4.5)](#36-hotends-that-switch-off-and-extra-energy-save-245)
+    - [36a. Extra Energy Save](#36a-extra-energy-save)
+    - [36b. Spiral lift stays on the bed](#36b-spiral-lift-stays-on-the-bed)
+- [Quick Reference](#quick-reference--where-to-find-things)
+- [Frequently Asked Questions](#frequently-asked-questions)
 
 ---
 
@@ -140,7 +190,7 @@ Each pass exposes:
 - a **kind** (see §1a),
 - its **thickness**, on the bar, in mm,
 - an **angle** (`-1 = auto`; scroll the wheel over the pass preview bar to rotate it),
-- an **`ADV…`** button for the pass's detailed settings: the pattern dialog for ColorStitch (§1b), the start and end zone editor for PathBlend (§1c).
+- a button for the pass's detailed settings: **`Pattern…`** on a ColorStitch pass (§1b), **`Profile…`** on a PathBlend one (§1c).
 
 A **Perimeter override** checkbox *clones the walls into every Solid pass*, useful when you want the perimeter reprinted with each glaze.
 
@@ -156,7 +206,7 @@ Each pass in a zone is one of:
 |------|--------------|
 | **None** | Empty slot — no pass here. |
 | **Solid** | A normal solid fill pass with its own tool, angle and Z share. **Stack 2–3 Solid passes** and you get the classic *MultiPass* effect: cross-hatch (two angles, two colours), a glaze pass over a base, or an optical colour blend. |
-| **ColorStitch** | Decides the filament line by line across the surface — stripes, dithered blends, hard bands or a custom pattern. Configured with its **`ADV…`** button (§1b). |
+| **ColorStitch** | Decides the filament line by line across the surface — stripes, dithered blends, hard bands or a custom pattern. Configured with its **`Pattern…`** button (§1b). |
 | **PathBlend Half** | A gradient pass with **no complementary cap** — the ramp climbs from its floor straight up, one tool only (§1c). |
 | **PathBlend Full** | A gradient pass with a ramp **and** a complementary cap in a second tool, filling the rest of the layer height (§1c). |
 
@@ -168,7 +218,7 @@ PathBlend is always a single full-height gradient — when you pick a PathBlend 
 
 ### 1b. ColorStitch pass — per-line color patterns
 
-A **ColorStitch** pass decides which filament prints each fill line. Open its **`ADV…`** button in the Painter's Pro department to configure it. *(2.4.6)* That is the only way in now. The **Edit gradient…** button went with the Sandwich Editor, and it opened this same dialog.
+A **ColorStitch** pass decides which filament prints each fill line. Open its **`Pattern…`** button in the Painter's Pro department to configure it. *(2.4.6)* That is the only way in now. The **Edit gradient…** button went with the Sandwich Editor, and it opened this same dialog.
 
 > **Which infill patterns does ColorStitch work on? (2.4.0)** Since 2.4.0 it works on **Monotonic**,
 > **Monotonic Line**, **Rectilinear** and **Hilbert Curve** out of the box — the old "ColorStitch on
@@ -177,7 +227,7 @@ A **ColorStitch** pass decides which filament prints each fill line. Open its **
 > so the dithering is less predictable, but the results can be worth having. Getting a clean dither on
 > Hilbert Curve in particular takes some tuning and does not always come out.
 
-![The redesigned ADV dialog — pick a Pattern style and only that style's controls are shown](docs/images/ColorStitch-newADVUX.png)
+![The ColorStitch dialog: pick a Pattern style and only its controls show. Here, stripes set in mm](docs/images/ColorStitch-252-stripes.webp)
 
 **Pattern style** picks *where the pattern comes from*. Only one style is active at a time — they're mutually exclusive by design (a custom string, a MixedFilament recipe, a weave, a blend and a set of stripes can't all drive the same pass at once), and a one-line note under the selector always says what the active style does, shown in amber when it overrides everything else:
 
@@ -192,7 +242,7 @@ A **ColorStitch** pass decides which filament prints each fill line. Open its **
 
 One of those styles, with the live preview of how the surface will look:
 
-![Smooth blend, 3 colours — 32% / 37% with the third colour auto-filling the remaining 31%, 31% colour overlap and an Even transition shape. The preview shows both the line strip and a square sample drawn at the pass angle](docs/images/colotstitch-slowstart.png)
+![Smooth blend, 3 colours: 50 % and 33 %, the first colour takes the remaining 17 %, 60 % overlap and Slow start. The preview shows the line strip and a square sample at the pass angle](docs/images/ColorStitch-252-blend.webp)
 
 
 **Colours used** — pick **Color 1–4** (each maps to a loaded filament). Only shown for the two blend styles and Stripes — Custom/MixedFilament/Weave patterns already carry their own colours in the digit string.
@@ -247,11 +297,11 @@ A **PathBlend** pass creates a **continuous gradient** across the surface: one f
 - **ramp end** — the ramp's top height (mm), at the high edge. In **Half** mode this is locked to the full layer height (no cap exists to fill the rest). In **Full** mode you can drag it all the way up to the layer height too — that leaves **zero** of the cap's colour in that area ("techo"), useful when a translucent (high-TD) filament needs full opaque coverage instead of a thin sliver of the wrong colour on top.
 - **Mode** — a cycling button through **Linear / Ease In / Ease Out / Ease In-Out**, shaping how quickly the ramp climbs (only used by an older engine path that normal settings no longer reach; the per-scanline staircase engine that actually prints today ramps linearly in `t` before the start/end zone below is applied).
 
-**`ADV…` — start/end zone editor.** Opens a small cross-section graph of the layer: the horizontal axis is position across the surface, the vertical axis is real height in mm. Two draggable handles set the shape:
+**`Profile…` — start/end zone editor.** Opens a small cross-section graph of the layer: the horizontal axis is position across the surface, the vertical axis is real height in mm. Two draggable handles set the shape:
 - the **low handle** — where the ramp starts to rise, and how low its floor sits;
 - the **high handle** — where the ramp finishes rising, and how high its top reaches.
 
-By default the ramp spans the full surface edge-to-edge (the classic behaviour). Drag the low handle right to add a flat "start zone" before the ramp begins climbing; drag the high handle left to add a flat "end zone" after it's done. It opens from the PathBlend pass's `ADV…` button in the Painter's Pro department.
+By default the ramp spans the full surface edge-to-edge (the classic behaviour). Drag the low handle right to add a flat "start zone" before the ramp begins climbing; drag the high handle left to add a flat "end zone" after it's done. It opens from the PathBlend pass's `Profile…` button in the Painter's Pro department.
 
 > **(2.4.0) Fixed — a flat PathBlend on some surfaces.** The staircase gives **one height per fill line**, which quietly assumed the surface pattern hands it **one line at a time**. `Monotonic line` does; plain `Monotonic` (and other patterns that chain their lines into a long zigzag) does **not** — the whole surface arrived as a single line, got a single height, and the gradient came out flat with no Z change at all. It was most visible on **bottom surfaces**, whose default pattern is `Monotonic`, while tops set to `Monotonic line` looked fine — but the same top would have broken with the same setting. PathBlend now asks for unchained lines itself, so **the gradient no longer depends on the surface pattern you chose**.
 
@@ -279,6 +329,8 @@ The **(TD)** grid in the Painter's **Object & TD** department (§6b) sets how pa
 | 0.5 – 3.0 | Opaque-translucent — some lower layer shows through |
 | 3.0 – 7.0 | Translucent — needs several passes to block |
 | 7.0 – 10+ | Highly translucent — lower colour almost always visible |
+
+*(2.4.9)* TD is in **millimetres** everywhere, like HueForge and RealView. Before, some places read it as a number of layers.
 
 Four **TD sliders** (one per filament) are saved **per machine** (`neotko_td_1..4`) — they describe your actual filaments, not the print profile. The Pro department's **Recipe | Result** previews use them to show the colour a stack should come out as. *(2.4.6)* The old **Filament & TD** panel at the foot of the Sandwich Editor went with the editor; the sliders were always these same four numbers.
 
@@ -329,7 +381,7 @@ For reference, the Studio's **Mode** dropdown offered:
 
 ## 2. Neoweaving + Monotonic Interlayer Nesting (WIP)
 
-> **(WIP — not wired in this build.)** Neoweaving and its companion, Monotonic Interlayer Nesting, are not yet ported to this Snapmaker 2.3.5 base and will arrive in a later release. The description below documents the intended behaviour.
+> **(WIP — not wired in this build.)** Neoweaving and its companion, Monotonic Interlayer Nesting, are not ported to this base. The description below documents the intended behaviour.
 
 **Neoweaving** alternates the Z height of successive fill lines on each layer: odd lines at the nominal height, even lines slightly higher (by an *amplitude*). The next layer inverts the pattern, so the elevated lines nestle into the recesses below — **mechanical interlocking** between layers, like puzzle pieces. It improves inter-layer adhesion and vibration damping without changing external dimensions. This is a structural technique, not a visual one.
 
@@ -443,6 +495,57 @@ look — nothing changes for a normal build.
 - No new toggle to learn — it's automatic once Libre Mode is on, and falls back silently to the
   stock shader if a shader/framebuffer isn't available on your GPU.
 
+### 4j. Force solid continuity (2.5.2)
+
+A layer can be solid from side to side and still come out split in two. Orca looks at what each spot has
+**on top**: nothing (top surface) or the next layer (internal solid), and fills each area on its own.
+The border prints as a groove with the outline of whatever rests on it: letters in an assembly, or a
+step in a single part.
+
+*Only one wall on top surfaces* adds to it. It moves the other walls to that same border, inside the solid.
+Whether it does depends on *One wall threshold*, a percentage of the line width, so the same part could
+split at one size and not at another, or zigzag in between.
+
+![Same layer with Force solid continuity off (seams following the letters on top) and on (one continuous solid layer)](docs/images/LibreMode-252-solid-continuity.webp)
+
+![A wave icon with Only one wall on top surfaces, off and on: the inner walls inside the solid are gone](docs/images/LibreMode-252-solid-continuity-walls.webp)
+
+With the switch on:
+
+- **It finds those layers by itself.** An area with top surface and internal solid and no sparse infill is
+  filled as one surface, with your top surface settings.
+- **Sparse infill is left alone.** To make a layer solid, list it in *Insert solid layers*, as always.
+  The listed layers are always filled as one block.
+- **No walls inside the solid.** With *Only one wall on top surfaces* on, listed layers with visible top
+  surface get one outer wall and one fill. The other layers keep all their walls on the outside. This works
+  with the Classic and Arachne wall generators.
+- **Sandwich stickers and Sandwich paint are safe.** An area with a sticker or paint on it, or inside the
+  depth of a *Depth recipe*, is left as it was.
+
+Good to know:
+
+- **Where:** Strength › Advanced, right below *Insert solid layers*. Per object, per part and per height
+  range. **Not in the global settings.** Only visible with LibreMode on, and **off by default**.
+- The covered part uses the top surface pattern and speed too. If you use ironing, it irons the whole area.
+- If the whole object has an effect on its top surface (Multipass, ColorStitch, NeoWeaving) or a top surface
+  density below 100%, only the listed layers are joined.
+- Parts of an assembly need the same settings to be joined. With different per-part settings each part is
+  still filled on its own.
+- **Without LibreMode** nothing changes for anyone.
+
+### 4k. Disable minimum sparse infill threshold (2.5.2)
+
+Orca (inherited from Slic3r and Bambu Studio) turns every sparse infill area smaller than
+*Minimum sparse infill threshold* (15 mm² by default) into internal solid infill, without telling you.
+On thin walls, scallops or vases this adds solid infill you never asked for (on one bowl it was about
+2 hours of extra print).
+
+- **Where:** Strength › Advanced, right above *Minimum sparse infill threshold*. Also per object.
+- **Only visible with LibreMode on**, and **on by default** there. While it is on, the threshold field
+  is greyed out, so you can see it does nothing.
+- **Turn it off** to get stock behaviour back.
+- **Without LibreMode** nothing changes for anyone.
+
 ---
 
 ## 5. S3DFactory — Simplify3D project import
@@ -516,13 +619,13 @@ This replaces a long-standing trap where the swatch kept showing a colour that h
 
 **The four departments**
 
-![Palette — Smart fill angle, the collapsible (TD) section, palette groups with New group / Delete / Save all, the saved Profiles strip (hovering a swatch shows its recipe and name), the Stickers (SVG) section and the Section view slider](docs/images/sandwich-editor-gizmo01.png)
+![Palette: the active colour and the tools on top, the library in groups, what is in use on this object, the stickers, and the brush and view switches](docs/images/painter-246-palette.png)
 
-![Generator — Gradient ramp and ColorStitch Pattern Color, each with a Start (A) and End (B) filament pair and the generated swatch row underneath, plus a scrollable Flat color strip](docs/images/sandwich-editor-gizmo02.png)
+![Generator: three cards, Gradient ramp, Flat color and ColorStitch Pattern Color, each with its strip of swatches](docs/images/painter-246-generator.png)
 
-![Pro — Recipe and Result previews at the top, then the three zones in printing order: Top (a ColorStitch pass over a Solid pass), Penultimate (empty, with its Add button) and Bottom (a ColorStitch pass), with the bridge warning and Perimeter override at the bottom](docs/images/sandwich-editor-gizmo03a.png)
+![Pro: a drawing of the zones and the Result on top, then Top, Penultimate and Bottom in printing order, each with its own passes](docs/images/painter-246-pro.png)
 
-![Object &amp; TD — the per-filament (TD) grid, always visible here, plus the MixedFilament Object checkbox and its Live recipe readout](docs/images/sandwich-editor-gizmo04.png)
+![Object and TD: one transmission distance for each filament, and the MixedFilament Object switch](docs/images/painter-246-object-td.png)
 
 **Walkthrough — painting a multi-pass Sandwich, step by step**
 
@@ -530,19 +633,19 @@ This replaces a long-standing trap where the swatch kept showing a colour that h
 > **Top Surface / Bottom Surface** switch and **(TD)** inside Pro). The **workflow is unchanged** —
 > for the current layout see the four department shots just above.
 
-![Step 1 — the object is selected and the ColorStitch Painter is picked from the gizmo toolbar](docs/images/Como-Pintar-SandwichMultipass01.png)
+![Step 1. The cube is selected and the ColorStitch Painter is one of the icons of the toolbar](docs/images/Painter-252-step-1.webp)
 
-![Step 2 — Generator department: a Gradient ramp between a Start (A) and End (B) filament pair. Hovering a generated swatch shows the two tools it uses and their real thicknesses, here T3/T4 at A 0.09 / B 0.11 mm](docs/images/Como-Pintar-SandwichMultipass02.png)
+![Step 2. Generator: a gradient ramp from filament 4 to filament 1, and the chosen swatch says A 0.07 and B 0.13 mm](docs/images/Painter-252-step-2.webp)
 
-![Step 3 — a swatch is chosen and becomes the active colour, then painted onto the top face of the cube](docs/images/Como-Pintar-SandwichMultipass03.png)
+![Step 3. The top face of the cube painted with the chosen colour, outlined in green](docs/images/Painter-252-step-3.webp)
 
-![Step 4 — Pro department: the recipe behind that colour, two Solid passes (T3 then T4). Recipe and Result at the bottom show the stack and the predicted colour](docs/images/Como-Pintar-SandwichMultipass04.png)
+![Step 4. Pro shows the recipe behind that colour: two Solid passes, filament 4 at 0.07 mm over filament 1 at 0.13](docs/images/Painter-252-step-4.webp)
 
-![Step 5 — a third Solid pass has been added with + layer, and the painted face updates to the new predicted colour](docs/images/Como-Pintar-SandwichMultipass05.png)
+![Step 5. A third Solid pass in yellow on top, and the painted face changes to the new predicted colour](docs/images/Painter-252-step-5.webp)
 
-![Step 6 — changing a pass kind: each pass offers Solid, ColorStitch, PB Half or PB Full from its dropdown](docs/images/Como-Pintar-SandwichMultipass06.png)
+![Step 6. Pass 1 changed to ColorStitch with its icon, and the face shows fine lines](docs/images/Painter-252-step-6.webp)
 
-![Step 7 — pass #1 switched to ColorStitch: the top face now shows the two-tool per-line pattern instead of a flat colour, while passes #2 and #3 stay Solid underneath](docs/images/Como-Pintar-SandwichMultipass07.png)
+![Step 7. Pass 1 is ColorStitch in 8 mm stripes, drawn on the face, with the two Solid passes underneath](docs/images/Painter-252-step-7.webp)
 
 **Layout and pass rows** *(2.4.0)*. The tool row (Select · Paint · Eraser · Eyedropper · Sticker · **?** ·
 Erase all) sits on **its own line** under the active-colour header, instead of sharing it — the panel had
@@ -621,7 +724,7 @@ Painted top surfaces show the **ColorStitch weave directly on the model** — th
 
 **Orientation matches the slice for a fixed angle.** The stripes run at the pass's **fixed angle**, and that angle is now **honoured exactly in the G-code**: for a fixed ColorStitch angle the slicer's per-layer fill-angle rotation is **locked out** (internally via the template-angle flag), so every layer keeps the painted orientation. Set the angle by **scrolling the mouse wheel over the pass preview bar** (Pro tray) — the bar, the 3D model and the print all rotate together in real time.
 
-> **Auto angle (`-1`).** With auto angle the slicer **alternates the fill direction every layer** (this is what gives a uniform finish), so a static preview cannot match the print. An amber **"auto angle"** tag appears next to **ADV** in that case — set a **fixed angle** (wheel over the bar) to lock the orientation.
+> **Auto angle (`-1`).** With auto angle the slicer **alternates the fill direction every layer** (this is what gives a uniform finish), so a static preview cannot match the print. The angle box then reads **auto**, in the same violet as the outline that pulses on the model. Set a **fixed angle** (wheel over the bar) to lock the orientation.
 
 **The Bottom zone is previewed too** *(2.4.0)*. Until now every on-model preview read the **Top** recipe only, so a colour whose **Bottom** zone carried its own ColorStitch or PathBlend showed up flat — or worse, wearing the Top colour. Now each painted slot is previewed **per zone**: upward-facing facets show the Top recipe, downward-facing facets show the Bottom one, each with its own islands and its own scale. A Bottom made only of Solid passes has no weave to draw, so it gets its **own composed colour** instead of borrowing the Top's.
 
@@ -773,46 +876,421 @@ painting. On by default, project-wide.
 
 ---
 
-### Stickers (SVG) — ⚠️ rough, and deliberately tucked away
+### 6j. SVG stickers (2.4.8, extended in 2.5.0 and 2.5.1)
 
-Load an SVG in the Palette tab and the **Sticker** tool places it on a flat top face. It is not
-geometry: the shape becomes a **2D mask** carrying a Sandwich recipe, resolved at slice time. Stack
-several and the **topmost one wins** where they overlap — it occludes, it does not blend.
+**Where**: ColorStitch Painter → new **Stickers** tab, the last one in the bar.
 
-It works and it slices. But it is the least finished part of the painter, and you should know what
-you are getting before you build anything around it:
+Stickers used to live in a fold at the bottom of Palette. Now:
 
-- **You cannot see a sticker anywhere.** Not in the normal 3D view, not inside the MMU painter, and
-  not even inside the Sandwich painter itself unless you are actively editing that sticker. You
-  place it, it disappears, and you find out what it did in the preview or the G-code.
-- **A sticker overrides everything under it, silently** — hand-painted zones *and* MMU paint. It is
-  applied last, over whatever survived, so it takes the surface back from both. Nothing warns you.
-- **Top surfaces only.** Bottom stickers were never implemented.
-- The wipe tower does not currently switch between a painted tower and a sticker one.
+- **Load SVG…** sits next to the Sticker tool and only shows while the tool is on.
+- The **Stickers** tab shows the options of the SVG you just loaded (side, background, gradients, colours) and
+  the **layers**: every sticker on the object, the top one first (it covers the ones below). Each row is one
+  line: colour, side (▲ top, ▼ bottom), name, eye, move up and down, edit, duplicate and remove.
+- **Edit** opens that sticker's controls right below the layers and lets you drag the sticker on the model to
+  move it.
 
-All of this is being addressed together in a **Mask-Painting** section planned for a future release,
-where stickers and a drawing tool become one thing. Until then, treat stickers as experimental.
+Opening the tab turns the Sticker tool on, and leaving it gives you back the tool you had. Every change can be
+undone with Ctrl+Z: placing, moving (one drag is one step), rotating, resizing, mirroring, changing side,
+reordering, duplicating, renaming, hiding, recolouring and removing. Before, none of them could.
+
+All stickers are visible, inside the painter and in the normal 3D view, under the same switch as painted
+colour (**Keep paint visible outside this gizmo**). The preview is cut to the face the sticker sits on, so the
+part hanging outside the object, which never prints, no longer covers other objects.
+
+**An example to open**: [Sticker-Example.3mf](docs/examples/Sticker-Example.3mf), a rainbow sticker on a white
+disc, with one band changed to a ColorStitch stripe. The tour walks through it step by step.
+
+> **Note:** after opening it, turn **Enable prime tower** off and on again before slicing, or the tower may not
+> show up. It is an odd bug we still have to look into.
+
+#### Editing a sticker
+
+Press **Edit** on a layer and a block called **Sticker: name** opens under the layers, inside the same tab. No
+floating window to move around: click its title to fold it when you need room, and press **Edit** again or pick
+another layer to switch. It has two tabs, **Place** and, on multicolour stickers, **Colours**.
+
+**Place**
+
+- **Side**: Top or Bottom (see below). Changing it moves the sticker to the face on the other side, at the same
+  spot, and turns the camera to look at it.
+- **Rotate** and **Size**. Size is a percentage of the object: 100 % fits on its face with a small margin, so the
+  size of the original SVG file doesn't matter. **Fit to object** centres it and sets it to 100 %.
+- **Mirror ↔** and **Mirror ↕**.
+- **Restore proportion**: a sticker lives on the object, so if you scale the object unevenly after placing it,
+  the sticker stretches with it. The block then says how much (**Stretched 12 %**) and this button gives it
+  back its own shape at the same average size. Any edit of the sticker also keeps its shape.
+- On a one-colour sticker, the recipe it uses and **Use Palette colour**.
+
+**Colours** (multicolour stickers): see below.
+
+#### Multicolour SVG
+
+Load an SVG with several colours and each colour gets its own recipe, made from your four filaments:
+
+- **Flat**: solid passes, the closest match the filaments can reach.
+- **ColorStitch**: two filaments alternated line by line in a single pass. It also works on bridges.
+
+Near-identical colours (antialiasing, exporters that write #FE0000 and #FF0000) are one colour. A gradient is
+always its own colour, even if its average looks like one of the flat colours of the drawing. Inside one SVG, a
+shape drawn later covers the ones under it, the same as in any vector editor. Untick **Use the SVG colours** for
+the old behaviour: the whole SVG takes the colour selected in Palette.
+
+The **Colours** tab is one column, so the panel doesn't get wider:
+
+- On top, **what the SVG asks for** and, below it, **what your filaments give**. Click the drawing to work on
+  the colour under the mouse. While you do, that colour pulses on the model and the rest dims.
+- Then a **row of squares**, one per colour of the drawing: the top half is what the SVG asks for, the bottom
+  half what prints. An amber dot marks a colour that is clearly off. Hover one to see the difference (dE) and
+  how many parts it has, click it to pick it.
+- The **picked colour** comes next: its eye (a hidden colour is not printed and you see what is underneath),
+  what it is (flat colour or gradient) and its **recipe** drawn the way Pro draws it (Top, Penultimate, Bottom).
+  A gradient shows the ramp it asks for and the parts it prints as; click a part to pick it.
+- **Edit in Pro** opens that recipe in Pro; the sticker changes as you edit. Pro shows **Back to sticker** to
+  return to where you were, and leaving Pro any other way closes the sticker. Copies of a sticker share their
+  recipes.
+- **Use Palette colour** gives the colour selected in Palette to that colour, or to several at once
+  (Ctrl/Shift-click squares to mark them).
+- **Other recipes, closest first** is folded: open it to see the two automatic ones (Flat and ColorStitch) and
+  your saved colours, closest first. Hover one to see its recipe before you pick it.
+- At the bottom, in two lines: how many recipes the sticker uses, a maximum, and **Reduce**, which merges the
+  two most alike recipes again and again until it fits (more recipes mean more tool changes and more purge).
+  Below, **Recompute all** makes every recipe again as Flat or as ColorStitch.
+
+> ⚠️ The 3D preview of a sticker shows each colour as a flat swatch. A ColorStitch weave or a smooth gradient is
+> not drawn on the model yet; the slice uses the real recipe.
+
+#### Gradients
+
+Linear gradients in an SVG print as gradients, in the direction and length the SVG gives them. They turn with
+the sticker. Any number of colour stops works. Radial gradients still print as their average colour.
+
+- **Gradients as bands** (on by default): the gradient is cut into flat bands (**N bands**, 4 to 32, default
+  12) and each band gets the closest recipe your filaments can make. Neighbouring bands share a recipe unless a
+  change is clearly closer, so they follow the gradient instead of flickering between two similar recipes.
+  Bands next to each other with the same recipe make one **part** (A, B, C… in the Colours tab).
+- Click a part to see and change its recipe. **Split** cuts a part in two and gives the second half its own
+  recipe. **Join with next** gives the next part this part's recipe.
+- **Make it a smooth ramp** turns the gradient into one ColorStitch ramp between two filaments, and back.
+
+#### On the bottom face
+
+A sticker can go on the **bottom** of an object: the face on the bed (first layer) or the underside of an
+overhang or bridge.
+
+- Pick **Side: Bottom** next to the loaded SVG. The camera turns to look from below.
+- Click the object from wherever you like: the sticker lands on the flat face of its side at that spot. With
+  Bottom, a click on the top face goes to the face underneath. Moving it slides it along that face. Faces tilted
+  more than about 11° are not used.
+- A bottom sticker prints with the **Bottom** zone of its recipes. Its automatic recipes are made for it: the
+  colour is worked out as seen from the bed (the first layer printed is the one in front), within the Bottom
+  limits (two Solid passes and one ColorStitch). They are saved as "… (bottom)".
+- A one-colour sticker whose recipe has no Bottom zone shows a warning and **Make a Bottom version**.
+- Top and bottom stickers on the same object don't get mixed up: each layer only takes the stickers of its side.
+
+With a bottom sticker or bottom paint on the bed face, the first layer is printed in several passes before the
+normal first layer starts. The wipe tower and the first-layer settings now handle that, see **Bottom on the bed:
+first layer and wipe tower** under Fixes.
+
+#### The colours match what prints (2.4.9)
+
+**Where**: Painter → **Stickers** (the **Result** square and the auto recipes), **Pro**, **Palette**.
+
+The colour a recipe predicts now uses the same TD and the same layer thickness as RealColor and RealView. Before,
+the prediction saw each thin pass as much more opaque than it is, so on a white part it picked plain filament
+colours and never tried mixes. Now a rainbow sticker on white gets its pinks, oranges and greens, and on a coloured
+part the base shows through the way it does on the print.
+
+After updating, re-apply your stickers or press **Recompute all** so the recipes are found again with the new
+prediction.
+
+With only two thin layers on top (Top and Penultimate) there's a limit to how far a colour can move away from the
+part's colour, especially with a high TD. A thin orange over white will look pale on the print too.
+
+#### Depth recipe and Select area (2.5.0, 2.5.1)
+
+- **Sandwich Stickers only print on the face you put them on.** Before, the sticker's outline could also
+  colour nearby tops and, with Depth recipe, the edges of the object below. New **Select area** in the
+  sticker's Place tab: click the face like a bucket (Angle for how far it spreads, Shift+click adds).
+  Without a picked area the slicer guesses the face from the layers.
+
+  ![Select area in the sticker's Place tab: the picked face shows in orange](docs/images/Sticker-250-select-area.webp)
+
+  ![The rainbow cloud sticker printed with CMY + White and Snapmaker TD values](docs/images/Sticker-250-cloud-realprint.webp)
+- **Sticker preview with Depth recipe** shows the colours the recipe will print (**Show: Result**) or the
+  ones in the SVG (**Target**), only on the picked area, and updates when you change the recipe.
+- **Sticker depth recipes, new system.** Recipes are picked with a better colour model and never go thinner
+  than 1 mm. New option **Fine top passes**: the top layer and the one below it can be split into
+  0.08 mm passes of two filaments, for finer colour steps. Clearly better in our tests so far, pending
+  user feedback.
+
+### 6k. MixedFilament Depth recipe (2.5.0, experimental)
+
+**Where**: Object & TD panel, under **MixedFilament Object**, check box **Depth recipe**. Off by default.
+
+A mixed filament wall gets its colour from the side, but the top and bottom faces show only the last few
+layers over the sparse infill, so they often look darker or different from the walls. Depth recipe fixes
+that using each filament's TD (transmission distance).
+
+- **Target = the wall colour** as you see it from the side. **Base = what is really under the top**: the
+  sparse infill at your infill density.
+- It picks the loaded filaments and how many layers of each go under the top (and over the bottom) to
+  get that colour, the same way the Sticker Depth recipe does. It stops as soon as the colour is close
+  enough, so it only uses the layers it needs, up to **5 mm** (you can set 0.2 to 10 mm).
+- Those layers become solid infill, with the filament of the recipe on each layer.
+- **Chamfer**: the coloured zone shrinks inwards at 45° instead of going straight down, and inside it the
+  inner perimeters give way to the recipe. The outer perimeter always stays, so the wall colour from the
+  mix is untouched. From above, this removes the darker frame the inner perimeters leave.
+- The colour maths matches RealView (TD per colour channel, with diffusion), so what RealView shows is
+  what the recipe aims at.
+- The **Sticker Depth recipe** is now available to everyone too.
 
 ---
 
-## 7. Align & Stack — align and stack two objects
+## 7. Align & Construct — place, build and repair
 
-**Align & Stack** is a gizmo (left-side gizmo toolbar, **"Align & Stack"**) for placing one object against another — **#1**, the object clicked first, is the **anchor**; **#2** is the one that moves. Click two objects in the scene to set them (click a third to swap out #2 — the gizmo only ever relates two objects, so there's no chain to manage); click a chip or **Reset** to clear.
+*It was called Align & Stack until 2.4.8. It does not need Libre Mode.*
 
-![Align & Stack — with anchor #1 and object #2 picked, every possible landing spot is drawn as a translucent ghost in the viewport, each with a clickable cube icon at the seam](docs/images/AlignStack.gif)
+### 7a. Three tabs (2.5.1)
 
-**Two modes:**
+The tool is split by what you want to do:
+  - **Align**: place #2 against #1 (beside, on top, lined up, on a face).
+  - **Construct**: change the shape on purpose. Extrude from a face, booleans, and a new **Shape**
+    section with Offset (thicken or thin) and Hollow, which used to live inside Remesh.
+  - **Fix**: a **Check** of #1 at the top (closed, faces the right way, one piece, solid inside). A sound
+    mesh just says *Ready to slice*. Otherwise it offers the one button that cures it.
 
-| Mode | What it does |
-|------|--------------|
-| **Place against** | #2 comes to rest **touching the chosen face of #1**. This is the stacking mode. |
-| **Align flush** | #2's same-side face becomes **coplanar** with #1's (Illustrator-style alignment). |
+### 7b. See where it lands, and build parts (2.4.8)
 
-A row of **face / centre buttons** picks which face or centre axis to align or stack against (the tooltip changes with the mode). **Z gap (mm)** sets a controllable gap between stacked objects, and **Drop to bed (Z = 0)** drops every ordered object back onto the plate.
+**Where**: the **Align & Construct** tool in the top toolbar. It is the tool that used to be called Align &
+Stack, with a new panel and new jobs. It no longer needs LibreMode: everyone has it.
 
-**Viewport AABB aid — see the landing spot before you click it.** With #1 picked, its bounding box is drawn as a wireframe "zone" directly in the 3D view. Once #2 is picked too, every possible placement (all 5 face ops + the 3 centering ops) is previewed live as a translucent **ghost wireframe of #2** at exactly the position it would land — computed with the same math the click would run, so the preview never lies. Each ghost carries its own big, semi-transparent **mini-cube icon** floating right at the seam between #1 and the ghost: hover it for a tooltip, click it to run that placement immediately, no need to go back to the side panel or decode which abstract X‑/X+ button means "behind". Ghost previews only show for a #1+#2 pair currently on-screen; from a camera angle where a given ghost isn't really visible, its icon simply doesn't appear rather than showing up somewhere meaningless.
+#### What it does
 
-> Works together with Libre Mode (§4) for floating/assembled workflows — align or stack the parts, then slice with the arrangement you need. Pair it with **True Objects / Gravity (§17)** when stacking *separate* (non-Assembled) objects — Align & Stack places the pieces exactly, Gravity is what makes the slicer treat the touching face honestly instead of as a false bridge.
+- **Place** one object or part against another: next to it, on top, centred, or with an edge lined up.
+- **Extrude** any flat face of a model into a new solid, grown or shrunk around its outline.
+- **Boolean**: join, cut or intersect two objects, or two parts of the same object, without assembling them first.
+- It works **inside an assembled object**: you can pick a single part of it and leave the rest where it is.
+
+#### How to use it
+
+Click an object and it becomes **#1**, the one that stays. Click another and it is **#2**, the one that moves.
+**Swap** trades them.
+
+**Picking a part of an assembly.** The first click takes the whole object. Click it again and you get just the
+part under the mouse. A third click on that part lets it go. The chip at the top shows a dot before the name
+when it is a part, and the rest of the assembly turns see-through so the part stands out. #1 and #2 can be two
+parts of the same object. What you picked gets a layer of its colour (orange for #1, yellow for #2), painted
+models too.
+
+**Place #2** puts one against the other.
+
+- A pad of four arrows, drawn as the bed seen from above, with a centre button in the middle. The arrows follow
+  the bed axes, like moving an object in Orca: red is X, green is Y.
+- Three buttons for height: **On top**, **Centre in height** and **To bed**.
+- **Next to** leaves #2 beside #1, touching it. **Align edge** moves #2 until its edge on that side lines up
+  with the same edge of #1. Each has a small drawing of what it does.
+- **Hover any of those buttons and #2 shows up as a ghost where it would land**, with a dotted line from
+  where it is now to a target mark. The line and the mark keep their size on screen, so a 3 mm part is as easy
+  to read as a big one. Click, and it lands exactly there.
+- A part moves inside its own object, so it stays in the assembly. Without LibreMode, a whole object you lift
+  up still drops to the bed, as everywhere else in Orca.
+
+![Two cubes in Align & Construct: hovering the arrows and the height buttons shows #2 as a ghost where it would land, then Union fuses both into one solid](docs/images/Align-Construct.gif)
+
+**Face of #1** works on a flat face you pick.
+
+- Turn on **Pick a face** and click a face of #1. A flat face lights up whole, holes included.
+- **Drop #2 on it** rests #2 at the height of that face.
+
+**Extrude from the face** makes a new solid out of that face.
+
+- Any flat face works, at any angle. The solid grows straight out of it, along the face's own direction.
+- **Face** extrudes the face as it is. **Holes** extrudes only its holes, filled: pick the flat face around a
+  screw hole and you get the plug of that hole.
+- **Height** is how thick the new solid is, 5 mm to start. **Offset** grows its outline, or shrinks it with a
+  negative value.
+- **Both directions** splits the height: half grows out of the face and half goes into the model, so the new
+  solid passes through the face without you having to move it. Handy as a cutter for a boolean.
+- A preview shows what you will get before you commit.
+- **Part** puts it inside the same object, in place. **Object** makes a separate object.
+- **Create** does it. One undo removes it.
+
+The new solid is a normal mesh: if you change the model afterwards, make it again.
+
+![Picking the top face of a part, which lights up whole, then Extrude from the face with a Height and a negative Offset, and the new solid sitting on that face](docs/images/Align-Construct-Extrude.gif)
+
+A real use: a 0.05 mm sheet of white over the stickers of a keyring, to soften very opaque matte colours. It
+used to mean going back to the CAD program. Now it is a click on the top face.
+
+**Boolean: #1 with #2** joins or cuts.
+
+- Press **Union**, **Difference** (#1 with the shape of #2 carved out) or **Intersection**.
+- Two separate objects: the result is a new object in the same place.
+- Two parts of the same object: the result is a part of that object, in place, so the assembly stays together.
+- With **Keep #1 and #2** off the result replaces both, with it on they stay.
+- If the two do not overlap, or one is not a closed solid, it tells you and leaves the scene alone.
+
+The result keeps the painting of both, and the unpainted skin of each one keeps its filament (see
+**Booleans and Split keep the painting** below). It does not keep the stickers, the ColorStitch recipes or the
+per-part settings of #2.
+
+#### Example: a looser hole for a screw
+
+A downloaded cabinet handle ([Modern minimal cabinet handle](<https://space.snapmaker.com/en/model/40043-modern-minimal-cabinet-handle-125mm-furniture-pull>))
+whose screw holes come out too tight. No CAD needed:
+
+1. Open **Align & Construct** and click the handle. It becomes #1.
+
+![The handle picked as #1, lit in orange](docs/images/Align-Construct-Hole-Example-01.png)
+
+2. Turn on **Pick a face** and click the floor of the hole. The rest of the model turns see-through, so you can
+   see inside it.
+
+![Pick a face on: the floor of the screw hole lights up inside the see-through handle](docs/images/Align-Construct-Hole-Example-02.png)
+
+3. In **Extrude from the face**, set **Height** to 25 and **Offset** to 1 (1 mm wider all round, big on purpose
+   so it shows), keep **Part** and press **Create**. A peg 1 mm wider than the hole appears inside it.
+
+![The extruded peg, 1 mm wider than the hole, created as a part of the handle](docs/images/Align-Construct-Hole-Example-03.png)
+
+4. Click the handle again to take just its body as #1, then click the peg: #2. Press **Difference**.
+
+![The body of the handle as #1 and the peg as #2, both parts of the same object, about to use Difference](docs/images/Align-Construct-Hole-Example-04.png)
+
+5. The handle comes back as one part with a wider hole, in its place.
+
+![The handle with the new, wider screw hole](docs/images/Align-Construct-Hole-Example-05.png)
+
+Things that changed from the old tool:
+
+- **To bed** drops #2 only. It used to drop every object you had picked.
+- The centre button centres #2 on #1 in X and Y together.
+- **On top** leaves #1 where it is. The "#1 to bed first" checkbox is gone.
+
+### 7c. Remesh (voxels): repair, offset and hollow (2.4.9)
+
+**Where**: **Align & Construct**, section **Remesh (voxels)**. Pick the object (or part) as #1.
+
+Orca's **Fix model** only exists on Windows, and the online fixers throw the painting away (and most of them
+are paid). Remesh rebuilds #1 from voxels as one closed solid: holes, loose open shells and flipped faces are
+gone, and with **Keep painting** on, the new mesh is painted like the old one. Everything happens on the
+voxels, with no mesh boolean, so it works on meshes that are badly broken.
+
+- **Quality**: **Draft** 0.5 mm, **Normal** 0.2, **High** 0.1, **Extreme** 0.05, or type any **Voxel** size
+  from 0.02 to 2 mm. Next to it you see a rough estimate of the triangles and memory before you press
+  anything. Smaller voxels keep more detail; details thinner than one voxel are lost and sharp edges round off
+  by half a voxel. Extreme on a big object takes minutes and gigabytes of memory, and it warns you.
+- **Offset**: moves the whole surface. + makes it fatter (thin walls get printable), - makes it thinner (room
+  for a fit). 0 just repairs. Big offsets blur the painting a bit.
+- **Hollow**: takes the inside away, leaving walls of **Wall** mm. **Smooth** fills the bumps of the inside,
+  so it comes out like a bowl and not a copy of every tooth (it fills what is smaller than about twice its
+  value). Without a picked face the hollow stays closed inside: the panel says so.
+  - **Open through the picked face**, with three ways to open it:
+    - **Face**: the flat face you picked, less one wall all round, so a rim stays.
+    - **Angle**: spreads from where you clicked to every connected bit of skin that faces less than
+      **Angle** degrees away from it, for curved skins. Flat areas open wide, tight curves stop soon, and
+      on a rough mesh the edge comes out organic. The green on the model shows what it takes as you change the angle.
+    - **Circle**: a round hole of **Diameter** where you clicked, straight into the surface, like a drain hole.
+  - **Fast smooth** (on by default): the inside is built on coarser voxels, since it is smoothed anyway. It
+    looks the same and a big Smooth takes seconds instead of minutes (High, Smooth 10: 121 s down to 16 s).
+    The outside keeps the chosen Quality.
+- **Result**: **Replace** #1, a **New object** (#1 stays as it was), or **Neg. part**: hollow without touching
+  #1 at all. The inside, with its opening, becomes a negative part of #1's object and the slicer takes it away,
+  so you can move it, cut it or delete it to undo. Happy with it? **Mesh Boolean** makes it final and keeps the
+  painting.
+- **Advanced** (folded, the defaults work):
+  - **Max triangles**: voxels give millions of triangles; the result is simplified down to this.
+  - **Adaptive**: bigger triangles where the surface is flat, small ones only on curves and details. At 0.1 a
+    skull in Draft goes from 570k to 59k triangles, looks the same and slices faster. 0 makes them all the
+    voxel size; very high values soften fine detail.
+  - **Remove loose bits**: deletes tiny separate pieces left over from hidden geometry inside the model, so the
+    result is one clean solid and Orca stops flagging it.
+
+While it works, a window lists every step of the run (done ones ticked, the current one marked, the rest
+waiting) with the elapsed time and **Cancel**, which stops within a few seconds.
+
+**How long**: on a painted skull of 850k triangles, Draft takes about 4 s, Normal with a hollow about 23 s and
+High with Smooth 10 about 24 s, painting included. Carrying the painting over takes a few seconds.
+
+![Remesh on the painted skull: the panel in Draft](docs/images/Remesh-panel.webp)
+
+![The same skull after Remesh in Draft with Keep painting: one closed solid, painting kept](docs/images/Remesh-keep-painting.webp)
+
+![Close-up: Draft (0.5 mm voxels) against the original. A finer quality keeps the detail](docs/images/Remesh-closeup-draft.webp)
+
+![Close-up of the original](docs/images/Remesh-closeup-original.webp)
+
+![A hollow skull bowl, opened at a height, with its painting](docs/images/Remesh-hollow-bowl.webp)
+
+**A piggy bank out of anything, in two or three clicks**: pick a face, tick **Hollow** and **Open through the picked face**, choose **Circle** and a **Diameter**, and press Remesh. This skull came out hollow, with a 2 mm wall, a 40 mm round hole in the back and its painting kept. Coins go in, and come out, through the same hole.
+
+![The Remesh panel with Hollow, Open through the picked face and Circle 40 mm](docs/images/Remesh-circle-panel.webp)
+
+![The skull cut open: hollow inside, 2 mm wall, a round hole in the back and the painting kept](docs/images/Remesh-circle-skull.webp)
+
+**A real repair**: this painted skull bowl came broken from a boolean. An eyeball that lived inside the
+model pokes out through the bowl. Remesh in **High** (0.1 mm), **Adaptive** 0.1, Hollow off, **Replace**: the
+surface is rebuilt in about 10 s of voxel work and the painting is carried over. The ball is gone, only a
+thin trace of it is left on the wall (with **Remove loose bits**, the loose leftovers go too).
+
+![Before: the painted bowl with an eyeball poking through the inside](docs/images/Remesh-fix-before.webp)
+
+![The settings: High, Adaptive 0.10, Replace, Keep painting](docs/images/Remesh-fix-panel.webp)
+
+![After Remesh: the surface rebuilt, the painting kept](docs/images/Remesh-fix-after.webp)
+
+**Non-destructive hollow**: **Neg. part** gives the inside as a negative part in 2 s. Slice to check it, then
+**Mesh Boolean** (Difference) makes it final: the skull keeps its painting.
+
+![Mesh Boolean with the negative part as the tool](docs/images/Remesh-negpart-boolean.webp)
+
+![The result: an open bowl, painting kept](docs/images/Remesh-negpart-result.webp)
+
+**Sliced**: the painting of the remeshed skull, in the preview.
+
+![Painting of the remeshed skull, sliced](docs/images/Remesh-sliced-paint.webp)
+
+**Fast smooth** on and off, High, Wall 2, Smooth 10: the same bowl, 16 s against 121 s of voxel work.
+
+![Fast smooth on](docs/images/Remesh-fast-smooth-on.webp)
+
+![Fast smooth off](docs/images/Remesh-fast-smooth-off.webp)
+
+#### Remesh keeps your work (2.5.0)
+
+Two new options in **Remesh**, both on by default:
+
+- **Keep decals & recipes**: when the whole object is rebuilt, the new one keeps the painter's decals and
+  layers (Vector and Clay settings), the mirror centre, the ColorStitch stickers and the object's own
+  settings (Sandwich recipes, layer ranges). Surfaces picked by hand for Sandwich can't follow the new
+  triangles: the recipe stays, pick the surfaces again.
+- **Keep Clay & extra parts**: only the plain parts are rebuilt. Clay parts, engraves (negative parts),
+  modifiers and blockers move to the new object as they are, instead of melting into the new skin or
+  being lost. No more split, change type and re-assemble before a Remesh.
+
+### 7d. Quick repair and Fill inside (2.5.1)
+
+- **Quick repair (Fix tab).** Repairs without voxels, keeping every triangle: joins loose vertices, turns
+  flipped faces (and whole pieces that are inside out), closes small holes, removes tiny loose bits on
+  unpainted parts. New faces go at the end, so painting stays where it was. One undo step.
+- **Fill inside and Close gaps (Fix > Rebuild).** For models whose skin comes doubled: they slice as a thin
+  shell with nothing inside. Fill inside makes closed pockets solid; Close gaps first shuts slits up to
+  about twice its value, so pockets that leak through them get filled too. The Check flags these models
+  (*Solid inside* in amber) and turns Fill inside on by itself.
+
+### 7e. Booleans with any mix of parts (2.5.2)
+
+We compared the booleans of Align & Construct, Mesh Boolean and export with negative parts against another
+engine. Two simple parts were nearly always right. Other cases were wrong with no warning:
+
+- **Several parts in one object:** the union added the second object once per part, one over another.
+- **One part inside another:** the union left both skins, and the intersection came out empty.
+- **Hollow parts:** the inner wall was cut as if it were another part.
+
+They are now worked out as whole solids and checked before you get them. 15,000 random tests: none wrong,
+no crashes. About 4 times faster too (870,000 triangles: 3 seconds to 0.8).
+
+A mesh that crosses itself can still give an odd result: use Remesh on it first.
 
 ---
 
@@ -993,7 +1471,7 @@ detail (imprecise — you can't say "I want exactly 0.28 mm at Z=14.2 mm"), you 
 points** at an exact Z and height, drag them, and set a **tension** per segment to shape the curve
 between them.
 
-> Like **Align & Stack** (§7), this gizmo is gated behind **Libre Mode** (§4) — its icon is
+> This gizmo is gated behind **Libre Mode** (§4) — its icon is
 > **always visible** in the toolbar but stays disabled (greyed out) until Libre Mode is active. It
 > never affects the stock Variable Layer Height dialog/brush, which remains untouched and fully
 > usable with Libre Mode off.
@@ -1733,6 +2211,26 @@ wipe tower are not part of that mesh and do not cast.
 - The RealColor legend shows **Filament Usage** and **Time Estimation** only — the per-tool tower/cost
   breakdown and the Travel/Retract/Seams toggles belong to the Filament view.
 
+### 20c. The RealView light (2.4.9)
+
+**Where**: the **RealColor** view of the preview.
+
+RealColor now uses the same light model as RealView (our raytraced G-code renderer). Each filament lets through the
+colours it doesn't absorb, so a thin yellow over blue turns greenish and a deep colour gets more saturated, the way it
+happens on the printed part. Light also spreads a little inside the plastic, and the walls seen at an angle look
+thicker, like they do in real life.
+
+**Quality** has two choices, and **Draft** is the default:
+
+- **Draft**: about a second per view. It only looks a few layers deep, so a thick translucent area can look a bit
+  off, but the colours are the ones you'll get. Good to find angles and check colours.
+- **Full**: looks all the way through the plastic. Very demanding: with a high TD it can take 15–20 s every time
+  the view changes.
+
+**Photo mode** always renders at full quality. **Wipe tower** and **Supports** show or hide those in the view.
+
+![Top: the slug before and with the RealView model. Bottom: RealColor with supports, and with supports hidden](docs/images/RealColor-RealView-model.png)
+
 ---
 
 ## 21. Real prints — what this actually looks like off the bed
@@ -2027,296 +2525,128 @@ damper, a clip, a bumper or a foot, out of one object with no modifiers and no b
 
 ---
 
-## 24. Support Zones (2.4.4, extended in 2.4.5) — supports you aim
+## 24. Support Zones (2.4.4, rebuilt in 2.5.1) — supports you aim
 
-> **Requires Libre Mode** (§4). The aimed pillar has been printed, not only previewed, and so have
-> the block trees added in 2.4.5. Their first print was a vase with two extruders, Precision
-> Adapter Layer Height, and height ramps running from 0.32 mm down to 0.08 mm, held up by two
-> painted stumps: hours of it, and the stumps came out solid. Use **Snug** as the support style,
-> and see the note on Grid and Default below.
+> **Requires Libre Mode** (§4). Left toolbar, **Support Zones**. [Its page](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/support.html#zones) has two demos.
 
-A support enforcer block has always been a box that says *what* to support. Everything about it below
-the object was thrown away, so the column fell straight down from the overhang no matter where you
-put the box.
+You say what to hold up **and where the column comes down**. A stock support enforcer is a box: it says what to support, and everything about it below the object is thrown away, so the column falls straight down wherever you put it.
 
-A support zone says *what* to hold up **and where the column may come down**.
-
-### These are supports you think about
-
-Worth saying before anything else, because it sets the expectation for the whole tool. This is not a
-click and forget generator. You choose the surface, you choose where the foot goes, and on a long or
-awkward area you choose whether one foot is enough. The tool measures, draws and warns; it does not
-decide for you, and it never plants anything you did not ask for.
-
-That is the feature, not a gap in it. Automatic supports already exist and they are one checkbox
-away. What was missing was a way to place one deliberately and see what you were going to get before
-you sliced. Nothing here is compulsory: leave the tool alone and the slicer behaves exactly as it
-always did.
-
-### Two ways to build one
-
-The footprint you pick decides which one you get, so there is no extra mode to learn.
-
-| Footprint | What gets built |
+| Stock enforcer block | With a support zone |
 |---|---|
-| Whole patch, round, square | **An aimed pillar.** One solid from the surface you picked down to the landing, with a lean and a knee. |
-| **Paint** | **A block tree.** A head over what you painted, a stump on the plate, and nothing drawn in between: the slicer grows that stretch. |
+| You draw a box. The slicer routes the column its own way, straight down, and the only way to find out what you got is to slice and look. | You point at the surface, then at the landing. You see the whole pillar before you create it, and what you draw is what prints. |
 
-### The gesture
+These are supports you think about. The tool measures, draws and warns, and it never plants anything you did not ask for. Automatic supports already exist and they are one checkbox away.
 
-You point at the surface you want held up. Only surfaces facing downward can be picked, so the top of
-the part is never taken by mistake, and when several stacked surfaces sit under the cursor you cycle
-through them with the wheel.
+There are two ways to say what to hold up: **Square** for flat surfaces and **Choose** for tips, hair and awkward shapes.
 
-The landing is then **placed for you, plumb under the middle of what you took**. Before 2.4.5 the
-second click was compulsory and the foot followed the cursor until you made it, which is how a
-pillar ended up 40 mm to one side of the thing it was holding without anyone asking for that. Moving
-the foot is still there, on the **Move it again** button, and it is now a decision rather than a
-step.
+### Square: a pillar under a surface
 
-The pillar that appears follows the surface you picked rather than a bounding box. Its roof **is** the
-real patch, curve included, so it sits flush against a rounded underside instead of leaving a gap.
+Point at a surface that faces down and the whole pillar is drawn under the cursor, down to the bed. Click to take it. When several surfaces are stacked there, the mouse wheel goes through them.
 
-### The panel draws what you are going to get
+![Square in three steps: pick the surface and the whole pillar is shown; open the foot and the base widens; sliced, the column follows the drawing](docs/images/SupportZones-251-square.webp)
 
-The middle of the panel is a **section drawing of your pillar at true scale**. Forty five degrees on
-the slider is forty five degrees on screen. It shows the patch you took, the lean, the knee, the drop,
-the plate, and behind all of it a ghost wedge: everything the slicer can actually follow. A landing
-outside that wedge is one the slicer will not reach, and you see that as a shape rather than reading
-it as a number.
+*Square: the pillar shown before you click, the foot opened, and the sliced column.*
 
-Every zone on the object is a card with a small drawing of its own pillar, the colour of its roof
-filament on the cap, and a meter of what it catches. A zone that catches nothing is drawn hollow and
-dashed, in amber.
+| Control | What it does |
+|---|---|
+| **expand** | The side of the square, up to 200 mm. It can be rough: the slicer trims the support away from the model on every layer. |
+| **roof** | How high the top may climb above the point you picked. It stops a big square from going up a tip or a wall. |
+| **head** and **foot** | How wide the pillar is where it holds and where it stands. Set them different and it tapers: narrow below saves material, wide below is steadier. |
+| **lean** | The angle of the leaning stretch. See below. |
 
-### The lean has a ceiling, and the slicer sets it
+The roof is a flat plane tilted like the surface you picked, and the column widens towards the shape you drew at the lean angle. A pillar may pass through the part: the tool tells you, and that stretch is simply not printed.
 
-A support column can only step so far sideways from one layer to the next. That means there is a
-steepest angle it can actually follow, and asking for more produces a staircase in mid air.
+### Choose: tips, hair and spikes
 
-So the angle is what you set, and everything else follows from it. The pillar leans at that angle,
-reaches a **knee**, and drops straight down from there. Because the angle is the input rather than
-the outcome, a link the slicer cannot follow is not something you get warned about: it is something
-you cannot draw.
+Brush over the tips with a circle on screen. **What lights up yellow is what a click takes.** Only surface that faces down is picked, and only what is joined to the closest tip, so the hair behind is left alone. The cursor can even be in the air next to a tip. Hold Shift to take away.
 
-A **block tree** has no knee, because that stretch is not drawn at all. The same angle still governs
-it: it is the budget the column spends per layer on moving toward its stump and closing onto it.
+![Choose in six steps: brush the tip and yellow is what you take; the stump goes straight below; move it and the leg leans at 45 degrees; a lower lean gives a longer leg; a wider body; sliced, the leg prints as shown](docs/images/SupportZones-251-choose.webp)
 
-### Two maps, and they answer opposite questions
+*Choose: brush the tip, place the stump, lean the leg, and it prints as drawn.*
 
-**Green** marks surface facing downward that a zone has already caught. This is the one that kills a
-quiet, common failure: a block that swallows solid material looks completely full on screen and
-produces nothing at all. Now it lights up nowhere and says so.
+| Control | What it does |
+|---|---|
+| **brush** | The size of the circle around the cursor, in pixels on screen. |
+| **zone** | How deep the brush reaches behind the closest tip. |
+| **tip** | How wide the support is where it touches. |
+| **body** | How wide it is on its way down. |
+| **stump** | How wide each foot is where it stands. |
+| **One pillar per island** | Every separate patch you painted gets its own pillar, as its own zone, so you can lean it or move it later. |
 
-**Red** marks surface that leans past your threshold and sits inside no zone at all. Simplify3D fills
-everything with support and lets you carve it back. This does the opposite: it shows you the gap and
-leaves the decision to you. The detail of both maps is adjustable, and it is a viewing preference,
-not a print setting.
+Each tip gets its own roof at its own height, and tips painted at different heights join on the way down into **one trunk**. The first stump is planted for you, plumb under what you painted, and one is nearly always enough. With several it comes down as **legs**, one for each stump, like a tripod.
 
-Both are drawn through the part, so a gap hiding behind the model is still a gap you can see. The
-part itself is ghosted while the tool is open, and how ghosted is up to you.
+In an assembly the brush skips the faces that rest on another part.
 
-Red on the skirt where the model meets the plate is expected. That surface really does lean past the
-threshold and really is inside no zone; it simply does not need support, because each layer there
-grows outward only a little from the one below. Deciding that properly is the slicer's own overhang
-test, not this map's job, so the map tells you the truth and leaves it to you.
+### Where it lands, and the lean
 
-### Shaping the pillar
+The landing is placed for you, straight below. **Move it again** lets you put it somewhere else: the bed, or a lower surface of the part. The pillar then leans at the angle you set, reaches a **knee**, and drops straight down from there.
 
-**The footprint** is one of four: the whole patch, a round or square shape around the point you
-picked, or **painted** by hand. You start in square, because that is the one that teaches you the
-rest.
+45° is the default. The tool recommends a limit for your layer height and line width, because a column can only step so far sideways from one layer to the next. You can go past it, up to 75°, and it tells you what that asks for: above 50° enough width and top gap, above 60° low speed.
 
-**Cut or cover.** A shape can work two ways, and the difference is worth understanding because it is
-what decides how big a zone can get.
+| Word | What it is |
+|---|---|
+| **Lean** | The angle, measured from the vertical. |
+| **Recommended limit** | `atan(0.75 × support line width ÷ layer height)`. A thicker layer means a lower limit. With adaptive layer height the thickest layer counts. |
+| **Reach** | How far to the side the foot can sit: the height under the surface times the tangent of the lean. |
+| **Knee** | Where the lean ends and the straight drop begins. A straight pillar has none. |
 
-- **Cut** trims the shape to the surface you picked, so it can never be bigger than the patch. The
-  roof is the surface itself.
-- **Cover** makes the shape *be* the section of the pillar. It can be bigger than the patch and grow
-  as far as you want, up to 200 mm. The roof still follows the real surface wherever there is one, so
-  a big circle over a curved underside still sits flush; where there is nothing under it, the roof
-  stays flat. It holds more area than it strictly needs, and that is the trade.
+**You see the route.** Every leg is drawn while you work and stays drawn with the tool closed: cyan reaches its foot, red does not. **Show routes** hides them.
 
-Growing the outline of a patch always runs out eventually, because the shape folds through itself.
-Replacing the outline with a shape has no such ceiling. That is the whole reason **cover** exists.
+### What still needs holding
 
-**Painting.** Pick the brush and drag on the surface to mark the area you want held up. The brush is
-the size of the slider, so a small brush draws a narrow strip and a big one fills a region in one
-sweep. Shift and drag rubs it out. The brush marks triangles of the mesh, so it stops where the
-surface stops: it cannot jump across a hole to the far side, and it cannot reach the inside face of
-a wall you are not looking at.
+**Green** marks surface facing down that a zone has caught. **Red** marks surface that leans past your angle and sits in no zone. They are drawn through the part, so you also see the gap behind the model. **View from below** puts the camera under the part, where these surfaces are.
 
-Painting is also what turns the zone into a **block tree**, which is the section after this one.
+Red means it might need support. It does not mean that it does: where the model meets the bed it often shows red and prints fine. That call is yours.
 
-While the brush is chosen, the surface you *can* paint on is lit faintly: everything connected to
-where you are that faces downward. That canvas is deliberately much larger than the patch a single
-click would take — on a curve, one click gives you a tiny coplanar patch, and painting is exactly
-the tool for going past it. Painting does not cross onto a surface that faces up or sideways, because
-those need no support.
+### Cut supports
 
-Keep painting as long as you like; the tool does not jump to step 2 by itself the way a click does.
-While the brush is armed, the ordinary object drag is switched off, so a stroke that starts on the
-part paints instead of moving it.
+Draw a polygon on screen and everything behind it, in the direction you are looking, gets no support. That includes columns coming down from above, which a normal support blocker lets through. Turn the view first, because the cut goes through the whole part.
 
-**The edge** — labelled **head** and **foot** — is adjustable at the roof and at the foot
-**separately**, in both directions. Set them differently and the pillar tapers: wide where it holds,
-narrow where it stands. Less material and less to break off. Grow it instead and it catches the edges
-of an eave. Pushing inward and growing outward have **different limits**, and both come from the
-shape itself: a convex footprint has no growing limit at all, while pushing inward always runs out
-somewhere.
+![Three steps: a pillar under a bridge, a cut drawn on screen over its lower left part, and the slice with that part of the support gone](docs/images/SupportZones-252-cut.webp)
 
-**Zones that touch and share their settings print as one column.** Two pillars meeting under the
-same overhang used to split the shared band, and the loser came out thinner all the way to the
-plate.
+*A pillar, the cut drawn from the front, and what prints.*
 
-### Block trees (2.4.5) — paint the area, plant the stump, the middle grows
+Cuts can be merged into one, or taken out of the zones for good with **apply to zones**. After that those zones can no longer be reopened. Cuts work on normal and snug supports, not on tree supports.
 
-Aimed pillars work on simple parts and stop working on real ones. The reason is measured and it is
-always the same: the footprint came from flattening the surface into plan view, and on the inside of
-a curve that goes vertical and then turns back, the same spot on the plate has several heights. The
-outline crosses the equator of the shape and falls down the other side. Growing a circle inside a
-torus took its outline from 94 points to 292 and tripled the slope of its roof, and 42 of the 512
-points on that roof jumped more than a millimetre away from the point next to them.
+A cut goes 5 mm past the part on each side. A zone that sticks out further keeps that slice, so check it from an angle.
 
-Smoothing those spikes would hide the symptom. So the shape changed instead.
+### The filament of the roof
 
-**The gesture is three words: paint, plant, done.**
+Each zone can use its own filament for the roof, the part that touches your model. A soluble roof gives you a clean underside while the body stays in whatever is cheap. Every layer that has both needs a tool change, and that purge goes to the wipe tower.
 
-![Support Area Painter, stumps step by step — 1: open the brush and pick Surface, the three steps being surface, landing and stumps. 2: paint the faces you want held up, with the overhang grid available to see them by angle first. 3: pick where the column lands and set the lean, REACH turning red when you go past the limit. 4: add stumps for a safer support, like legs under a tree. 5: the green area is what ends up supported, with supports on Normal (Manual) so Orca does not add its own, Snug as the style, and the roof filament picked at the top](docs/images/Stump-Painter-Help.png)
+Zones that touch and share their settings print as one column.
 
-1. **Paint** the area you want held up. That part was already right, because marking triangles on a
-   surface projects nothing.
-2. **A stump is planted for you**, plumb under the middle of what you painted. It is the same
-   landing you always had, so you can still move it.
-3. **The middle is never drawn.** The block has a head on top and a stump at the bottom with a gap
-   between them, and the slicer fills the gap by walking the column down.
+### It sets the object up for you
 
-**The head is a straight prism.** Flat roof, the outline of what you painted, no curve on it. That
-is what removes the ambiguous projection at the root: the slope of the roof is now zero, measured,
-not "small".
+Opening the tool sets the support style of that object to **Snug**, so a leaning column slides instead of coming out in steps. The first pillar writes the rest, and only what you have not set yourself. You can see and undo all of it in the object list.
 
-**The stump is a magnet, not an origin.** The column is born from the whole painted area, so it
-covers everything you marked by definition. Coming down it does two things at once, sharing one
-budget: it moves toward the nearest stump, and once it is over the stump it contracts onto it. The
-budget is the same lean you set, so the taper comes out at the angle you asked for and no steeper.
+| Setting | Value |
+|---|---|
+| Support type | Tree supports become normal, keeping auto or manual |
+| Top gap | 0.2 mm |
+| Support walls | 1 |
+| Interface layers | 3, solid |
 
-**One stump is usually enough.** The tray tells you when it is not: a piece of the column that
-reaches the bottom without meeting any stump is counted and named, with its layer and its distance,
-and the answer is to plant another. That check is worth trusting because it can only fire for a real
-reason, and it is the only time the count matters.
+Tick **only my zones** if you do not want the automatic supports on top of yours.
 
-**Why more than one, when it happens.** Two stumps split the area between them, each taking the part
-that is closer to it, so a long or forked area comes down as two legs instead of one leaning slab.
-A ring around a hole is the clearest case: one stump in the middle is under the hole rather than
-under the ring, so it can never be reached, and two on opposite sides can.
+### Reopen a zone
 
-**What the tool does not do here.** It does not branch. A stump grows one trunk, not several, so an
-area that cannot converge onto the feet you gave it stops narrowing and says so rather than
-inventing a shape.
+Press the pencil on its card and everything comes back: what you picked, the landing, the stumps and the angle. Change it and press **Apply changes**. Nothing is written until then, and one edit is one undo.
 
-### A soluble roof, and an ordinary body
-
-Each zone can take **its own filament for the roof**, chosen from a strip of colour chips rather than
-a menu. The roof is the part that touches your model, so a soluble roof gives you a clean underside
-while the body of the support stays whatever is cheap.
-
-The body deliberately stays on "same as the object", and that is not a shortcut. A support body set
-to follow the object is where the slicer dumps its purge; pinning a tool to it gives that up and
-grows the wipe tower instead, in exchange for controlling the part of the support that cares least
-about material.
-
-Two zones that touch and want different filaments do not merge, because they are no longer the same
-column.
-
-### It sets up the object for you
-
-Creating your first pillar on an object writes a set of support settings onto **that object**: normal
-supports, a 0.2 mm top gap, one support wall, three interface layers, solid rectilinear interface.
-They are the values these pillars were tested and printed with, and they are per object settings you
-can see, undo, or remove from the object list.
-
-The top gap was 0.1 mm until 2.4.5, and on the vase print the roof welded itself to the part here and
-there. It is not the zone that decides that, it is how well the overhang of that layer comes out: a
-layer sitting a little high closes the gap on its own. 0.2 is also what the default profile uses.
-With adaptive layer height there is a further reason to keep the margin, which is that the support
-roof is not sliced at the height the part is using there, so the gap you ask for and the gap you get
-drift apart. Making the roof follow the part's layer height is on the list.
-
-Two rules keep that honest. It only writes a setting you have not already set yourself. And if the
-object was on **tree** supports it is switched to normal, keeping whether it was automatic or manual,
-because the tree generator does not know about the corridor: with tree supports the lean and the knee
-you draw here would not come out.
-
-Support style is set to Snug the moment you open the tool, for the same reason. With any other style
-the support grid re-aligns itself to every layer, so a column that should slide comes out in steps.
-
-### Zones you can reopen
-
-A pillar built with this tool remembers the two clicks that made it. Pick the **pencil** on its card
-and the whole gesture comes back into the panel: the patch, the landing, the footprint, the edges and
-the angle. Change what you want and press **Apply changes**. Nothing is written until you apply, and
-one edit is one undo.
-
-That memory only holds while the zone is **locked**, which is what the padlock on the card means. Move,
-rotate or scale the zone with the ordinary gizmos and the link between the gesture and the geometry
-is broken, so the lock is gone and the zone becomes an ordinary support block. It still prints exactly
-as it is; it just cannot be reopened. You can also unlock it deliberately. Either way it is a one way
-door, and making another zone is two clicks, which is what makes that trade fair.
-
-Duplicating a zone gives you an ordinary block too, for the same reason: the copy sits somewhere else,
-so the gesture that made the original does not describe it any more.
-
-While you are editing, the two picks and the landing stay put. Editing is for the dials; the clicks
-are for making a new one.
+That works while the zone is **locked**. If you move, turn, scale or duplicate it with the ordinary tools it becomes a normal support block: it still prints, but it can no longer be reopened.
 
 ### Why this instead of tree supports
 
-A drawn pillar is one column that goes where you put it, and a block tree is one trunk that goes
-where you put its foot. Either way the toolhead prints it in one place and moves on.
+A pillar is one column that goes where you put it, and the head prints it in one place and moves on. Tree supports branch, and each branch is one more island on the layer, with its travel and its retraction. Fewer retractions is faster, and much kinder to flexible filaments and the ones that take up moisture. You also decide where the foot lands, so it can stay off a delicate surface.
 
-Tree supports branch, and every branch is another island on the layer, which is another travel and
-another retraction. Fewer retractions is not only faster: it is much kinder to the materials that
-hate being pulled back, and those are exactly the flexible and moisture sensitive filaments where
-stringing and grinding show up first.
+### What to know before you use it
 
-You also decide where the foot lands, so it can stay off a delicate surface instead of finding one on
-its way down.
-
-### What it will not do
-
-- **A zone only makes support where it finds surface that needs it.** That is deliberate and it is
-  what stops it fabricating support nobody asked for, but it does limit what shapes are possible.
-- **The whole patch mode follows the flat surface it starts on.** On a large flat ceiling that means
-  the whole ceiling, which is what the round and square cuts are there for. That mode is also the one
-  that cannot be expanded, because there is no shape to put in the outline's place, and that is why
-  the tool does not start there.
-- **A block tree does not branch.** One stump is one trunk. An area too long or too forked for the
-  feet you gave it stops narrowing and tells you, and the fix is another stump rather than a cleverer
-  shape.
-- **A block tree head is a straight prism**, so in the preview it takes a little more room at the
-  contact than the surface strictly needs. It is trimmed against the part like everything else, so it
-  does not print more; what it loses is finesse on screen. Putting the curve back on the roof is a
-  later job, once the shape is proven.
-- **The edge slider runs out on the way in.** Push the edge inward far enough and the shape would
-  fold through itself, so the limit shrinks as you go. That is the shape telling you it has no more
-  room. Growing outward usually has no such limit; if you need much more than the patch allows, that
-  is what **cover** is for.
-- **A patch that folds over itself in plan view is flagged, not fixed.** A band that wraps past the
-  vertical projects onto itself from above, so the foot of the pillar would overlap itself. The panel
-  says so and leaves the fix to you: crop it smaller, or pick a flatter part of the surface.
-- **Use Snug as the support style.** The gizmo sets it on the object the moment you open it, and the
-  panel says so. With **Grid** or **Default** the column is snapped to the support grid, so it cannot
-  come out thinner than one whole cell (about 2.8 mm at the default spacing, 5.3 mm at 5 mm) and it
-  steps sideways a cell at a time instead of sliding. It prints, and for some shapes that chunkiness
-  is even useful, but it lays down support walls where nothing needed holding and that is stringing.
-  The slicer raises a notice when you slice a painted zone with either of those two.
-- **Automatic support stays on unless you turn it off.** A zone adds to what the slicer already
-  decided to hold up, so the support you did not draw is the automatic overhang detection doing its
-  job. The **only my zones** switch at the top of the zone list turns it off for that object, and the
-  panel offers the same switch as a one click fix while the condition holds. It is left as a switch
-  on purpose: someone who wants both should keep both.
-- **Painting costs CPU.** Every mark is real geometry being clipped against the surface, and a long
-  stroke is a lot of it.
+- It was printed in 2.4.4 and 2.4.5. The shape was rebuilt in 2.5.1 and 2.5.2, and that part is tested by slicing.
+- On very dense meshes, paint click by click instead of dragging. Each click can take thousands of triangles.
+- The centre of the trunk depends a little on where you start painting.
+- Square grows in width and length at once.
+- A stump too far for the lean is not reached. The tool says so: bring it closer, or raise the lean.
+- Zones made before 2.5.1 with Whole patch, Round or Paint still open and print.
 
 ---
 
@@ -2526,17 +2856,752 @@ This is why it is behind the gate. When it prints reliably the gate comes off.
 
 ---
 
+## 27. Surface Cut (2.5.2) — pieces that print lying flat, and click together
+
+The Cut tool slices with a plane. A neck, an arm or a face rarely ends on a plane, and the pieces it leaves are
+often awkward to print. **Surface Cut** splits the model along a curve you draw on it.
+
+- **Where:** toolbar of the 3D view, last icon, the figure with a cut across it. No gate.
+- **Ring:** drag a line across the model and you get the whole loop around it. **Draw:** click point by point
+  on the surface and close the loop on the first point. Drag any point afterwards, or click on the line to add one.
+- Several cuts at once, each with its own settings if you want.
+
+Anything you can draw a line around can be its own piece: arms and hands with two rings, an eye or an ear point by point.
+
+![A ring on the upper arm and another on the wrist, then the arm and the hand cut off, with their two clips](docs/images/SurfaceCut-252-parts.webp)
+
+![Point by point around an eye: click around it, close it on the first point, drag a point to adjust it, and the eye is its own piece](docs/images/SurfaceCut-252-points.webp)
+
+*Real cuts by the same engine, with the lines drawn on top. Figure and bust: design by Neotko.*
+
+![Four steps: draw a line around a head, the cut ends in a flat base with four slots, the face prints lying down, and the clip that joins them](docs/images/SurfaceCut-252-bust.webp)
+
+*A real cut on a 160 mm bust, with its four clips. Bust: design by Neotko.*
+
+**Cut shape: how the cut goes inside**
+
+- **Easy print** (default): the cut goes into the model and ends in a flat base, so the piece can lie on the
+  bed. It tries many directions and depths and keeps the one that needs the least support.
+- **Flat base:** the same, by hand, with *Depth*, *Wall*, *Tilt up* and *Tilt side*. It starts from what Easy print found.
+- **Curved:** a tight skin across your line, as if you closed it with a membrane.
+
+One example, the face of a 160 mm bust at 0.2 mm with tree supports: with the curved cut, 70 g and 4 h 17 min,
+12.8 g of it support. With Easy print, 60 g and 3 h 46 min, with no support.
+
+**Connectors**
+
+| Connector | What it is |
+|---|---|
+| **None** | A clean cut, to glue. |
+| **Pin** | One piece has the pin, the other one its hole. Round, hex, square or triangle. |
+| **Dowel** | A hole in both pieces and a loose pin, printed apart. |
+| **Clip** (default) | A loose clip with two arms at each end. Push it in and it clicks, no glue. It prints lying down, so its layers run along the arms. |
+| **Snap** | The same click, with the arms growing from one of the pieces. |
+| **Magnet** | A round hole in both pieces for a disc magnet: 5 x 2, 6 x 2, 6 x 3, 8 x 3, 10 x 2, 10 x 3, or your own size. |
+
+- **Clip and Snap:** *Soft click*, *Medium* or *Firm*, and *Comes apart* if you want to take the pieces off again.
+  The panel tells you how much each arm stretches and whether PLA can take it or you need PETG.
+- **Magnet:** the holes are a hair deeper than the magnet, so the faces always close. Glue them in (*Clearance* 0.10)
+  or press them (0.05). **Mind the poles:** stack your magnets and draw a mark on the top of each one. In the piece
+  with a small dot next to the hole, glue them mark up; in the other piece, mark down. A cut with room for only one
+  magnet also gets a small *Guide pin*, so the piece does not turn.
+- **No support inside the holes:** in the piece that prints standing up, the magnet holes end in a point and the clip slots
+  go diagonal.
+
+Every cut can have several. Drag one to move it, ⌥ + click (Alt on Windows and Linux) on the cut to add one, and
+the same on a connector to remove it. If one does not fit where you leave it, it moves to the nearest good place.
+
+![The panel in four steps: Ring draws the line, Easy print finds the flat base with magnets chosen, Flat base sets it by hand, and the two pieces lie on the plate next to their clips](docs/images/SurfaceCut-252-steps.webp)
+
+*The panel, step by step. Pictures 2 and 3 have Magnet chosen, picture 4 was cut with Clip. Bust: design by Neotko.*
+
+**Good to know**
+
+- Colours, recipes, stickers and the rest of your painting stay on each piece, and no piece comes out open: if
+  one did, the tool refuses to cut.
+- **Red dots** mean the two sides are still joined somewhere (a lock of hair, an ear). Move the line a few
+  millimetres, or add a second cut.
+- A big head on a thin neck still asks for support, cut it as you like: the base is only as big as the neck.
+- A model made of many separate shells is cut only where your line touches. Merge them first (Remesh, or a union).
+- The lines you draw live while the app is open. They are not saved in the 3MF; the pieces are.
+- **New: the clips and the magnets are not print tested yet.** The sizes come from calculation and were checked in the
+  sliced G-code. Print a small test before a big model, and tell us how they fit on your printer and filament.
+
+---
+
+## 28. NozzleAutoTune (2.5.2) — a different nozzle on each head
+
+> 🧪 **Experimental, PLA only so far.** Working and tested on real prints (0.2 + 0.4 on the U1), but it
+> needs many more prints from users before we call it done. Feedback welcome.
+
+The U1 has four heads, so it is the natural machine for fine detail and fast bulk in the same print: a
+0.2 nozzle for lettering or eyes, 0.4 for the rest. Until now the slicer kept one nozzle size for all
+heads. NozzleAutoTune lets you mix them without touching the printer profile.
+
+![Use as virtual nozzle: each head with its own size, and close-ups of the lines](docs/images/NozzleAutoTune-252-virtual-button.webp)
+
+- **One click:** in the sidebar, change *Diameter* on one nozzle tab. The usual warning now offers
+  **Use as virtual nozzle**: only that head gets the new size, the printer profile and the G-code header
+  keep the declared one (0.4 on every head), so the printer sees a normal job. Once Virtual nozzles is on,
+  every change there is virtual. Choose the declared size again to make a head plain.
+- **Automatic adjustment (on by default):** every line width is the automatic one for the real nozzle,
+  and wall loops change to keep the wall thickness (2 loops on a 0.4 become 4 on a 0.2). Change a nozzle
+  and every object follows; nothing to adapt by hand.
+  - **Width %** per nozzle, and one **Imaginary layers width %** for MultiPass, Sandwich, ColorStitch,
+    PathBlend and stickers.
+  - **Base** per nozzle: *Factory* (Orca's automatic width) or a Snapmaker process preset of that size,
+    for example *0.12mm Standard* for the 0.2. Its line widths become the 100 % of Width %, read again at
+    every slice, so updated Snapmaker profiles are followed. Only the widths are taken from it.
+  - Turn it off for manual mode: the process and object widths are used, and **Adapt objects** sets
+    widths (with a drag bar showing the usable and best range) and wall loops object by object.
+- **What follows the real nozzle, per head:** line widths, maximum flow (the 0.2 starts at
+  **5 mm³/s**), nozzle temperature (new **Temp** column; a 0.2 at 7 mm³/s printed clean at 230 °C),
+  minimum and maximum layer height (the 0.2 goes up to 0.20 mm), first layer (the thickest nozzle sets
+  it, finer nozzles split it into equal layers printed as first layer), retraction, supports, brim and skirt.
+- **Every multi-colour mode:** MultiPass and Sandwich passes, their walls (perimeter override), ColorStitch,
+  PathBlend ramps and caps, sticker colours and their depth layers, painted and mixed filaments: each line
+  is laid with the line of the head that prints it, not the one of the object underneath.
+- **Saved with the project:** the 3MF keeps the Virtual nozzles settings and restores them when opened.
+- **After slicing,** a green note says which heads are virtual and what changed (outer wall before and
+  after, flow), and reminds you to mount the real nozzles.
+- **Where:** *Bed and Nozzle Extras* (under *Bed type*), tab **Nozzles**. An orange *Virtual nozzles ON*
+  line under the button tells you it is on.
+- **Your change-filament G-code:** for a slower pre-extrusion on the 0.2, add `SPEED=50 LENGTH=10` to
+  `SM_PRINT_PREEXTRUDE_FILAMENT` when `nozzle_diameter[next_extruder] < 0.3`.
+- **Switch off:** the G-code is exactly what it was before.
+
+![The panel and a mixed 0.2 + 0.4 print](docs/images/NozzleAutoTune-252-panel-print.webp)
+
+---
+
+## 29. Vector mode, SVG decals and Shape mask (2.4.9)
+
+### 29a. Shape mask with curves
+
+**Where**: Painter → **Pro Mode** → **Shape mask** (it replaces Polygon mask).
+
+Draw a shape on the part and paint exactly what's inside it, with smooth curves instead of straight segments:
+
+- **Click** places a corner point, **click and drag** places a curved one and pulls out its handles, like in a
+  vector drawing program.
+- Click the first point to close the shape. It doesn't paint yet: it stays on screen, filled with the colour of the
+  selected filament, so you can still move points and handles, or click on the outline to add a point.
+  **Alt + click** turns a point from corner to curve and back, **Alt + drag** moves one handle on its own.
+- **Apply** paints it, **Erase** removes the paint inside, **Cancel** (or right click) drops it. Each Apply is one
+  Ctrl+Z.
+- **Keep shape after Apply** leaves it on screen, so you can paint the same shape again with another filament or
+  nudge it and paint again.
+- **Lock view** (on by default) freezes the camera while you draw. The shape lives on the screen, so moving the
+  camera would make it miss the part; with the lock off, moving the camera drops an unfinished shape.
+
+The Rectangle and Shape masks also stopped painting through the part: only what you can see gets painted, not
+the inside of a hole or a wall hidden behind another bit of the model.
+
+![Shape mask on a Godzilla foot: the curved shape with its handles, closed and ready to Apply](docs/images/Painter-Shape-mask-curves.webp)
+
+![The same foot sliced: two colours painted with one shape, the second one with Keep shape after Apply](docs/images/Painter-Shape-mask-sliced.png)
+
+### 29b. Vector mode and SVG decals
+
+**Where**: the multi-material Painter now has two modes at the top of its panel, **Brush** (key **B**) and
+**Vector** (key **V**). Brush is the painter you know. Vector is for shapes and SVG files, placed and painted in
+one go.
+
+![Three SVG decals on a skull in Vector mode: a clown face, the Decals list and the panel](docs/images/Decals-clown-anim.webp)
+
+**Load an SVG and paint it in its own colours**
+
+- **Load SVG...** reads the file with the same engine as the Stickers: every colour of the SVG gets its own row,
+  and each row picks the filament (or Mixed Filament) it paints with. The eye on a row leaves that colour out,
+  so whatever is under it stays as it was.
+- Drag inside its frame to move it, and use **Scale** and **Rotate**. **Deform corners** gives you four handles to
+  bend it in perspective, like a sticker pressed onto a slanted face. Straight lines stay straight.
+- Painting is fast: a multicolour SVG on a model of a million triangles applies in under a second.
+
+![Two clown SVGs and a sticker laid on a head with On surface, before applying: each SVG outlined in blue](docs/images/Decals-clown-preview.webp)
+
+![The same three decals applied: the clown face painted on the head in four filaments](docs/images/Decals-clown-applied.webp)
+
+**Parts: pick any piece of the SVG**
+
+- **Pick parts**, then click a piece of the SVG to select it (Shift + click adds or removes one). The selection
+  is outlined in orange.
+- The **Selected** row gives those pieces their own filament (or **Colour** to follow their colour row) and an
+  eye to switch them off. A piece that is off lets through what the SVG has under it. **Reset** puts them back.
+- The **Part list** shows the parts you changed or selected, or all of them. Hovering a row outlines that part.
+
+**Decals: the SVG stays where you put it**
+
+- **Pin to view** keeps the SVG as a **decal** of the object, seen from that camera. It's saved in the 3mf and
+  follows the object when you move it.
+- Every decal is a row in the **Decals** list: show or hide it, lock it, change the order, and **Apply**,
+  **Erase**, **Edit** or **Delete** it. **Apply all** paints them all in order, the ones lower in the list on top.
+- **Projection**: **Perspective** projects from the eye you pinned it from, like the camera saw it. **Parallel**
+  keeps the same size at any depth.
+- **Depth**: **First surface** paints only what the rays meet first. **Through** paints every surface they cross,
+  folds and hidden faces too (and the back of the object).
+- **On surface** shows every decal laid on the model, exactly where it will paint. Turn it off to see them as
+  cards floating around the object.
+
+![The painted skull with the clown decal hidden in the Decals list](docs/images/Decals-skull-applied.webp)
+
+![The clown decal shown with On surface: laid on the skull exactly where it will paint, outlined in blue](docs/images/Decals-skull-preview.webp)
+
+**Move, turn and scale on the model**
+
+- **Move on object**: drag on the model and the decal slides over it, wrapping around the object. You see live
+  where it lands.
+- **Turn** and **Size**, or with Move on object on: **mouse wheel** to turn, **Shift + wheel** to scale.
+
+**Mirror**
+
+- **Left/Right**, **Front/Back** and **Top/Bottom** paint mirrored copies through the centre of the object. Two
+  of them give three copies. The copies follow the decal and show on the model before you apply.
+- **Keep readable** places the copies on the other side without flipping them, for text and logos.
+- **Mirror centre**: **Pick on object** to set where the mirror planes cross (an orange mark), for a model that
+  isn't centred in its box.
+
+![Mirror Left/Right: one ornament SVG placed on the skull, its mirrored copy shown in blue on the other side](docs/images/Decals-henna-mirror.webp)
+
+![The ornament painted twice, mirrored, from one decal](docs/images/Decals-henna-result.webp)
+
+**Draw your own shapes**
+
+- **Draw shape**, right under Brush and Vector, then click on the part: the same curved Shape mask as in Pro
+  Mode. **Close shape** and **Apply** it, or **Save as decal** to keep it like an SVG.
+- A shape saved as a decal keeps its points: **Edit** it, then **Edit points** to move its points and handles
+  again, and **Save** to update the same decal.
+- Until you press Draw shape, dragging on the model turns the camera as usual.
+
+**Mirror brush**
+
+- In **Brush** mode, **Left/Right**, **Front/Back** and **Top/Bottom** repeat every brush stroke on the
+  mirrored side, through the same orange centre as the decal mirrors. Dashed rings show where the copies land.
+  Works with the Circle and Sphere brushes.
+
+**More control over the SVG**
+
+- **Width** and **Height** stretch the SVG along one axis only.
+- Small SVGs enlarged a lot now keep smooth curves.
+
+In Brush mode, **Show decals** keeps them on screen as a reference while you paint by hand.
+
+---
+
+## 30. Vector Brush and Clay (2.5.0) — draw on the model and give it volume
+
+### The painter, reorganised
+
+**Where**: the painter (Color painting). Three tabs on top: **Brush** (key **B**), **Vector** (key **V**),
+**Clay** (key **K**), plus **Vector Brush** (key **P**).
+
+- One **Decals** list shared by Vector and Clay. Every layer has an **eye** (show or hide) and a **lock**
+  (no moving or editing by accident). **Shift + click** marks several layers.
+- **A small bar on the canvas**, over the selected decal: move, ✓ done, pencil (edit), drop (paint it on
+  the object). It stays see-through until you put the mouse on it.
+- While you edit on screen, a floating **✓ / ✕** accepts or cancels, so you don't have to go back to the
+  panel.
+- **Merge N layers**: Shift + click two or more layers and merge them into one decal. Each colour keeps its
+  filament. Only for layers placed from almost the same view (15° or less), you get a warning otherwise.
+- **Duplicate**: copies the selected layer right under it, same place and settings.
+- **Mirror** buttons are now icons: left/right, front/back and up/down. Green = on, the tooltip says which
+  plane.
+- **Through depth** (Vector, with Depth Through): how deep the paint goes through the object. With
+  15 to 20 mm the colour reaches the walls and the bottom of a hollow without coming out at the back.
+- The mouse wheel is always the camera, also while you drag a decal.
+
+### 30a. Vector Brush
+
+**Where**: the painter, **Vector Brush** tab (key **P**).
+
+Draw free hand on the object and the stroke comes out smooth and natural, like a drawing app. The tick
+saves the strokes as a vector decal, so it gets colours, mirror and Clay like any SVG.
+
+- **Quill** stroke engine (default): exact quadratic curves with few nodes. Method by
+  **Gabriel Suchowolski (microbians)**, MIT: <https://github.com/microbians/bezier>,
+  <https://github.com/microbians/sktch>, maths at <https://microbians.com/math>.
+- **Styles**: Natural, Quill ink, Pen, Marker, Dirty ink, with Width (Speed, Ink, Constant), Inertia
+  and Drops.
+- **Each stroke keeps its own knobs and its own filament.** Change Size, Style or the filament and only the
+  next strokes change. Paint hair in one colour, switch filament and paint a clean line over it, then
+  press the tick once: you get one decal with one zone per filament. Where strokes overlap, the newest one
+  wins, the way layers work in a drawing app.
+- **Tool**: Brush (free hand), **Line** (click point by point, click and drag pulls out a curve, Alt for a
+  corner, Enter or a click on the first point finishes it), **Wrap** (Experimental, see below) and
+  **Eraser** (key **E**).
+- **Eraser**: erases every stroke it goes over, whatever its filament, and never destroys anything: **Undo
+  stroke** brings it back (one pass = one step). **Alt + click** a stroke to edit its knobs.
+- **Ctrl+Z** inside the brush takes back the last stroke or point, not the decal you saved before.
+- **Preview** box under the knobs: the next stroke as it will come out with these settings, in the
+  filament's colour.
+- The view stays put while there are unsaved strokes, so they land where you drew them. An orange line
+  says so.
+
+### 30b. Brush effects
+
+**Where**: Vector Brush, **Effect**. A drop down with a live picture of every effect.
+
+| Effect | What it does | Knobs |
+|---|---|---|
+| Plain | the stroke as it is | |
+| Hair / fur | strands that grow out of the stroke | Density, Length, Root, Lean, Randomness |
+| Stipple | the stroke made of dots | Density, Dot size, Edge falloff |
+| Dashed | dashes and gaps along the stroke | Dash, Fill |
+| Grass | blades standing up from the stroke | Density, Length, Root, Sway, Randomness |
+| Calligraphy | a flat nib: thin along its angle, thick across | Nib angle, Thin stroke |
+| Dither edge | a solid core whose edge breaks into dots | Halo, Density, Dot size, Falloff |
+
+- Every effect is still a vector: the tick saves it as a decal, so it gets Clay, mirror and colours.
+- For two colours, layer two strokes (see *each stroke keeps its own filament* above).
+- ⚠️ Dots and strands thinner than one line (about 0.4 mm on the object) may not print. Use a bigger
+  Dot size, or check the slice.
+
+### 30c. Clay (experimental)
+
+**Where**: the painter, **Clay** tab (key **K**).
+
+![An SVG crack loaded on a face is raised with Clay, then dragged across the cheek: the part follows the surface and rebuilds on the spot](docs/images/Clay-living-crack.gif)
+
+![The same crack set to Engrave, in the G-code preview: it sinks into the skin with its own colour](docs/images/Reel-250-crack-slice.webp)
+
+![The Akira skull with its decals raised as Clay parts, turning](docs/images/Clay-akira-skull.gif)
+
+Raise your decals off the surface as real parts, or carve them into the object. Each colour of the decal
+becomes its own part with that colour's filament, so it slices like any other part.
+
+- **Height** for the whole decal, plus **Height per colour** (the general Height scales them all).
+- **Raise / Engrave / Off** per colour. Engrave makes one negative part per decal, with a step where two
+  depths meet.
+- **Apply all engraves** cuts every engrave into the object at once. If the fast boolean fails, a second,
+  slower one takes over, and a check makes sure nothing ever loses more volume than the engraves.
+- **Anchor raise to engrave** (on by default): a raised colour that sits inside an engrave goes down to the
+  bottom of the hole instead of floating.
+- **Edge**: Flat, Chamfer or Round, with a **Falloff** for how soft the edge is. The edge follows the SVG
+  exactly, so small text slices clean.
+- **Surface smooth** (default 0.2 mm): fills the grooves and sinks the bumps under the part (veins on a skull,
+  for example). The top always stays at least 0.4 mm over the real surface.
+- **Relief warning**: if the surface under the decal has detail finer than your layer height can print, the
+  panel tells you.
+- **Advanced growth**:
+  - **Follow surface**: the part grows along the average shape of the surface in R mm, so it wraps the
+    form like a thick sticker. Higher R on uneven surfaces.
+  - **Stretch over gaps** and **Stretch slope**: stretches the part like an elastic where the surface jumps
+    in depth, instead of leaving wedges.
+  - **Min thickness** (default 0.42 mm): where the surface is seen from the side, the part is thickened along
+    the surface so the slicer doesn't drop it as a sliver.
+- **Freeze** (snowflake in the list): keeps those Clay parts as they are and counts them as part of the
+  object, so the Clay of other layers grows on top of them. Unfreezing asks first.
+- **X-ray engrave**: shows the negative parts in see-through red while you paint.
+- **Repair parts** (off by default): rebuilds each part with voxels, as a safety net when one comes out odd.
+- **Living Clay**: parts rebuild by themselves when you move or edit the decal (after you let go of the mouse), in the
+  background, with **Cancel**.
+- **Detach** turns them into normal parts.
+- **Paint under** (off by default): also paints the decal colour on the object under the part. It can help
+  the part stick when the raised area is very thin. Leave it off if the decal will move, since the old paint
+  stays where it was.
+- **Tip for hollows and complex shapes**: Clay can only raise what the decal sees. For a decal that crosses a
+  hollow, paint it first in Vector with Depth Through and Through depth 15 to 20 mm, then build the Clay with
+  a small Stretch and a high Follow surface. The paint covers what the Clay can't reach.
+
+### 30d. Draw on surface and Wrap (experimental)
+
+**Where**: Vector, **Draw on surface**, and Vector Brush, Tool **Wrap**.
+
+Draw point by point **on** the object instead of on the screen, and turn the view between clicks. The line
+wraps round the object.
+
+- Click = corner. Click and drag = curve (Alt: only the way out). Drag a point to slide it along the surface.
+- Draw on surface: click the first point for a closed shape, or Enter for an open line with a Width.
+- Wrap: an open line whose width is the brush Size, in mm. The preview turns red under 0.4 mm.
+- Its Clay grows piece by piece round the object, not from one view.
+- For now it is for Clay: **Apply** paints it as seen from its middle.
+
+---
+
+## 31. Surface Effects (2.5.1) — texture, rust, smooth and colour where you choose
+
+- **Surface Effects (Painter > Effects).** Change the surface of a part where you choose: give it a texture,
+  pits or a smoother skin, then slice it like any other model. Two ways to say where:
+  - **Painted** (default): paint the zone any way you like (brush, fill, a decal applied as paint), press
+    **Pick area** and click it. Only that patch is used, not every patch of that colour, and any colour
+    works, including painting the model already had. Drag a box to keep only part of it. Right click or
+    Clear lets go of it.
+    - **Color Picker** tells you which painted colour (of all the filaments) the picked area has, with a
+      swatch and its number. If the area holds more than one colour, each one is listed with its share.
+    - **Keep inside** and **Remove inside** refine the area with a temporary shape: hold the left button and
+      drag around the zone, and only what is inside stays picked (Keep inside) or what is inside is taken
+      out of it (Remove inside). Only the faces turned to you count, the ones you see lit up. Right click
+      cancels the shape, and **Undo** brings back the area as it was before the last one.
+    - **Save as Surface Area** keeps the picked area (trimmed or not) with the object and the project, as a
+      mask you can bring back at any time with **Use**, and **Rename** or **Delete** later. When an effect
+      changes that surface, the saved area follows the new one, so it keeps fitting after a texture.
+    - **Colorize** (4th effect, next to Smooth, Texture and Rust) paints the active area with the filament
+      you pick, and only that area, with the same progress bar and Cancel as the other effects.
+      - **Gradient** (Colorize > Type): from filament A to filament B, made of real filaments only (no mixes,
+        no Local Z needed): the share of B grows along the area as **Bands** (stripes across the direction;
+        bottom to top this is A and B by layers) or **Dots** (a halftone). Direction: Bottom to top, Along
+        the area, or Two points clicked on the model (an arrow on the model shows it, Flip swaps A and B).
+        **Start / End** set where the change begins and ends, **Curve** is Linear, Ease in, Ease out or Ease
+        in-out, and Band width / Dot size sets the pattern. The borders between A and B are cut as fine as
+        Pro Mode > Precision, and no stripe is made thinner than a quarter band, so it stays printable.
+    - Together they let you build a part in layers: pick and save the area, colour it, cut a piece out and
+      colour the rest, texture it, load the saved area again to recolour it all or add a softer texture on
+      top, then Keep inside a part of it and keep going. While in Effects the brush does not paint, and
+      the mouse turns and pans the view as usual.
+
+  ![Surface Area + Colorize in ten steps](docs/images/SurfaceEffects-251-surface-area-10-steps.webp)
+
+  - **Surface shape**: inside a closed line drawn with Vector > Draw on surface.
+
+  The effects:
+  - **Texture**: relief from one of 18 built-in patterns or from your own grey image (white = highest), with
+    Depth, Size, Tile and Invert. All of them cover the zone without seams.
+    - The built-in patterns are adapted from [SculptForge](https://github.com/islandmed/SculptForge) (GPL-3.0):
+      Cobblestone, Leather Grain, Hex Plates, Scales, Bark, Fabric Weave, Bolt...
+    - **Rotate** turns the texture on the surface, so a knit or a weave can run along the part instead of across it.
+    - **Wrap**: *Front* lays the texture from one direction, best for stamps and regular patterns.
+      *All sides* lays it from the front, the side and the top, each part of the zone taking the one it
+      faces most (triplanar), so it does not stretch around a head or a body.
+    - **Show on zone**: the picked zone shows the texture in grey while you move Size, Wrap or the
+      pattern, so you see scale and placement before anything changes. Turn it off on heavy models.
+  - **Smooth**: evens out the zone. *Keep to the original surface* only takes away jagged bits (repair); off,
+    it rounds the zone like a smooth brush.
+  - **Rust**: random pits like corroded metal, with Depth, Pit size, Amount and Seed.
+  - **Detail** splits the triangles in the zone first, so fine relief has something to move. **Round** makes
+    that split follow a curve (Butterfly subdivision), so big flat facets of a low-poly model turn round.
+    **Edge blend** fades the effect in from the outline, so there is no step at the edge.
+  - **Preview** works the effect out quickly at a coarse Detail and shows it over the model without
+    changing anything. **Apply** does the real one. Both show their progress and can be cancelled.
+    Apply changes the part's mesh, keeps its painting, and Ctrl+Z undoes it. Meshes that come with unwelded
+    seams (two copies of each vertex along a line) are welded first, so the seams do not tear open.
+
+### 31a. Clean edges, here and in Clay (2.5.2)
+
+Raised letters, engraved shapes and textures used to come out with a staircase on their edges, small teeth
+on the ridges and loose hairs, like broken pixels. The triangles came from your model and knew nothing about
+the drawing, so an edge that fell between two of them had to jump. A finer *Detail* gave four times the
+triangles and almost the same steps.
+
+![Clay letters and two Texture patterns, before and in 2.5.2](docs/images/CleanEdges-252-clay-effects.webp)
+
+**Clay (decals and Draw on surface)**
+
+- **The mesh now comes from your drawing:** its exact outline and the lines inside it at each height, laid on
+  the surface. It works on flat and curved surfaces, raised or engraved, with the four edge profiles, and also
+  with decals placed in perspective.
+- **Much lighter.** The letters above, with *Dome* on a cylinder, go from 786,000 triangles to 10,000.
+- **Nothing to turn on.** The edge of *Dome* is a bit more marked than before.
+- It goes back to the previous method by itself when the surface jumps under the drawing, when you engrave
+  several colours at once, when a raised colour sits over an engraved one, and with *Follow surface* or
+  *Stretch over gaps*.
+
+**Surface Effects (Texture and Rust)**
+
+- **New *Clean edges* checkbox**, next to *Round*, on by default. The triangles are cut along the edges of
+  the pattern, and get smaller only where the drawing needs it. Turn it off to get the previous result.
+- **Fewer places where the surface crosses itself.** In our tests: 862 to 30 on a rough mesh like a 3D scan,
+  160 to 0 with Rust.
+- **A painted zone stays on its side.** On a cube, the effect no longer takes a sliver of the faces next to it.
+
+Good to know:
+
+- Apply takes a few seconds more (1 to 12 in our tests) and the part can get up to three times the
+  triangles, depending on the pattern.
+- Where a pattern rises straight up (Rivets, pure black and white images) you can still see teeth of about
+  0.1 mm.
+- The border of a painted zone stays as the brush left it. *Edge blend* hides it.
+
+---
+
+## 32. Primitive Generator (2.5.0) — shapes by their real sizes, and OpenSCAD
+
+**Where**: the toolbar, last icon (a cube, a ring and a plus). For everyone, no LibreMode needed.
+
+![The Primitive Generator panel next to a ring on the plate: as the inside diameter, band width, height, comfort dome and fillet sliders move, the ring on the bed and the small preview in the panel change with them](docs/images/Primitive-Generator.gif)
+
+- **12 shapes with real sizes**, not a cube you scale by eye: ring, tube, rounded box, capsule, cone and
+  pyramid, wedge, the five platonic solids, geodesic ball, antiprism, star with twist, spring and
+  superformula.
+- **The ring is a real ring**: comfort fit (the inside is domed like a wedding band) or flat, its own
+  outside and inside fillet, and the inside diameter measured where the finger goes.
+- **A live preview** in the panel: drag it to turn it. Size, triangles and grams update as you move a
+  slider.
+- **Add as** object, part, negative part or modifier. New objects land on a free spot of the bed.
+- **Change it later**: select a shape made here and the sliders edit it on the bed, one undo step per
+  drag. The numbers are saved in the 3mf.
+- **Vary** tries random numbers around yours; **My presets** keeps the ones you like.
+
+### 32a. OpenSCAD scripts
+
+**Where**: Primitive Generator, the **</>** tile.
+
+![A two colour name tag made from an OpenSCAD script: the panel shows the script's numbers as sliders and its two pieces, Tag and Letters, each with its colour and the filament it went to; changing the text and sizes rebuilds the tag on the plate](docs/images/Primitive-Generator-OpenSCAD.gif)
+
+- **Your own `.scad` files, with their Customizer numbers as sliders**: ranges and steps, check boxes,
+  drop downs, text and `/* [Groups] */`, the same way the Customizer reads them.
+- **Four examples** to start: box with lid, knurled knob, honeycomb coaster and a two colour name tag.
+- **Import .scad**, **Folder** and **Edit**: Edit opens the script in OpenSCAD, and when you save it there
+  the shape here updates by itself.
+- **Multi colour pieces**: a script with a `part` choice (`part = "all"; // [all, tag, letters]`) is drawn
+  piece by piece. Each piece becomes a part of the object, on the loaded filament closest to the colour
+  the script gives it. Change it later in the object list, mixed filaments included.
+- **The 3mf carries its own script.** Open a project made with a script you don't have and the shape can
+  still be changed. A script that comes inside someone else's project waits for **Trust and run**.
+- OpenSCAD itself is free (openscad.org). The panel finds it in the usual places or lets you point to it.
+
+---
+
+## 33. Walls on inner faces (2.5.2)
+
+A hollow vase does not need the same walls inside and outside, and until now you had to choose one number for
+both. **Walls on inner faces** sets the number for the inside.
+
+- **Where:** Strength › Walls, right below *Wall loops*. Also per object and per part. Classic walls only.
+- **0** (default) means the same as *Wall loops*, so nothing changes until you touch it.
+- Where the wall is too thin for all of them, the extra ones stop next to the walls of the other side, with no
+  odd pieces in between.
+
+On one bowl, 3 and 3 walls take 9 h 35 min and 173 g; 3 outside and 1 inside, 8 h 45 min and 137 g.
+
+"Inside" means every hole of the layer, screw holes too. A cup sliced as one solid with no infill has no inside
+face, and an opening through the side joins inside and outside, so there it does nothing.
+
+---
+
+## 34. The painting survives every edit
+
+### 34a. Booleans and Split (2.4.8)
+
+**Where**: the **Mesh boolean** tool, **Mesh boolean** in the right-click menu of an assembled object, **Split**
+> **To Parts** and **Split** > **To Objects**, and the Boolean of **Align & Construct**.
+
+Until now all of these threw the painting away. You painted a model, merged two parts or split it in pieces,
+and it came out in one plain colour. Now it stays:
+
+- Every stroke stays where it was: colour, fuzzy skin, support and seam painting.
+- When you merge parts, the skin you never painted keeps the filament of its own part, mixed filaments too. The
+  merged object looks like the parts did.
+- **Part 1 (or #1) gives the base filament of the result**, the one that fills the inside. In a Union, pick the
+  big part as Part 1. If you pick a small part with another filament, the whole inside prints with that one.
+- In a **Difference**, the walls of the cut take the base filament.
+- **Split** copies the painting of each piece triangle by triangle, so it comes out exactly as you painted it.
+
+On a big painted model it can take a few seconds, and a small window says **Keeping the painting...** while it
+works. Measured on my Mac: a 218k triangle sea slug with all its skin painted merges in about 9 s, and a dragon
+of 32 pieces splits in 1.4 s, about what the split alone takes. The merged sea slug slices to the same G-code as
+the assembled one: same tool changes, 0.06 g apart.
+
+ColorStitch recipes, Texture Bump zones and stickers do not carry over yet.
+
+Radu asked for this one. It is also up as clean commits for FullSpectrum and for Snapmaker Orca 2.4.0, in case
+they want it.
+
+![Two painted cubes: today a Union comes out plain grey, with this change it keeps every stroke and the colour of each cube](docs/images/Boolean-keeps-paint.png)
+
+### 34b. Cut (2.4.9)
+
+**Where**: the **Cut** tool (plane, connectors, dowels, tongue and groove, Cut to parts).
+
+Cutting a painted model used to throw all the painting away. Now every piece keeps it: colour, fuzzy skin,
+support and seam painting. The new face of the cut comes out unpainted, with the filament of the part.
+
+- It's fast: a painted skull of 1 million triangles cuts in under half a second of painting work, because
+  everything the plane doesn't touch is copied as it is.
+- The pink/blue part view (right click while cutting) keeps it too.
+- A **Keeping the painting...** notice shows while it works, as in Booleans and Split.
+- On Windows, **Fix model** (also the one offered right after a cut) keeps the painting now. ⚠️ Not tested:
+  I only have a Mac.
+
+### 34c. Recipes, bump zones and stickers too (2.5.2)
+
+Filament colours, supports, seams and fuzzy skin already survived a cut or a boolean. **Sandwich and
+ColorStitch recipes, Texture Bump zones and some stickers did not:** they were dropped, or ended up on the
+wrong triangles. Now they go along with the rest.
+
+- **Cut, Split to Parts, Split to Objects, booleans, Surface Effects, Remesh and Subdivide** keep the six kinds
+  of painting.
+- **Split to Objects** gives each sticker to its piece, so the "will be lost" warnings are gone.
+- **Two objects that used the same number for different recipes** can be joined: each keeps its own.
+- **Simplify** keeps the painting. It used to remove it.
+- **Replace with STL** looks for the painting on the nearest surface, so an edited file keeps it where it was.
+- **The part keeps its own settings and its place in the list** after Effects, Apply engrave, or a boolean or
+  Remesh of a single part.
+
+---
+
+## 35. Print order and stacked objects
+
+### 35a. Print order (2.4.9, experimental)
+
+**Where**: the new **Print order** button in the left toolbar (three numbered dots joined by arrows). Needs
+LibreMode on. Works with **By layer** printing.
+
+Orca picks the order of the objects in each layer by itself, by distance, and it can't be changed. Now you can
+set it:
+
+- **Click an object**: it takes the next number (1, 2, 3...). **Right click** or **Option + click** puts it back
+  to **Free**.
+- Every layer prints the numbered objects in that order. Objects that already finished, or haven't started yet,
+  are skipped and the rest keep their order. Free objects go after the numbered ones, the way Orca does it.
+- **Several filaments**: each filament is printed whole, in your order, and then the next one. Which filament
+  goes first in a layer is still Orca's choice (the one that purges least).
+- In the 3D view every object shows its number (or **F**) and arrows on the plate go 1 → 2 → 3, so you can read
+  the route before slicing.
+
+**Inside an object** (an assembly of several parts): click a numbered assembly again, or use the pencil in its
+row, and you are inside it. Its parts get **2.1, 2.2...** and inside the object's turn they print in that order.
+**< Back to objects**, or a click outside, takes you out.
+
+- Parts that touch each other in a layer are one piece for the slicer, so in that layer they print together, in
+  the turn of the first of them.
+- Parts on different filaments already print in their own filament pass.
+
+**The panel**: the list in order, with ▲ ▼ to move a row, the eraser to set it Free and **+** to give the next
+number. Hovering a row lights that object or part in the 3D view, and hovering a piece in the 3D view lights its
+row. The **lock** at the top stops clicks on the scene from changing anything (no numbering, no leaving an
+assembly), handy on a crowded plate; the list keeps working. Every change can be undone with Ctrl+Z.
+
+Changing the order only redoes the G-code, nothing is sliced again. The numbers are saved in the 3mf. With
+LibreMode off, or with every object Free, the G-code is the same as before.
+
+### 35b. Stacked objects: real layers (2.4.8)
+
+**Where**: **Prime tower**, with **Tower type** NeoTower and **Variable layer height** ticked. It
+also needs **LibreMode: On**, with parts resting on other parts (right-click → **Snap & Drag** puts them there).
+
+A slicer lays every object on one grid of layers that starts at the bed. That is fine for a part on the bed. A
+part resting on top of another one starts wherever the grid happens to fall, which can be up to half a layer
+above or below the surface it sits on. Above, you get an air gap and the first layer comes out as a bridge.
+Below, it digs into the part underneath. And the part underneath has the same problem at its top: a 2.3 mm
+part at 0.2 stops at 2.25, so whatever sits on it hangs 0.05 in the air.
+
+The usual workaround was nudging the layer height by a few hundredths (0.21 instead of 0.2) until a layer
+boundary landed on the right height. It worked until you moved or resized anything.
+
+With **Stacked objects: real layers** ticked:
+
+- A part that does not touch the bed starts its layers at its own base. The empty stretch between the first
+  layer and that base is split into equal layers that end exactly there. Nothing prints in it, so nothing is
+  distorted.
+- From its base up, the part uses its real layer height. 0.2 stays 0.2.
+- A part with another object resting on its top prints up to its real height. Its last five layers change by
+  a few hundredths to get there. The first layer is never touched.
+- It follows the scene. Put a part on top, take it off or move it, and the parts involved are sliced again.
+
+So you can stack parts with different layer heights, move them, change their size, and they still meet. A real
+case from this release: a keyring with a 2.3 mm base at 0.2, a 0.05 mm sheet of white over its stickers, and
+the frame and the lettering on top at 0.2. Every part lands on the one below, no gap, no bridge, no decimals,
+and nothing to set by hand: the sheet between two parts even takes its own 0.05 without touching its layer
+height.
+
+We think a slicer should print what you built, where you put it. This is one more step in that direction.
+
+Things to know:
+
+- It is off by default, and it only shows with NeoTower and **Variable layer height**. Those two are
+  what lets the tower follow objects whose layers are at different heights.
+- It adjusts the top of a part, its highest point. Something resting on a lower step of the part is not
+  covered yet.
+- A sheet with nothing on top of it still needs its own **Layer height**.
+- **"Conflicts of G-code paths"** can show up when stacked parts use different layer heights. The check
+  assumes every part shares the same layers and compares two that are not at the same height. If the G-code
+  preview looks right, it is right.
+
+With the box off, with the Classic tower, or with a raft, layers are placed as before.
+
+---
+
+## 36. Hotends that switch off, and Extra Energy Save (2.4.5)
+
+**Where**: the new **Bed and Nozzle Extras** button in the sidebar, right under Bed type. Off by
+default.
+
+On a tool changer a hotend that has done its part stays hot until the print ends. Print something
+where three tools work through the first hour of a twenty hour job, and those three sit there
+holding temperature for the remaining nineteen, heating nothing and printing nothing.
+
+With this on, once the Gcode shows a tool has no extrusion left, its standby command is set to 0 °C
+and it stops heating for the rest of the job.
+
+The reason that matters day to day is **the filament**. The length parked inside a hot nozzle keeps
+cooking for every hour it waits, and that is where the scorched first centimetres after a long idle
+come from. The heater is a wear part as well, and hours spent holding a temperature nobody asked for
+are hours off its life.
+
+Then there is the power. On one machine it is a small number, easy to shrug off. Multiply it by every
+tool changer in the world running long multicolour jobs and it stops being small. What settles it
+either way is that those watts buy nothing: a hotend that will not print again for hours contributes
+nothing to the part by staying hot, and switching it off costs no print time at all.
+
+**A tool is only switched off when nothing later in the file uses it again**, so this never makes a
+print wait for a reheat. The decision is taken on the finished Gcode rather than on the plan, so the
+tool visits added by the wipe tower are counted too. Tools that are never used at all are
+already left cold by the printer's own start Gcode and are not affected.
+
+### 36a. Extra Energy Save
+
+**Where**: the second checkbox in the same dialog, under the first. Also off by default, and it only
+does anything with the one above turned on.
+
+The rule above waits until a tool is finished for good. This one also switches a tool off **while it
+waits**. A tool that prints on layer 2 and is not needed again until layer 200 holds idle temperature
+for that entire stretch, which on a tall plate is hours.
+
+**It costs no print time**, and that comes out of how the mechanism works rather than out of a
+promise. Orca already schedules the preheat of the next tool ahead of the toolchange, and it already
+removes an earlier cooldown when it finds one inside that window. So a tool coming back too soon to
+be worth cooling simply keeps its heat, the shutdown is taken back out, and nothing changes. Past
+that window the shutdown stands, and preheating starts far enough ahead that the tool is at
+temperature when it is picked up: on the U1 that is 30 seconds of lead against a ramp measured at 22,
+so **eight seconds of margin**. The print measured below confirms it holds in practice.
+
+If you want more margin than those eight seconds, the knob is **Preheat time** in Print settings, and
+raising it widens this rule with it. They are the same number.
+
+**It needs Ooze prevention enabled** in Print settings, because what gets rewritten is the standby
+temperature command that setting emits. The Snapmaker U1 profiles ship with it on. If your profile
+has it off, the dialog says so before you tick anything, and the slice tells you again rather than
+letting you believe hotends are being switched off when they are not.
+
+### 36b. Spiral lift stays on the bed
+
+**Where**: nothing to switch on. This one is always active.
+
+A spiral lift is a full circle. When the nozzle lifts on a retract with this hop style, it does not
+go straight up, it climbs a helix around a point set one radius to the side of where it started. The
+radius comes out of the hop height and the travel slope, and on the U1 defaults (0.4 mm hop, 3 degree
+slope) it is 1.22 mm. Since the circle is centred one radius away, the nozzle sweeps out to roughly
+2.4 mm from the retract point, in whatever direction the next travel happened to be heading.
+
+Nothing about that is a problem in the middle of the plate. It becomes one when a retract lands
+within a couple of millimetres of the bed edge, because then part of the circle is outside the
+printable area. The U1 halts the print on any out of bounds move, which is the right thing for a
+machine to do and no comfort at all when it happens on layer 480 of a 27 cm tower.
+
+The code that emits the spiral has carried a note about this since the Bambu Studio lineage, saying
+the arc ought to be checked against the bed and the lift downgraded when it does not fit. The note
+sat there and the check was never written. Upstream OrcaSlicer has since written it, as
+`spiral_lift_fits_printable_area`, falling back to a straight lift for the arcs that do not fit. That
+is upstream's patch and this build carries it, ported back onto the 2.3.x base Snapmaker Orca sits on
+so you get it now rather than at the next rebase.
+
+**What that means for you**: an arc that would leave the printable area is emitted as a straight
+lift, which moves no X or Y at all and therefore cannot leave the bed under any geometry. The print
+survives. Nothing needs configuring.
+
+---
+
 ## Quick Reference — Where to find things
 
 | Feature | Location in UI |
 |---------|---------------|
 | Sandwich (pass stack, ColorStitch, PathBlend) | ColorStitch Painter → **Pro** department *(the Sandwich Editor in Quality was removed in 2.4.6)* |
 | Photo Mode (§22) | Prepare → **camera button** on the plate icon column *(Libre Mode only)* |
-| ColorStitch pass pattern | Painter → Pro → a pass set to **ColorStitch** → **`ADV…`** |
+| ColorStitch pass pattern | Painter → Pro → a pass set to **ColorStitch** → **`Pattern…`** |
 | Palette generators (was ColorStitch Studio) | Painter → **Generator** department |
 | Colour match (inverse ΔE2000) | *Removed in 2.4.6 with the Studio. A browser version runs on the tour's TD page* |
 | TD sliders | Painter → **Object & TD** department |
-| Stripes in mm / Gradient scale | Painter → Pro → ColorStitch pass → **`ADV…`** *(Line distribution mode was removed in 2.4.6, §1f)* |
+| Stripes in mm / Gradient scale | Painter → Pro → ColorStitch pass → **`Pattern…`** *(Line distribution mode was removed in 2.4.6, §1f)* |
 | Top surface fill pattern (needed for ColorStitch) | Quality → **Top surface pattern → Monotonic Line** |
 | Penultimate layers / density | Strength → Top/bottom shells |
 | Neoweaving (WIP) | *Not wired in this build* |
@@ -2563,13 +3628,23 @@ This is why it is behind the gate. When it prints reliably the gate comes off.
 | Painter tools (Paint / Eraser / Pick) | Painter panel top row |
 | Palette groups / Save all / Pin to palette | Painter panel |
 | MixedFilament Object mode (Beta) | Painter panel → **Pro mode** → "MixedFilament Object" checkbox |
-| Align & Stack | Left-side gizmo toolbar → **Align & Stack** |
+| Align & Construct, Remesh (§7) | Top toolbar → **Align & Construct** |
+| SVG stickers (§6j) | Painter → **Stickers** tab |
+| Force solid continuity (§4j) | Object settings → Strength → Advanced *(Libre Mode only)* |
+| Surface Cut (§27) | Toolbar of the 3D view, last icon |
+| NozzleAutoTune (§28) | Sidebar → Nozzle → Diameter |
+| Vector mode, SVG decals (§29) | Multi-material painting → **Vector** (V) |
+| Vector Brush, Clay (§30) | Multi-material painting → **Vector Brush** (P), **Clay** (K) |
+| Surface Effects (§31) | Multi-material painting → **Effects** |
+| Primitive Generator (§32) | Toolbar → **Primitive Generator** |
+| Walls on inner faces (§33) | Strength → **Walls** |
+| Print order (§35) | Left toolbar → **Print order** *(Libre Mode, By layer printing)* |
 | NeoArachne (enable) | Libre Mode → Quality → **Wall generator → NeoArachne** |
 | NeoArachne sources / line widths / Preview Lab | Quality → NeoArachne section |
 | NeoTower (tower type) | Quality → Prime tower → **Tower type** |
 | Zigurat / Sandwich purge compaction / Sandwich wipe reserve | Quality → Prime tower |
 | Variable layer height (Experimental) | Quality → Prime tower → **Tower type** = NeoTower |
-| PathBlend start/end zone + techo editor | PathBlend pass → **`ADV…`** (Painter Pro tray) |
+| PathBlend start/end zone + techo editor | PathBlend pass → **`Profile…`** (Painter Pro tray) |
 | Bump Mapping Editor (All / Painter / Top) | Left-side gizmo toolbar *(expert gate: Libre Mode active **+** `ORCA_DEBUG_TEXTUREBUMP` set, **+** `ORCA_DEBUG_ZBUMP` for Top/ZBump — see `NEOTKOCM_RELEASE_2_35.md`)* |
 | Precision Adaptive Layer Height | Left-side gizmo toolbar *(icon always visible, needs Libre Mode active to use — §11)* |
 | Height Adaptive Effects (§23) | Left-side gizmo toolbar *(needs Libre Mode active)* |
@@ -2635,7 +3710,7 @@ checkbox and its colour swatch become active. See §6g.
 
 **Q: Can I make a PathBlend gradient start or end somewhere other than the surface edges — or make it fully opaque at one end?**
 
-Yes — open **`ADV…`** on the PathBlend pass (Painter Pro tray) and drag the two handles in the graph that opens. The low handle sets where the ramp starts rising (and its floor height); the high handle sets where it finishes (and its top height). Push the high handle all the way to the top for a full "techo" — zero of the cap colour in that zone. See §1c.
+Yes — open **`Profile…`** on the PathBlend pass (Painter Pro tray) and drag the two handles in the graph that opens. The low handle sets where the ramp starts rising (and its floor height); the high handle sets where it finishes (and its top height). Push the high handle all the way to the top for a full "techo" — zero of the cap colour in that zone. See §1c.
 
 **Q: I want to try NeoArachne safely.**
 

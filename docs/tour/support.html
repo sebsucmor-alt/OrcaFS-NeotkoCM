@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Supports — Neotko for Snapmaker Orca</title>
+<title>Supports — NeotkoCM for Snapmaker Orca</title>
 <meta name="description" content="Support zones you aim: point at the surface, point at the landing, and the pillar is built between the two. Plus support that routes around the other objects on the plate, and a wave-front roof that diffracts around concavities.">
 <link rel="stylesheet" href="assets/tour.css">
 <style>
@@ -11,8 +11,7 @@
   @container demo (max-width: 660px) { .wv { grid-template-columns: 1fr; } }
   .wv__grp { border: 1px solid var(--rule); border-radius: 6px; background: var(--surface-2);
              padding: .5rem .55rem; display: grid; gap: .45rem; }
-  .wv__gt { font-family: var(--mono); font-size: .63rem; letter-spacing: .11em;
-            text-transform: uppercase; color: var(--ink-faint); }
+  .wv__gt { font-size: .84rem; color: var(--ink-faint); }
 
   /* Support Zones demos: a tall view with its controls beside it, and a row of
      readouts underneath that spans the whole demo. */
@@ -20,43 +19,37 @@
   @container demo (max-width: 720px) { .sz { grid-template-columns: 1fr; } }
   .sz__grp { border: 1px solid var(--rule); border-radius: 6px; background: var(--surface-2);
              padding: .5rem .55rem; display: grid; gap: .45rem; }
-  .sz__gt { font-family: var(--mono); font-size: .63rem; letter-spacing: .11em;
-            text-transform: uppercase; color: var(--ink-faint); }
+  .sz__gt { font-size: .84rem; color: var(--ink-faint); }
   .sz__tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px,1fr));
                gap: .5rem; margin-top: .9rem; }
   .sz__tile { border: 1px solid var(--rule); border-radius: 6px; background: var(--surface-2);
               padding: .4rem .55rem; }
-  .sz__tk { display: block; font-family: var(--mono); font-size: .58rem; letter-spacing: .11em;
-            text-transform: uppercase; color: var(--ink-faint); margin-bottom: .12rem; }
+  .sz__tk { display: block; font-size: .58rem; color: var(--ink-faint); margin-bottom: .12rem; }
   .sz__tv { font-family: var(--mono); font-size: .88rem; color: var(--ink); }
   .sz__tv.is-bad { color: var(--alert); }
 </style>
+<!-- share -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NeotkoCM">
+<meta property="og:title" content="Supports — NeotkoCM for Snapmaker Orca">
+<meta property="og:description" content="Support zones you aim: point at the surface, point at the landing, and the pillar is built between the two. Plus support that routes around the other objects on the plate, and a wave-front roof that diffracts around concavities.">
+<meta property="og:url" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/support.html">
+<meta property="og:image" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/images/share/support.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /share -->
 </head>
 <body>
 
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="topbar">
-  <div class="topbar__in">
-    <a class="brand" href="index.html"><span class="brand__mark"></span>Neotko<span class="brand__sub">tour</span></a>
-    <nav class="topnav" aria-label="Sections">
-      <a href="../index.html" class="topnav__home">Home</a>
-      <a href="index.html#colour">Colour</a>
-      <a href="index.html#output">Output</a>
-      <a href="index.html#build">Build &amp; fix</a>
-      <a href="index.html#placing" aria-current="page">Placing</a>
-      <a href="index.html#structure">Structure</a>
-      <a href="play.html">Playground</a>
-      <a href="map.html">Everything</a>
-    </nav>
-    <button class="iconbtn" data-theme-toggle type="button" aria-label="Change theme">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="4.2"/>
-        <path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2M5.4 5.4l1.4 1.4M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4"/>
-      </svg>
-    </button>
-  </div>
-</header>
+<header class="hd"><div class="hd__in"><a class="hd__name" href="../index.html">NeotkoCM</a>
+<details><summary>All tools</summary><nav class="menu" aria-label="All tools"><div class="menu__in"><section><b>Colour and paint</b><a href="painter.html">ColorStitch Painter</a><a href="sandwich.html">The Sandwich</a><a href="colorstitch.html">ColorStitch</a><a href="pathblend.html">PathBlend</a><a href="stickers.html">SVG stickers</a><a href="painter.html#vector">Decals and shape mask</a><a href="optics.html">Filament TD and the gamut</a><a href="stack3d.html">The stack, in section</a></section><section><b>Cut, build and repair</b><a href="cut.html">Surface Cut</a><a href="construct.html">Align &amp; Construct</a><a href="construct.html#ac-remesh">Remesh</a><a href="primitives.html">Primitive Generator</a><a href="construct.html#keeppaint">The painting survives</a></section><section><b>Sculpt and texture</b><a href="draw.html#brush">Vector Brush</a><a href="draw.html#clay">Clay</a><a href="surface.html">Surface Effects</a><a href="relief.html">Bump mapping and ZBump</a></section><section><b>Arrange and support</b><a href="support.html#zones">Support Zones</a><a href="support.html#perobject">PerObject Support</a><a href="place.html#gravity">Gravity</a><a href="place.html#snapdrag">Snap &amp; Drag</a><a href="place.html#printorder">Print order</a><a href="libre.html">Libre Mode</a></section><section><b>Walls, layers and infill</b><a href="walls.html">Walls: NeoArachne and more</a><a href="walls.html#innerfaces">Walls on inner faces</a><a href="height.html">Precision layer height</a><a href="effects.html">Height Adaptive Effects</a><a href="libre.html#solid">Force solid continuity</a></section><section><b>Nozzles, tower and G-code</b><a href="nozzles.html">NozzleAutoTune</a><a href="tower.html">NeoTower</a><a href="extras.html#reprocessor">G-code Reprocessor</a><a href="extras.html#energy">Hotends off when done</a><a href="extras.html#bridging">Bridges and kerning</a></section><section><b>See it before you print</b><a href="realcolor.html">RealColor</a><a href="realcolor.html#photo">Photo Mode</a><a href="play-mixer.html">The Colour Mixer</a><a href="play.html">All the simulators</a></section><section><b>Reference</b><a href="map.html">Feature map</a><a href="../beginners.html">Video series</a><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">Written manual</a><button class="themeb" type="button" data-theme-toggle>Light / dark</button></section></div></nav></details>
+<a class="opt" href="reel-252.html">What is new</a><a class="opt" href="play.html">Playground</a>
+<a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/releases">Download</a>
+<button class="themeb opt" type="button" data-theme-toggle>Light / dark</button></div></header>
+<nav class="sib" aria-label="Arrange and support"><div class="sib__in"><b>Arrange and support</b><a href="support.html#zones" class="here" aria-current="page">Support Zones</a><a href="support.html#perobject" class="here">PerObject Support</a><a href="place.html#gravity">Gravity</a><a href="place.html#snapdrag">Snap &amp; Drag</a><a href="place.html#printorder">Print order</a><a href="libre.html">Libre Mode</a></div></nav>
 
 <div class="shell">
 <div class="page">
@@ -67,15 +60,13 @@
 
   <main class="article" id="main">
 
-    <p class="eyebrow">§12 · §16 · §24 — Placing</p>
+    <p class="eyebrow"><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">Manual</a> §12 · §16 · §24</p>
     <h1>Supports</h1>
     <p class="lede">
-      Three unrelated things live here. The big one is <b>Support Zones</b>: you say what to hold
-      up and where the foot goes, and the column is built between the two. There are two ways to do
-      that, an aimed pillar and a block tree, and the second one is what 2.4.5 adds. The second
-      feature is support that knows about the other objects on the plate, which is a first for this
-      family of slicers. The third is an experiment, a support roof built out of wave fronts instead
-      of straight lines, sitting on a hollow pillar.
+      Three different things live here. The big one is <b>Support Zones</b>: you say what to hold up and
+      where the foot goes, and you see the pillar before you create it. The second is support that knows about
+      the other objects on the plate. The third is an experiment, a support roof built out of wave fronts
+      over a hollow pillar.
     </p>
 
     <!-- ================================================================= -->
@@ -83,9 +74,9 @@
 
     <ul class="badges">
       <li class="badge badge--gate">Libre Mode</li>
-      <li class="badge badge--free">aimed pillar: engine print-verified</li>
-      <li class="badge badge--free">block trees: print-verified</li>
-      <li class="badge badge--ver badge--plain">2.4.4 · 2.4.5 · 2.5.1 · 2.5.2</li>
+      <li class="badge badge--free">printed in 2.4.4 and 2.4.5</li>
+      <li class="badge badge--wip">rebuilt in 2.5.1, tested by slicing</li>
+            <li class="badge badge--ver badge--plain">since 2.4.4</li>
     </ul>
 
     <p class="where">
@@ -94,147 +85,73 @@
       <span class="sep">·</span><span>needs Libre Mode</span>
     </p>
 
-    <div class="note note--key" id="zones251">
-      <span class="note__t">2.5.1: rebuilt around two footprints, Square and Choose</span>
-      <p style="margin:0 0 .6em">
-        Whole patch, Round and Paint are gone from the tool (zones saved with them still open). What you draw
-        is now what prints: the column starts with the shape you drew, not with a thin thread of contact, and
-        it keeps clear of the part. Much more stable and cleaner than the tool described further down, which
-        is kept here as the background of how zones work.
-      </p>
-      <ul style="margin:0">
-        <li><b>Square</b> is the pillar you see before you click: hovering shows it down to the bed, the
-          <b>roof</b> dial stops the top from climbing up a tip or a wall, and the column widens towards the
-          drawn shape at the lean angle.</li>
-        <li><b>Choose</b> is for tips, hair and spikes. Brush over them with a circle on screen: what lights up
-          yellow is what a click takes, and only surface joined to the closest tip. Each tip gets its own roof;
-          <b>tip</b> and <b>body</b> set how wide the support is where it touches and on its way down. With
-          several stumps it goes down as <b>legs</b>, like a tripod.</li>
-        <li><b>You see the route.</b> Every leg is drawn (cyan reaches, red does not) while you work and with
-          the tool closed. A button in the view strip hides them.</li>
-      </ul>
+    <span id="zones251"></span><span id="zones252"></span>
+    <p>You say what to hold up <b>and where the column comes down</b>. A stock support enforcer is a box: it says what to support, and everything about it below the object is thrown away, so the column falls straight down wherever you put it.</p>
+
+    <div class="fold">
+      <div class="fold--before"><h4>Stock enforcer block</h4><p>You draw a box. The slicer routes the column its own way, straight down, and the only way to find out what you got is to slice and look.</p></div>
+      <div class="fold--after"><h4>With a support zone</h4><p>You point at the surface, then at the landing. You see the whole pillar before you create it, and what you draw is what prints.</p></div>
     </div>
 
-    <div class="note" id="zones252">
-      <span class="note__t">2.5.2: simpler and steadier</span>
-      <ul style="margin:0">
-        <li><b>Square always covers.</b> The old <i>cut</i> choice is gone, the roof is a flat plane tilted like the
-          surface you picked, and a pillar may pass through the part: that stretch is simply not printed.</li>
-        <li><b>Choose grows as one trunk</b>, from the first painted contact down to the stump, with no gap under the
-          head and no plate. <b>One pillar per island</b> gives every separate painted patch its own.</li>
-        <li>In an assembly the brush skips the faces that rest on another part. On very dense meshes paint click by
-          click instead of dragging.</li>
-      </ul>
-    </div>
+    <p>These are supports you think about. The tool measures, draws and warns, and it never plants anything you did not ask for. Automatic supports already exist and they are one checkbox away.</p>
+
+    <p>There are two ways to say what to hold up: <b>Square</b> for flat surfaces and <b>Choose</b> for tips, hair and awkward shapes.</p>
+
+    <h3 id="footprint" data-short="Square">Square: a pillar under a surface</h3>
+
+    <p>Point at a surface that faces down and the whole pillar is drawn under the cursor, down to the bed. Click to take it. When several surfaces are stacked there, the mouse wheel goes through them.</p>
 
     <figure>
-      <img src="../images/SupportZones-251-square.webp" width="1878" height="644" loading="lazy"
-           alt="Square in three steps: pick the surface and the whole pillar is shown; open the foot and the base widens; sliced, the column follows the drawing">
+      <img src="../images/SupportZones-251-square.webp" width="1878" height="644" loading="lazy" alt="Square in three steps: pick the surface and the whole pillar is shown; open the foot and the base widens; sliced, the column follows the drawing">
       <figcaption>Square: the pillar shown before you click, the foot opened, and the sliced column.</figcaption>
     </figure>
-    <figure>
-      <img src="../images/SupportZones-251-choose.webp" width="1797" height="1276" loading="lazy"
-           alt="Choose in six steps: brush the tip and yellow is what you take; the stump goes straight below; move it and the leg leans at 45 degrees; a lower lean gives a longer leg; a wider body; sliced, the leg prints as shown">
-      <figcaption>Choose: brush the tip, place the stump, lean the leg, and it prints as drawn.</figcaption>
-    </figure>
-
-    <p>
-      A support enforcer block has always been a box that says <em>what</em> to support. Everything
-      about it below the object was thrown away, so the column fell straight down from the overhang
-      wherever you put the box. A support zone says what to hold up <strong>and where the column may
-      come down</strong>.
-    </p>
-
-    <div class="note note--key">
-      <span class="note__t">These are supports you think about</span>
-      <p style="margin:0">
-        Worth saying first, because it sets the expectation for everything below. This is not a click
-        and forget generator. You choose the surface, you choose where the foot goes, and on a long
-        or awkward area you choose whether one foot is enough. The tool measures, draws and warns; it
-        does not decide for you, and it never plants anything you did not ask for. Automatic supports
-        already exist and they are one checkbox away. What was missing was a way to place one
-        deliberately and see what you were going to get before slicing. Leave the tool alone and the
-        slicer behaves as it always did.
-      </p>
-    </div>
-
-    <p>
-      There are two ways to build one, and the footprint you pick decides which, so there is no extra
-      mode to learn.
-    </p>
 
     <div class="tbl-wrap">
     <table>
-      <thead><tr><th>Footprint</th><th>What gets built</th></tr></thead>
+      <thead><tr><th>Control</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td>Whole patch, round, square</td><td><b>An aimed pillar.</b> One solid from the surface you picked down to the landing, with a lean and a knee.</td></tr>
-        <tr><td><b>Paint</b></td><td><b>A block tree.</b> A head over what you painted, a stump on the plate, and nothing drawn in between. The slicer grows that stretch.</td></tr>
+        <tr><td><b>expand</b></td><td>The side of the square, up to 200 mm. It can be rough: the slicer trims the support away from the model on every layer.</td></tr>
+        <tr><td><b>roof</b></td><td>How high the top may climb above the point you picked. It stops a big square from going up a tip or a wall.</td></tr>
+        <tr><td><b>head</b> and <b>foot</b></td><td>How wide the pillar is where it holds and where it stands. Set them different and it tapers: narrow below saves material, wide below is steadier.</td></tr>
+        <tr><td><b>lean</b></td><td>The angle of the leaning stretch. See below.</td></tr>
       </tbody>
     </table>
     </div>
 
-    <div class="fold">
-      <div class="fold--before">
-        <h4>Stock enforcer block</h4>
-        <p>You draw a box. It marks a region as needing support. The generator then routes the
-        column its own way, straight down, and the only way to find out what you got is to slice
-        and look.</p>
-      </div>
-      <div class="fold--after">
-        <h4>With a support zone</h4>
-        <p>You point at the surface, then at the landing. The pillar is built between the two, its
-        roof is the real patch with its curve on it, and the panel draws the section at true scale
-        before you commit to anything.</p>
-      </div>
+    <p>The roof is a flat plane tilted like the surface you picked, and the column widens towards the shape you drew at the lean angle. A pillar may pass through the part: the tool tells you, and that stretch is simply not printed.</p>
+
+    <h3 id="blocktrees" data-short="Choose">Choose: tips, hair and spikes</h3>
+
+    <p>Brush over the tips with a circle on screen. <b>What lights up yellow is what a click takes.</b> Only surface that faces down is picked, and only what is joined to the closest tip, so the hair behind is left alone. The cursor can even be in the air next to a tip. Hold Shift to take away.</p>
+
+    <figure>
+      <img src="../images/SupportZones-251-choose.webp" width="1797" height="1276" loading="lazy" alt="Choose in six steps: brush the tip and yellow is what you take; the stump goes straight below; move it and the leg leans at 45 degrees; a lower lean gives a longer leg; a wider body; sliced, the leg prints as shown">
+      <figcaption>Choose: brush the tip, place the stump, lean the leg, and it prints as drawn.</figcaption>
+    </figure>
+
+    <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Control</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><b>brush</b></td><td>The size of the circle around the cursor, in pixels on screen.</td></tr>
+        <tr><td><b>zone</b></td><td>How deep the brush reaches behind the closest tip.</td></tr>
+        <tr><td><b>tip</b></td><td>How wide the support is where it touches.</td></tr>
+        <tr><td><b>body</b></td><td>How wide it is on its way down.</td></tr>
+        <tr><td><b>stump</b></td><td>How wide each foot is where it stands.</td></tr>
+        <tr><td><b>One pillar per island</b></td><td>Every separate patch you painted gets its own pillar, as its own zone, so you can lean it or move it later.</td></tr>
+      </tbody>
+    </table>
     </div>
 
-    <h3 id="gesture">One click, and a foot placed for you</h3>
+    <p>Each tip gets its own roof at its own height, and tips painted at different heights join on the way down into <b>one trunk</b>. The first stump is planted for you, plumb under what you painted, and one is nearly always enough. With several it comes down as <b>legs</b>, one for each stump, like a tripod.</p>
 
-    <p>
-      Point at the surface you want held up. Only surfaces facing downward can be picked, so the top
-      of the part is never taken by mistake, and when several stacked surfaces sit under the cursor
-      the wheel cycles through them.
-    </p>
+    <p>In an assembly the brush skips the faces that rest on another part.</p>
 
-    <p>
-      The landing is then placed for you, <strong>plumb under the middle of what you took</strong>.
-      Before 2.4.5 the second click was compulsory and the foot followed the cursor until you made
-      it, which is how a pillar ended up 40 mm to one side of the thing it was holding without
-      anyone asking for that. Moving the foot is still there, on the <b>Move it again</b> button,
-      and it is now a decision instead of a step.
-    </p>
+    <h3 id="gesture" data-short="Landing and lean">Where it lands, and the lean</h3>
 
-    <p>
-      That filter is deliberately <strong>not</strong> the support threshold angle. A long shallow
-      overhang that sags without quite passing the threshold is exactly the case a hand-placed zone
-      exists for, so it stays pickable.
-    </p>
+    <p>The landing is placed for you, straight below. <b>Move it again</b> lets you put it somewhere else: the bed, or a lower surface of the part. The pillar then leans at the angle you set, reaches a <b>knee</b>, and drops straight down from there.</p>
 
-    <p>
-      The pillar follows the surface rather than a bounding box. Its roof <em>is</em> the patch you
-      took, curve included, so it sits flush against a rounded underside instead of leaving a gap
-      under it.
-    </p>
-
-    <h3 id="knee">The lean has a ceiling, and the slicer sets it</h3>
-
-    <p>
-      A support column can only step so far sideways from one layer to the next. That gives a
-      steepest angle it can actually follow, and asking for more produces a staircase in mid air.
-      So the angle is the input and everything else follows from it: the pillar leans at the angle
-      you set, reaches a <strong>knee</strong>, and drops straight down from there.
-    </p>
-
-    <p>
-      Because the angle is the input rather than the outcome, a link the slicer cannot follow is
-      not something you get warned about afterwards. It is something you cannot draw.
-    </p>
-
-    <p>
-      A <b>block tree</b> has no knee, because that stretch is not drawn at all. The same angle still
-      governs it: there it is the budget the column spends per layer on moving toward its stump and
-      closing onto it.
-    </p>
+    <span id="knee"></span>
 
     <div class="demo bleed" id="knee-demo">
       <div class="demo__head">
@@ -243,119 +160,37 @@
         <span class="demo__hint">drag the lean and the foot</span>
       </div>
       <div class="demo__body" data-demo="zone-knee">
-        <noscript><p class="noscript">This demo needs JavaScript. It draws a pillar in section: the patch at the top, the lean, the knee, the drop to the plate, and behind it the wedge of everything the slicer can follow.</p></noscript>
+        <noscript><p class="noscript">This demo needs JavaScript. It draws a pillar in section: the surface at the top, the lean, the knee and the drop to the bed.</p></noscript>
       </div>
       <div class="demo__foot">
         <span class="seal">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8.4l3.2 3.2L13 4.8"/></svg>
           real numbers
         </span>
-        &nbsp;· the ceiling is <code>corridor_max_angle_deg</code> and the reach is
-        <code>reach_radius_mm</code>, both from <code>SupportZoneProbe.hpp</code>; the drawing is the
-        panel's own elevation from <code>GLGizmoSupportZones.cpp</code>. The patch here is a plain
-        10 mm shelf so the geometry stays readable.
+        &nbsp;· the recommended limit is <code>corridor_max_angle_deg</code> and the reach is <code>reach_radius_mm</code>, the
+        same formulas as the tool. The surface here is a plain 10 mm shelf so the drawing stays readable.
       </div>
     </div>
 
+    <p>45° is the default. The tool recommends a limit for your layer height and line width, because a column can only step so far sideways from one layer to the next. You can go past it, up to 75°, and it tells you what that asks for: above 50° enough width and top gap, above 60° low speed.</p>
+
     <div class="tbl-wrap">
     <table>
-      <thead><tr><th>Term</th><th>What it is</th></tr></thead>
+      <thead><tr><th>Word</th><th>What it is</th></tr></thead>
       <tbody>
-        <tr><td><b>Lean</b></td><td>The angle you choose, measured off vertical. The whole sideways move happens on this stretch.</td></tr>
-        <tr><td><b>Ceiling</b></td><td><code>atan(0.75 × support line width ÷ layer height)</code>. The slicer clamps a column to three quarters of a line width per layer, so a thicker layer means a shallower ceiling. Under adaptive layer height the <b>thickest</b> layer is the one that counts.</td></tr>
-        <tr><td><b>Reach</b></td><td>How far sideways the foot can sit, which is the height under the patch times the tangent of the lean. Land outside it and the knee comes out below the plate.</td></tr>
-        <tr><td><b>Knee</b></td><td>Where the lean stops and the drop begins. No sideways offset means no knee, and the pillar is a straight column.</td></tr>
-        <tr><td><b>The wedge</b></td><td>Everything the corridor can follow, drawn behind the pillar. A landing outside it is one the slicer will not reach, and you see that as a shape.</td></tr>
+        <tr><td><b>Lean</b></td><td>The angle, measured from the vertical.</td></tr>
+        <tr><td><b>Recommended limit</b></td><td><code>atan(0.75 × support line width ÷ layer height)</code>. A thicker layer means a lower limit. With adaptive layer height the thickest layer counts.</td></tr>
+        <tr><td><b>Reach</b></td><td>How far to the side the foot can sit: the height under the surface times the tangent of the lean.</td></tr>
+        <tr><td><b>Knee</b></td><td>Where the lean ends and the straight drop begins. A straight pillar has none.</td></tr>
       </tbody>
     </table>
     </div>
 
-    <h3 id="footprint">The footprint, and why it covers</h3>
+    <p><b>You see the route.</b> Every leg is drawn while you work and stays drawn with the tool closed: cyan reaches its foot, red does not. <b>Show routes</b> hides them.</p>
 
-    <p>
-      The footprint is one of four: the whole patch, a round or a square shape around the point you
-      picked, or painted by hand. It starts in <strong>square</strong>, because whole patch is the
-      one mode that cannot be expanded. The first three build an aimed pillar; painting builds a
-      block tree, which is its own section below.
-    </p>
+    <h3 id="maps" data-short="The two maps">What still needs holding</h3>
 
-    <p>
-      Until 2.5.1 a shape could work two ways. <strong>Cut</strong> trimmed it to the surface you picked,
-      so it could never be bigger than the patch. <strong>Cover</strong> makes the shape <em>be</em> the
-      section of the pillar, and it can grow past the patch, up to 200 mm. <strong>Since 2.5.2 the zone
-      always covers.</strong> Cut could take minutes on a textured surface or leave nothing to build, and the
-      slicer already removes the support wherever it would be inside the model. The roof is now a flat plane
-      tilted like the surface you picked. The demo shows why cover won.
-    </p>
-
-    <div class="demo bleed" id="cover-demo">
-      <div class="demo__head">
-        <span class="demo__tag">demo</span>
-        <span class="demo__title">Cut (gone in 2.5.2) against cover, seen from above</span>
-        <span class="demo__hint">drag the shape, then push the edge inward</span>
-      </div>
-      <div class="demo__body" data-demo="zone-cover">
-        <noscript><p class="noscript">This demo needs JavaScript. It shows a patch outline with a round or square shape over it, cut to the patch or covering it, and an edge you can push inward until the outline runs out of room.</p></noscript>
-      </div>
-      <div class="demo__foot">
-        Plan view, and the two decisions the tool could make there until 2.5.1: cut intersects the shape with
-        the patch, cover replaces the outline. The edge is offset on a sampled distance field rather
-        than the engine's mitred offset, so treat the exact millimetre where it runs out as
-        indicative. The 3D solid, its rings and its tangent-plane correction are not drawn here.
-      </div>
-    </div>
-
-    <p>
-      Growing the outline of a patch always runs out eventually, because the shape folds through
-      itself. Replacing the outline with a shape has no such ceiling, and that is the whole reason
-      cover is there.
-    </p>
-
-    <h3 id="edge">Head, foot, and painting</h3>
-
-    <p>
-      The edge is two sliders, <b>head</b> and <b>foot</b>, adjustable at the roof and at the foot
-      separately and in both directions, interpolated by height in between. Set them differently and
-      the pillar tapers: wide where it holds, narrow where it stands. Less material, and less to
-      break off. Grow it instead and it catches the edges of an eave. Pushing inward and growing
-      outward have <strong>different limits</strong>, and both come from the shape itself. A convex
-      footprint has no outward limit at all, while pushing inward always runs out somewhere.
-    </p>
-
-    <p>
-      <strong>Painting</strong> is the fourth footprint. Pick the brush and drag on the surface to
-      mark the area you want held up; the brush is the size of the slider, shift and drag rubs it
-      out, and marks left in one stroke are joined into a continuous band rather than a row of dots.
-      While the brush is chosen the surface you <em>can</em> paint on is lit faintly: everything
-      connected to where you are that faces downward. That canvas is deliberately much larger than
-      the patch a single click would take, because on a curve one click gives you a tiny coplanar
-      patch and painting is the tool for going past it. Painting never crosses onto a surface facing
-      up or sideways.
-    </p>
-
-    <div class="note note--key">
-      <span class="note__t">Object dragging is off while the brush is armed</span>
-      <p style="margin:0">
-        A stroke that starts on the part paints instead of moving it. The tool also does not jump to
-        step 2 by itself the way a click does, so you can keep painting as long as you like.
-      </p>
-    </div>
-
-    <h3 id="maps">Two maps, and they answer opposite questions</h3>
-
-    <p>
-      <strong>Green</strong> marks surface facing downward that a zone has already caught. This is
-      the one that kills a quiet, common failure: a block that swallows solid material looks
-      completely full on screen and produces nothing at all. Now it lights up nowhere and says so.
-    </p>
-
-    <p>
-      <strong>Red</strong> marks surface that leans past your threshold and sits inside no zone at
-      all. Simplify3D fills everything with support and lets you carve it back. This does the
-      opposite: it shows you the gap and leaves the decision to you. Both maps are drawn through the
-      part, so a gap hiding behind the model is still a gap you can see, and how ghosted the part
-      gets while the tool is open is up to you.
-    </p>
+    <p><b>Green</b> marks surface facing down that a zone has caught. <b>Red</b> marks surface that leans past your angle and sits in no zone. They are drawn through the part, so you also see the gap behind the model. <b>View from below</b> puts the camera under the part, where these surfaces are.</p>
 
     <div class="demo bleed" id="maps-demo">
       <div class="demo__head">
@@ -376,192 +211,65 @@
       </div>
     </div>
 
-    <div class="note note--warn">
-      <span class="note__t">What the red map is, and what it is not</span>
-      <p style="margin:0">
-        Red says <b>might need support</b>. It chooses a destination for a zone you are placing; it
-        never decides that support is needed. What needs support stays the slicer's own overhang
-        test, layer against layer. Red on the skirt where the model meets the plate is expected for
-        the same reason: that surface really does lean past the threshold and really is inside no
-        zone, and it also does not need support, because each layer there grows outward only a
-        little from the one below. The map tells you the truth and leaves that call to you.
-      </p>
-    </div>
+    <p>Red means it might need support. It does not mean that it does: where the model meets the bed it often shows red and prints fine. That call is yours.</p>
 
-    <p class="small">
-      The detail of both maps is adjustable and it is a viewing preference, not a print setting.
-    </p>
+    <h3 id="cuts" data-short="Cut supports">Cut supports</h3>
 
-    <h3 id="blocktrees">Block trees: paint the area, plant the stump, the middle grows</h3>
+    <p>Draw a polygon on screen and everything behind it, in the direction you are looking, gets no support. That includes columns coming down from above, which a normal support blocker lets through. Turn the view first, because the cut goes through the whole part.</p>
 
-    <p>
-      Aimed pillars work on simple parts and stop working on real ones. The reason is measured and it
-      is always the same. The footprint came from flattening the surface into plan view, and on the
-      inside of a curve that goes vertical and then turns back, one spot on the plate has several
-      heights. The outline crosses the equator of the shape and falls down the other side.
-    </p>
+    <figure>
+      <img src="../images/SupportZones-252-cut.webp" width="2656" height="670" loading="lazy" alt="Three steps: a pillar under a bridge, a cut drawn on screen over its lower left part, and the slice with that part of the support gone">
+      <figcaption>A pillar, the cut drawn from the front, and what prints.</figcaption>
+    </figure>
+
+    <p>Cuts can be merged into one, or taken out of the zones for good with <b>apply to zones</b>. After that those zones can no longer be reopened. Cuts work on normal and snug supports, not on tree supports.</p>
+
+    <p>A cut goes 5 mm past the part on each side. A zone that sticks out further keeps that slice, so check it from an angle.</p>
+
+    <h3 id="roof" data-short="Roof filament">The filament of the roof</h3>
+
+    <p>Each zone can use its own filament for the roof, the part that touches your model. A soluble roof gives you a clean underside while the body stays in whatever is cheap. Every layer that has both needs a tool change, and that purge goes to the wipe tower.</p>
+
+    <p>Zones that touch and share their settings print as one column.</p>
+
+    <h3 id="setup" data-short="What it changes">It sets the object up for you</h3>
+
+    <p>Opening the tool sets the support style of that object to <b>Snug</b>, so a leaning column slides instead of coming out in steps. The first pillar writes the rest, and only what you have not set yourself. You can see and undo all of it in the object list.</p>
 
     <div class="tbl-wrap">
     <table>
-      <thead><tr><th>Growing a circle inside a torus</th><th>Points on the outline</th><th>Footprint</th><th>Slope of the roof</th></tr></thead>
+      <thead><tr><th>Setting</th><th>Value</th></tr></thead>
       <tbody>
-        <tr><td>expand 9.0 mm</td><td>94</td><td>23.4 × 35.8 mm</td><td>2.51 mm</td></tr>
-        <tr><td>expand 18.8 mm</td><td>207</td><td>26.1 × 47.9 mm</td><td>5.81 mm</td></tr>
-        <tr><td>expand 37.6 mm</td><td>292</td><td>26.1 × 57.7 mm</td><td>8.73 mm</td></tr>
+        <tr><td>Support type</td><td>Tree supports become normal, keeping auto or manual</td></tr>
+        <tr><td>Top gap</td><td>0.2 mm</td></tr>
+        <tr><td>Support walls</td><td>1</td></tr>
+        <tr><td>Interface layers</td><td>3, solid</td></tr>
       </tbody>
     </table>
     </div>
 
-    <p>
-      That is not a circle growing. It is a mask crossing to the far side of a hole. On the roof of
-      one of those pillars, 42 of its 512 points sat more than a millimetre away from the point next
-      to them, the worst of them 7.56 mm across a gap of 0.49 mm. Smoothing those spikes would hide
-      the symptom, so the shape changed instead.
-    </p>
+    <p>Tick <b>only my zones</b> if you do not want the automatic supports on top of yours.</p>
 
-    <div class="fold">
-      <div class="fold--before">
-        <h4>The aimed pillar</h4>
-        <p>One solid, drawn from the roof to the foot. The roof follows the surface by sampling a
-        height map, which is the step that goes wrong where the surface folds back on itself.</p>
-      </div>
-      <div class="fold--after">
-        <h4>The block tree</h4>
-        <p>Two solids and a gap. A straight prism over what you painted, a stump on the plate, and
-        nothing in between. The slicer walks the column down through the gap.</p>
-      </div>
-    </div>
+    <h3 id="reopen" data-short="Reopen a zone">Reopen a zone</h3>
 
-    <p>
-      <strong>The head is a straight prism.</strong> Flat roof, the outline of what you painted, no
-      curve on it. That is what takes the ambiguous projection out of the picture: the slope of the
-      roof is now zero, measured rather than described as small.
-    </p>
+    <p>Press the pencil on its card and everything comes back: what you picked, the landing, the stumps and the angle. Change it and press <b>Apply changes</b>. Nothing is written until then, and one edit is one undo.</p>
 
-    <p>
-      <strong>The stump is a magnet, not an origin.</strong> The column is born from the whole
-      painted area, so it covers everything you marked by definition. Coming down it does two things
-      at once out of one budget: it moves toward the nearest stump, and once it is over the stump it
-      contracts onto it. The budget is the lean you set, so the taper comes out at the angle you
-      asked for and no steeper. Travelling gets paid first, and whatever is left over goes on
-      closing, which is why a column far from its foot barely narrows until it has arrived.
-    </p>
+    <p>That works while the zone is <b>locked</b>. If you move, turn, scale or duplicate it with the ordinary tools it becomes a normal support block: it still prints, but it can no longer be reopened.</p>
 
-    <div class="note note--key">
-      <span class="note__t">Why the growth was cheap to add</span>
-      <p style="margin:0">
-        None of the walking is new. The corridor has been stepping a column sideways layer by layer
-        since 2.4.4, with the same per layer budget of <code>dz × tan(angle)</code> recomputed from
-        the real layer height, and it has been pairing islands between layers for just as long. One
-        line decided the direction, and it read it from the shape of the block. Now it reads it from
-        the stump. Everything else was already written and printed.
-      </p>
-    </div>
+    <h3 id="vstree" data-short="Against tree supports">Why this instead of tree supports</h3>
 
-    <p>
-      <strong>One stump is usually enough</strong>, and the first one is planted for you. The tray
-      tells you when it is not: a piece of the column that reaches the bottom without meeting any
-      stump is counted and named, with its layer and how far short it fell, and the answer to that is
-      to plant another. Two stumps split the area between them, each taking the part that is closer
-      to it, so a long or forked area comes down as two legs instead of one leaning slab. A ring
-      around a hole is the clearest case, because a single stump in the middle sits under the hole
-      rather than under the ring and can never be reached.
-    </p>
+    <p>A pillar is one column that goes where you put it, and the head prints it in one place and moves on. Tree supports branch, and each branch is one more island on the layer, with its travel and its retraction. Fewer retractions is faster, and much kinder to flexible filaments and the ones that take up moisture. You also decide where the foot lands, so it can stay off a delicate surface.</p>
 
-    <div class="note note--warn">
-      <span class="note__t">What a block tree will not do</span>
-      <p style="margin:0">
-        It does not branch. One stump grows one trunk, so an area that cannot converge onto the feet
-        you gave it stops narrowing and says so rather than inventing a shape. And the head being a
-        straight prism means it takes slightly more room at the contact than the surface needs. It is
-        trimmed against the part like everything else, so it does not print more; what it loses is
-        finesse on screen. Putting the curve back on the roof is a later job, once the shape is
-        proven on real prints.
-      </p>
-    </div>
+    <h3 id="zoneslimits" data-short="Limits">What to know before you use it</h3>
 
-    <h3 id="roof">A soluble roof, and an ordinary body</h3>
-
-    <p>
-      Each zone can take <strong>its own filament for the roof</strong>, chosen from a strip of
-      colour chips rather than a menu. The roof is the part that touches your model, so a soluble
-      roof buys you a clean underside while the body of the support stays whatever is cheap.
-    </p>
-
-    <p>
-      The body deliberately stays on "same as the object", and that is not a shortcut. A support
-      body set to follow the object is where the slicer dumps its purge. Pinning a tool to it gives
-      that up and grows the wipe tower instead, in exchange for controlling the part of the support
-      that cares least about material.
-    </p>
-
-    <p>
-      Zones that touch and share their settings print as <strong>one column</strong>. Two pillars
-      meeting under the same overhang used to split the shared band, and the loser came out thinner
-      all the way to the plate. Zones with different settings, or different roof filaments, still
-      get out of each other's way, which is what that rule was for in the first place.
-    </p>
-
-    <h3 id="setup">It sets the object up for you</h3>
-
-    <p>
-      Creating the first pillar on an object writes the support settings these pillars were tested
-      and printed with onto <em>that object</em>: normal supports, a 0.2 mm top gap, one support
-      wall, three interface layers, solid rectilinear interface. Two rules keep that honest. It only
-      writes a setting you have not already chosen yourself, and everything it writes is a per
-      object setting you can see, undo, or remove from the object list.
-    </p>
-
-    <p>
-      The top gap was 0.1 mm until 2.4.5, and on the vase print the roof welded itself to the part
-      here and there. The zone is not what decides that: it is how well the overhang of that layer
-      comes out, and a layer sitting a little high closes the gap on its own. 0.2 is also the value
-      the default profile uses. With adaptive layer height there is one more reason to keep the
-      margin, which is that the support roof is not sliced at the height the part is using there, so
-      the gap you ask for and the gap you get drift apart.
-    </p>
-
-    <div class="tbl-wrap">
-    <table>
-      <thead><tr><th>It changes</th><th>Why</th></tr></thead>
-      <tbody>
-        <tr><td>Tree supports become normal, keeping auto or manual</td><td>The tree generator does not know about the corridor, so the lean and the knee you draw would not come out.</td></tr>
-        <tr><td>Support style becomes <b>Snug</b>, on opening the tool</td><td>With any other style the support grid re-aligns itself to every layer, so a column that should slide comes out in steps.</td></tr>
-        <tr><td>Top gap 0.1 mm, one wall, three interface layers, solid rectilinear interface</td><td>The values the printed parts were made with. Only the ones you have not set yourself.</td></tr>
-      </tbody>
-    </table>
-    </div>
-
-    <h3 id="reopen">Zones you can reopen, once</h3>
-
-    <p>
-      A pillar built with this tool remembers the gesture that made it. Pick the <b>pencil</b> on
-      its card and the whole thing comes back into the panel: the patch, the brush strokes, the
-      landing, any extra stumps, the footprint, the edges and the angle. Change what you want and press <b>Apply changes</b>.
-      Nothing is written until you apply, and one edit is one undo.
-    </p>
-
-    <p>
-      That memory only holds while the zone is <strong>locked</strong>, which is what the padlock on
-      the card means. Move, rotate or scale it with the ordinary gizmos and the link between the
-      gesture and the geometry is broken, so the lock goes and the zone becomes an ordinary support
-      block. It still prints exactly as it is, it just cannot be reopened. Duplicating a zone gives
-      you an ordinary block too, because the copy sits somewhere else and the gesture that made the
-      original does not describe it any more. Either way it is a one way door, and another zone is
-      two clicks.
-    </p>
-
-    <h3 id="vstree">Why this instead of tree supports</h3>
-
-    <p>
-      A drawn pillar is one column that goes where you put it, and a block tree is one trunk that
-      goes where you put its foot. Either way the toolhead prints it in one place and moves on. Tree
-      supports branch, and every branch is another island on the layer, which is
-      another travel and another retraction. Fewer retractions is not only faster, it is much kinder
-      to the materials that hate being pulled back, and those are exactly the flexible and moisture
-      sensitive filaments where stringing and grinding show up first. You also decide where the foot
-      lands, so it can stay off a delicate surface instead of finding one on its way down.
-    </p>
+    <ul>
+      <li>It was printed in 2.4.4 and 2.4.5. The shape was rebuilt in 2.5.1 and 2.5.2, and that part is tested by slicing.</li>
+      <li>On very dense meshes, paint click by click instead of dragging. Each click can take thousands of triangles.</li>
+      <li>The centre of the trunk depends a little on where you start painting.</li>
+      <li>Square grows in width and length at once.</li>
+      <li>A stump too far for the lean is not reached. The tool says so: bring it closer, or raise the lean.</li>
+      <li>Zones made before 2.5.1 with Whole patch, Round or Paint still open and print.</li>
+    </ul>
 
     <!-- ================================================================= -->
     <h2 id="perobject" data-short="PerObject Support">PerObject Support</h2>
@@ -768,19 +476,6 @@
       <li><strong>A support zone only makes support where it finds surface that needs it.</strong>
         That is what stops it fabricating support nobody asked for, and it does limit what shapes
         are possible.</li>
-      <li><strong>Whole patch follows the flat surface it starts on</strong>, so on a large flat
-        ceiling that means the whole ceiling. It is also the one footprint that cannot be expanded,
-        because there is no shape to put in the outline's place, which is why the tool does not
-        start there.</li>
-      <li><strong>The edge slider runs out on the way in.</strong> Push it inward far enough and the
-        shape would fold through itself, so the limit shrinks as you go. Growing outward usually has
-        no such limit, since the zone covers past the patch.</li>
-      <li><strong>A patch that folds over itself in plan view is flagged, not fixed.</strong> A band
-        that wraps past the vertical projects onto itself from above, so the foot would overlap
-        itself. The panel says so and leaves the fix to you: crop it smaller, or pick a flatter part
-        of the surface.</li>
-      <li><strong>The landing stays put while you edit a zone.</strong> Editing is for the dials.
-        Moving the foot means a new zone, which is two clicks.</li>
       <li><strong>Use Snug as the support style.</strong> The tool sets it on the object when you
         open it. With Grid or Default the column is snapped to the support grid, so it cannot come
         out thinner than one whole cell, about 2.8 mm at the default spacing and 5.3 mm at 5 mm, and
@@ -792,8 +487,6 @@
         detection doing its job. The <b>only my zones</b> switch at the top of the zone list turns it
         off for that object, and the panel offers the same switch as a one click fix while the
         condition holds. It stays a switch on purpose: someone who wants both should keep both.</li>
-      <li><strong>Painting costs CPU.</strong> Every mark is real geometry being clipped against the
-        surface, and a long stroke is a lot of it.</li>
       <li><strong>Cover mode is build verified, not yet printed.</strong> The brush and the block
         trees have been: a vase printed with two extruders, Precision Adapter Layer Height and
         height ramps from 0.32 mm down to 0.08 mm, held up by two painted stumps. So has the engine
@@ -812,7 +505,7 @@
 
     <nav class="pager">
       <a href="place.html"><small>Back</small><b>Align &amp; Construct, Gravity</b></a>
-      <a class="is-next" href="index.html#structure"><small>Next</small><b>Structure →</b></a>
+      <a class="is-next" href="../index.html#walls"><small>Next</small><b>Walls, layers and infill →</b></a>
     </nav>
 
   </main>
@@ -822,7 +515,7 @@
 <footer class="foot">
   <div class="foot__in">
     <div>
-      <p><strong>Neotko</strong>, a pile of features living on top of Snapmaker Orca 2.4.0.</p>
+      <p><strong>NeotkoCM</strong>, a pile of features living on top of Snapmaker Orca 2.4.2.</p>
       <p class="small">This page covers <b>§12</b>, <b>§16</b> and <b>§24</b> of the
         <a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">written WIKI</a>.</p>
     </div>
@@ -841,7 +534,7 @@
  * zone-knee — the panel's own elevation, at true scale.
  *
  * Ported numbers, all of them:
- *   ceiling = atan(0.75 * support_line_width / layer_height)   SupportZoneProbe.hpp
+ *   recommended limit = atan(0.75 * support_line_width / layer_height)   SupportZoneProbe.hpp
  *   reach   = (z_patch - z_landing) * tan(lean)                reach_radius_mm()
  *   z_knee  = z_patch - offset / tan(lean)                     GLGizmoSupportZones.cpp
  * One scale for both axes, because the panel promises that forty five degrees
@@ -860,7 +553,7 @@ Tour.demo('zone-knee', function (host) {
   function bad()     { return S.off > reach() + 1e-6; }
 
   var leanS = Tour.slider({
-    label: 'Lean', min: 5, max: 70, step: 1, value: S.lean,
+    label: 'Lean', min: 5, max: 75, step: 1, value: S.lean,
     format: function (v) { return v + '°'; },
     onInput: function (v) { setLean(v); upd(); }
   });
@@ -870,12 +563,8 @@ Tour.demo('zone-knee', function (host) {
     onInput: function (v) { S.off = v; upd(); }
   });
 
-  /** The tool clamps the angle to the ceiling instead of drawing what it cannot follow. */
-  function setLean(v) {
-    var c = ceiling();
-    S.lean = Math.min(v, c);
-    if (S.lean !== v) leanS.set(Math.round(S.lean * 10) / 10);
-  }
+  /** The limit is a recommendation since 2.5.1: past it the tool warns, up to 75 degrees. */
+  function setLean(v) { S.lean = v; }
 
   var box = el('div.vbox');
   box.appendChild(el('div.vbox__hd', null, [
@@ -1039,7 +728,7 @@ Tour.demo('zone-knee', function (host) {
     tiles.appendChild(el('div.sz__tile', null, [el('span.sz__tk', { text: k }), v]));
     return v;
   }
-  var tLean = tile('lean'), tCeil = tile('ceiling'), tReach = tile('reach'), tKnee = tile('knee');
+  var tLean = tile('lean'), tCeil = tile('recommended up to'), tReach = tile('reach'), tKnee = tile('knee');
 
   var side = el('div', { style: 'display:grid;gap:.6rem' });
   side.appendChild(el('div.sz__grp', null, [
@@ -1064,13 +753,13 @@ Tour.demo('zone-knee', function (host) {
     tKnee.className = 'sz__tv' + (zk < -1e-6 && S.off > 1e-6 ? ' is-bad' : '');
     tReach.className = 'sz__tv' + (bad() ? ' is-bad' : '');
 
-    var stuck = S.lean >= c - 0.05;
+    var past = S.lean > c + 0.05;
     read.innerHTML = bad()
       ? 'The foot is <b>' + S.off.toFixed(1) + ' mm</b> out and this lean only reaches <b>' +
         r.toFixed(1) + ' mm</b>, so the knee lands under the plate. Steepen the lean, or bring the foot in.'
-      : (stuck
-        ? 'At <b>' + S.lh.toFixed(2) + ' mm</b> layers the corridor allows <b>' + c.toFixed(1) +
-          '°</b> and the slider stops there. A column may step 0.75 of a line width per layer, so a thicker layer buys a shallower ceiling.'
+      : (past
+        ? 'Past the <b>' + c.toFixed(1) + '°</b> recommended for <b>' + S.lh.toFixed(2) + ' mm</b> layers. ' +
+          (S.lean > 60 ? 'Above 60°: only at low speed.' : S.lean > 50 ? 'Above 50°: it needs enough width and top gap.' : 'A thicker layer lowers the limit.')
         : 'The pillar leans to a knee at <b>z ' + zk.toFixed(1) + '</b> and drops <b>' +
           zk.toFixed(1) + ' mm</b> straight down. Everything shaded behind it is what the corridor can follow.');
     var sc = host.querySelector('[data-scale]');
@@ -1088,263 +777,6 @@ Tour.demo('zone-knee', function (host) {
     onFrame: function (k) {
       S.off = Math.round((1 + k * 33) * 2) / 2;
       offS.set(S.off);
-    },
-    render: upd
-  });
-});
-
-/* ===========================================================================
- * zone-cover — cut against cover, in plan view.
- *
- * The two decisions are the real ones: cut intersects the shape with the patch,
- * cover replaces the outline with the shape. The edge is an offset of whatever
- * came out of that, done on a sampled distance field so that pushing inward
- * can run out of room the way the real outline does.
- * ========================================================================= */
-Tour.demo('zone-cover', function (host) {
-  var el = Tour.el;
-  var MM = 4;                                     // px per mm, recomputed to fit the canvas
-  var S = { mode: 'cover', shape: 'round', size: 22, edge: 0, cx: 0, cy: 0 };
-
-  /** The patch: a lobed outline, the sort of thing one click on a curved underside gives you. */
-  var PATCH = (function () {
-    var pts = [];
-    for (var i = 0; i < 128; i++) {
-      var a = i / 128 * Math.PI * 2;
-      var r = 20 + 5.5 * Math.sin(3 * a + 0.6) + 3.2 * Math.cos(2 * a) + 1.6 * Math.sin(5 * a);
-      pts.push([Math.cos(a) * r * 1.28, Math.sin(a) * r]);
-    }
-    return pts;
-  })();
-
-  function inPatch(x, y) {
-    var inside = false;
-    for (var i = 0, j = PATCH.length - 1; i < PATCH.length; j = i++) {
-      var a = PATCH[i], b = PATCH[j];
-      if ((a[1] > y) !== (b[1] > y) &&
-          x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
-    }
-    return inside;
-  }
-  function inShape(x, y) {
-    var dx = x - S.cx, dy = y - S.cy, r = S.size / 2;
-    return S.shape === 'round' ? (dx * dx + dy * dy <= r * r)
-                               : (Math.abs(dx) <= r && Math.abs(dy) <= r);
-  }
-
-  var sizeS = Tour.slider({
-    label: 'Shape size', min: 6, max: 62, step: 1, value: S.size,
-    format: function (v) { return v + ' mm'; },
-    onInput: function (v) { S.size = v; upd(); }
-  });
-  var edgeS = Tour.slider({
-    label: 'Edge', min: -7, max: 10, step: 0.5, value: 0,
-    format: function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' mm'; },
-    onInput: function (v) { S.edge = v; upd(); }
-  });
-
-  var box = el('div.vbox');
-  box.appendChild(el('div.vbox__hd', null, [
-    el('span', { text: 'The footprint, from above' }), el('span', { 'data-cnote': true })
-  ]));
-  var cvHost = el('div');
-  box.appendChild(cvHost);
-
-  var last = { area: 0, patchArea: 0, empty: false, flat: 0, mm: 4 };
-  var mask = { key: '', m: null, area: 0 };
-
-  var cv = Tour.canvas(cvHost, function (ctx, w, h) {
-    var accent = Tour.token('--accent'), rule = Tour.token('--rule');
-    var warn = Tour.token('--warn'), faint = Tour.token('--ink-faint');
-    MM = Math.min(w / 95, h / 58);                 // the patch fills a bit over half the view
-    last.mm = MM;
-    var ox = w / 2, oy = h / 2;
-    function P(x, y) { return [ox + x * MM, oy + y * MM]; }
-
-    var step = 2;                                  // sampling step, css px
-    var gw = Math.ceil(w / step), gh = Math.ceil(h / step);
-    var n = gw * gh;
-    var i, gx, gy, mx, my;
-
-    // The patch mask only depends on the grid, and point-in-polygon over a hundred
-    // and twenty eight edges per cell is the expensive part. Sample it once.
-    var key = gw + 'x' + gh + '@' + MM.toFixed(3);
-    if (mask.key !== key) {
-      var m = new Uint8Array(n), pa = 0;
-      for (gy = 0; gy < gh; gy++) for (gx = 0; gx < gw; gx++) {
-        mx = (gx * step + step / 2 - ox) / MM;
-        my = (gy * step + step / 2 - oy) / MM;
-        if (inPatch(mx, my)) { m[gy * gw + gx] = 1; pa++; }
-      }
-      mask = { key: key, m: m, area: pa };
-    }
-    var pm = mask.m, patchArea = mask.area;
-
-    var base = new Uint8Array(n);
-    for (gy = 0; gy < gh; gy++) {
-      for (gx = 0; gx < gw; gx++) {
-        i = gy * gw + gx;
-        mx = (gx * step + step / 2 - ox) / MM;
-        my = (gy * step + step / 2 - oy) / MM;
-        base[i] = (S.mode === 'cut' ? (pm[i] && inShape(mx, my)) : inShape(mx, my)) ? 1 : 0;
-      }
-    }
-
-    // Signed distance to the boundary, two-pass chamfer, in grid cells.
-    var BIG = 1e6, dIn = new Float32Array(n), dOut = new Float32Array(n);
-    for (i = 0; i < n; i++) { dIn[i] = base[i] ? BIG : 0; dOut[i] = base[i] ? 0 : BIG; }
-    function chamfer(d) {
-      var a = 1, b = 1.4142;
-      for (gy = 0; gy < gh; gy++) for (gx = 0; gx < gw; gx++) {
-        i = gy * gw + gx; var v = d[i];
-        if (gx > 0) v = Math.min(v, d[i - 1] + a);
-        if (gy > 0) v = Math.min(v, d[i - gw] + a);
-        if (gx > 0 && gy > 0) v = Math.min(v, d[i - gw - 1] + b);
-        if (gx < gw - 1 && gy > 0) v = Math.min(v, d[i - gw + 1] + b);
-        d[i] = v;
-      }
-      for (gy = gh - 1; gy >= 0; gy--) for (gx = gw - 1; gx >= 0; gx--) {
-        i = gy * gw + gx; var u = d[i];
-        if (gx < gw - 1) u = Math.min(u, d[i + 1] + a);
-        if (gy < gh - 1) u = Math.min(u, d[i + gw] + a);
-        if (gx < gw - 1 && gy < gh - 1) u = Math.min(u, d[i + gw + 1] + b);
-        if (gx > 0 && gy < gh - 1) u = Math.min(u, d[i + gw - 1] + b);
-        d[i] = u;
-      }
-    }
-    chamfer(dIn); chamfer(dOut);
-
-    var cellMm = step / MM;
-    var lim = S.edge / cellMm;                     // the offset, in cells
-    var area = 0, flat = 0;
-
-    ctx.fillStyle = Tour.token('--accent-wash');
-    var fillPx = [];
-    for (gy = 0; gy < gh; gy++) {
-      for (gx = 0; gx < gw; gx++) {
-        i = gy * gw + gx;
-        var sd = dOut[i] - dIn[i];                 // negative inside
-        if (sd <= lim) {
-          area++;
-          fillPx.push(gx, gy);
-          if (S.mode === 'cover' && !pm[i]) flat++;
-        }
-      }
-    }
-    for (i = 0; i < fillPx.length; i += 2)
-      ctx.fillRect(fillPx[i] * step, fillPx[i + 1] * step, step, step);
-
-    // where cover reaches past the patch the roof has nothing to follow, so it stays flat
-    if (S.mode === 'cover' && flat) {
-      ctx.save();
-      ctx.beginPath();
-      for (i = 0; i < fillPx.length; i += 2) {
-        if (pm[fillPx[i + 1] * gw + fillPx[i]]) continue;
-        ctx.rect(fillPx[i] * step, fillPx[i + 1] * step, step, step);
-      }
-      ctx.clip();
-      ctx.strokeStyle = warn; ctx.globalAlpha = .55; ctx.lineWidth = 1;
-      for (var d2 = -h; d2 < w; d2 += 7) {
-        ctx.beginPath(); ctx.moveTo(d2, 0); ctx.lineTo(d2 + h, h); ctx.stroke();
-      }
-      ctx.restore(); ctx.globalAlpha = 1;
-    }
-
-    // the boundary of the result
-    ctx.fillStyle = accent;
-    for (gy = 0; gy < gh; gy++) for (gx = 0; gx < gw; gx++) {
-      i = gy * gw + gx;
-      var s2 = dOut[i] - dIn[i];
-      if (s2 <= lim && s2 > lim - 1.05) ctx.fillRect(gx * step, gy * step, step, step);
-    }
-
-    // the patch outline, always visible, because it is the thing being cut against
-    ctx.setLineDash([5, 4]); ctx.strokeStyle = Tour.token('--good'); ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    PATCH.forEach(function (p, k) { var q = P(p[0], p[1]); k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
-    ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
-
-    // the shape you are dragging
-    ctx.strokeStyle = faint; ctx.lineWidth = 1.2; ctx.globalAlpha = .85;
-    var c = P(S.cx, S.cy), r = S.size / 2 * MM;
-    ctx.beginPath();
-    if (S.shape === 'round') ctx.arc(c[0], c[1], r, 0, 6.284);
-    else ctx.rect(c[0] - r, c[1] - r, r * 2, r * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = faint;
-    ctx.beginPath(); ctx.arc(c[0], c[1], 2.6, 0, 6.284); ctx.fill();
-
-    ctx.strokeStyle = rule; ctx.lineWidth = 1;
-    ctx.strokeRect(.5, .5, w - 1, h - 1);
-
-    var cellArea = cellMm * cellMm;
-    last.area = area * cellArea;
-    last.patchArea = patchArea * cellArea;
-    last.flat = flat * cellArea;
-    last.empty = area === 0;
-  }, { height: 300, cursor: 'move' });
-
-  Tour.draggable(cv.canvas, {
-    onDown: move, onMove: move
-  });
-  function move(p) {
-    S.cx = (p.x - cv.width / 2) / last.mm;
-    S.cy = (p.y - cv.height / 2) / last.mm;
-    upd();
-  }
-
-  var tiles = el('div.sz__tiles');
-  function tile(k) {
-    var v = el('span.sz__tv', { text: '·' });
-    tiles.appendChild(el('div.sz__tile', null, [el('span.sz__tk', { text: k }), v]));
-    return v;
-  }
-  var tArea = tile('footprint'), tPatch = tile('patch'), tRoof = tile('roof'), tCap = tile('ceiling');
-
-  var side = el('div', { style: 'display:grid;gap:.6rem' });
-  side.appendChild(el('div.sz__grp', null, [
-    el('span.sz__gt', { text: 'Shape' }),
-    Tour.segmented({ value: 'round', options: [['round', 'Round'], ['square', 'Square']],
-      onChange: function (v) { S.shape = v; upd(); } }),
-    Tour.segmented({ value: 'cover', options: [['cover', 'Cover'], ['cut', 'Cut (old)']],
-      onChange: function (v) { S.mode = v; upd(); } }),
-    sizeS, edgeS
-  ]));
-  var read = el('p.small', { style: 'margin:0' });
-  side.appendChild(el('div.sz__grp', null, [el('span.sz__gt', { text: 'What it means' }), read]));
-
-  function upd() {
-    cv.render();
-    requestAnimationFrame(function () {
-      tArea.textContent = last.area.toFixed(0) + ' mm²';
-      tPatch.textContent = last.patchArea.toFixed(0) + ' mm²';
-      tRoof.textContent = S.mode === 'cut' ? 'the surface'
-        : (last.flat > 1 ? 'surface + flat' : 'the surface');
-      tCap.textContent = S.mode === 'cut' ? 'the patch' : '200 mm';
-      tArea.className = 'sz__tv' + (last.empty ? ' is-bad' : '');
-      read.innerHTML = last.empty
-        ? 'Nothing is left. The outline folded through itself on the way in, which is the shape saying it has no more room. That limit is why <b>cover</b> exists.'
-        : (S.mode === 'cut'
-          ? 'Cut keeps the intersection, so this footprint can never be larger than the <b>' +
-            last.patchArea.toFixed(0) + ' mm²</b> of patch, whatever you do to the shape. The roof is the surface itself.'
-          : 'Cover makes the shape the section, so it grows past the patch. The hatched part has no surface above it. The slicer drops whatever falls inside the model.');
-      var nt = host.querySelector('[data-cnote]');
-      if (nt) nt.textContent = S.mode === 'cut' ? 'cut to the patch' : 'covering';
-    });
-  }
-
-  host.appendChild(el('div.sz', null, [box, side]));
-  host.appendChild(tiles);
-  upd();
-
-  Tour.attract({
-    host: host, period: 9800,
-    hint: 'playing · touch anything to take over',
-    idleHint: 'drag the shape, then push the edge inward',
-    onFrame: function (k) {
-      S.size = Math.round(8 + k * 52);
-      sizeS.set(S.size);
     },
     render: upd
   });

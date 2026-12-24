@@ -1,272 +1,97 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Neotko for Snapmaker Orca</title>
-<meta name="description" content="A Snapmaker Orca fork by Neotko. Colour Sandwiches, a wall generator, real gravity between objects, a photo studio and a lot more. Start with the seven-minute video series or go straight to the interactive tour.">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NeotkoCM, a Snapmaker Orca fork</title>
+<meta name="description" content="A Snapmaker Orca fork by Neotko, the inventor of Ironing. Colour mixes from four filaments, and tools to cut, repair, sculpt and paint the model inside the slicer.">
 <link rel="stylesheet" href="tour/assets/tour.css">
 <style>
-  .frame { max-width: 66rem; margin: 0 auto; padding: 0 1.5rem; }
+body{background:var(--paper)}
+.w{max-width:86rem;margin:0 auto;padding:0 1.75rem}
+.hero{background:var(--h-bg);color:var(--h-ink);border-bottom:1px solid var(--h-rule)}.hero a{color:inherit}
+.hero .w{display:grid;grid-template-columns:minmax(0,25rem) minmax(0,1fr);gap:4.5rem;padding-top:2.2rem;padding-bottom:2.4rem}
+.hero h1{font-size:clamp(2.1rem,1.5rem + 1.6vw,2.9rem);line-height:1.03;letter-spacing:-.04em;margin:0 0 1.2rem;text-wrap:balance}
+.hero__t p{font-size:1.06rem;line-height:1.5;margin:0 0 .95rem}
+.dl{display:inline-block;background:var(--btn);color:var(--btn-ink)!important;font-weight:700;font-size:1.06rem;padding:.75rem 1.2rem;text-decoration:none;margin-top:.4rem}
+.dl:hover{text-decoration:underline;text-underline-offset:4px}.dl+span{display:block;margin-top:.6rem;font-size:.95rem}
+.dr{display:grid;grid-template-columns:7.4rem minmax(0,1fr);gap:1.25rem;align-items:center;padding:.62rem 0;border-top:1px solid var(--h-rule);scroll-margin-top:4rem}
+.dr:first-child{border-top:0;padding-top:0}
+.dr img{width:7.4rem;height:5rem;object-fit:cover}
+.dr h3{font-size:1.2rem;margin:0 0 .12rem;letter-spacing:-.02em}
+.dr p{margin:0;line-height:1.55;font-size:1rem}
+.dr p a{margin-right:.95rem;white-space:nowrap;display:inline-block;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);text-underline-offset:3px}
+.dr p a:hover{text-decoration-color:currentColor;text-decoration-thickness:2px}
+h2.big{font-size:clamp(1.4rem,1.1rem + 1vw,1.85rem);letter-spacing:-.03em;margin:0 0 .6rem}
+.sec{padding:2.4rem 0}
+.sub{margin:0 0 1.1rem;color:var(--ink-soft);max-width:48rem}
+.two{display:grid;grid-template-columns:minmax(0,25rem) minmax(0,1fr);gap:4.5rem}
+.two a,.end a{color:var(--ink);text-underline-offset:4px}
+.find label{display:block;margin-bottom:.4rem}
+.find input{font:inherit;width:100%;padding:.65rem .75rem;border:2px solid var(--ink);background:var(--paper);color:var(--ink);border-radius:0}
+.find ul{list-style:none;margin:.8rem 0 0;padding:0;display:flex;flex-wrap:wrap;gap:.3rem 1.2rem}.find li{margin:0}.find li[hidden],.find ul[hidden]{display:none}
+.new ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:.7rem 2.5rem}.new li{margin:0}.new li a{font-weight:700}
+p.reels{margin:1.1rem 0 0}.reels a{margin-left:.7rem}
+.rec{border-top:1px solid var(--rule)}
+.rec details{border-top:1px solid var(--rule)}.rec details:last-of-type{border-bottom:1px solid var(--rule)}
+.rec summary,.axis{display:grid;grid-template-columns:16rem 1fr 6.5rem;gap:1.4rem;align-items:center}
+.rec summary{cursor:pointer;padding:.2rem 0;list-style:none}.rec summary::-webkit-details-marker{display:none}
+.rec summary:hover .rn{text-decoration:underline;text-underline-offset:4px}
+.rn{font-weight:700;white-space:nowrap}.rc{text-align:right;color:var(--ink-soft);font-size:.95rem}
+.tr,.axis span{display:grid;grid-template-columns:repeat(39,minmax(0,1fr));align-items:center}
+.tr i{height:14px;position:relative}.tr i.base::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:var(--rule-firm)}
+.tr i.on::after{content:"";position:absolute;left:50%;top:0;width:14px;height:14px;margin-left:-7px;background:var(--mark)}
+.rec details[open] .tr i.on::after{outline:2px solid var(--ink)}
+.axis{color:var(--ink-soft);font-size:.92rem;padding-bottom:.3rem}.axis i{font-style:normal;white-space:nowrap;border-left:1px solid var(--rule-firm);padding-left:.3rem;overflow:hidden}.axis i.uno{font-size:.7rem;padding-left:1px;letter-spacing:-.03em}.tr i.m{border-left:1px solid var(--rule)}
+.rec dl{margin:.2rem 0 .6rem;padding-left:17.4rem}.rec dl div{display:grid;grid-template-columns:4rem 1fr;padding:.08rem 0}
+.rec dt{font-weight:700}.rec dd{margin:0}.rec dd span{display:inline-block;width:4.2rem;color:var(--ink-soft)}.rec details p{padding-left:17.4rem;margin:0 0 1rem}.rec a{color:var(--ink)}
+.end{background:var(--paper-2)}.end p{margin:0 0 .7rem;max-width:44rem}
+@media(max-width:1080px){.hero .w,.two{gap:2.5rem}}
+@media(max-width:900px){.hero .w,.two{grid-template-columns:minmax(0,1fr);gap:1.8rem}.w{padding-left:1.1rem;padding-right:1.1rem}.hero .w{padding-top:1.6rem}
+.dr{grid-template-columns:5.2rem minmax(0,1fr);gap:.95rem;align-items:start;padding:.8rem 0}.dr img{width:5.2rem;height:5.2rem}.dr p a{padding:.22rem 0}
+.new ul{grid-template-columns:1fr}
+.rec summary{grid-template-columns:1fr auto;gap:.25rem 1rem;padding:.6rem 0}.tr{grid-column:1/-1;grid-row:2}.axis{display:none}.tr i.on::after{width:7px;height:10px;margin-left:-3px;top:2px}.rec dl,.rec details p{padding-left:0}}
+</style><!-- share -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NeotkoCM">
+<meta property="og:title" content="NeotkoCM, a Snapmaker Orca fork">
+<meta property="og:description" content="A Snapmaker Orca fork by Neotko, the inventor of Ironing. Colour mixes from four filaments, and tools to cut, repair, sculpt and paint the model inside the slicer.">
+<meta property="og:url" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/">
+<meta property="og:image" content="https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/images/share/index.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /share -->
+</head><body><a class="skip" href="#main">Skip to content</a><header class="hd"><div class="hd__in"><a class="hd__name" href="index.html">NeotkoCM</a>
+<details><summary>All tools</summary><nav class="menu" aria-label="All tools"><div class="menu__in"><section><b>Colour and paint</b><a href="tour/painter.html">ColorStitch Painter</a><a href="tour/sandwich.html">The Sandwich</a><a href="tour/colorstitch.html">ColorStitch</a><a href="tour/pathblend.html">PathBlend</a><a href="tour/stickers.html">SVG stickers</a><a href="tour/painter.html#vector">Decals and shape mask</a><a href="tour/optics.html">Filament TD and the gamut</a><a href="tour/stack3d.html">The stack, in section</a></section><section><b>Cut, build and repair</b><a href="tour/cut.html">Surface Cut</a><a href="tour/construct.html">Align &amp; Construct</a><a href="tour/construct.html#ac-remesh">Remesh</a><a href="tour/primitives.html">Primitive Generator</a><a href="tour/construct.html#keeppaint">The painting survives</a></section><section><b>Sculpt and texture</b><a href="tour/draw.html#brush">Vector Brush</a><a href="tour/draw.html#clay">Clay</a><a href="tour/surface.html">Surface Effects</a><a href="tour/relief.html">Bump mapping and ZBump</a></section><section><b>Arrange and support</b><a href="tour/support.html#zones">Support Zones</a><a href="tour/support.html#perobject">PerObject Support</a><a href="tour/place.html#gravity">Gravity</a><a href="tour/place.html#snapdrag">Snap &amp; Drag</a><a href="tour/place.html#printorder">Print order</a><a href="tour/libre.html">Libre Mode</a></section><section><b>Walls, layers and infill</b><a href="tour/walls.html">Walls: NeoArachne and more</a><a href="tour/walls.html#innerfaces">Walls on inner faces</a><a href="tour/height.html">Precision layer height</a><a href="tour/effects.html">Height Adaptive Effects</a><a href="tour/libre.html#solid">Force solid continuity</a></section><section><b>Nozzles, tower and G-code</b><a href="tour/nozzles.html">NozzleAutoTune</a><a href="tour/tower.html">NeoTower</a><a href="tour/extras.html#reprocessor">G-code Reprocessor</a><a href="tour/extras.html#energy">Hotends off when done</a><a href="tour/extras.html#bridging">Bridges and kerning</a></section><section><b>See it before you print</b><a href="tour/realcolor.html">RealColor</a><a href="tour/realcolor.html#photo">Photo Mode</a><a href="tour/play-mixer.html">The Colour Mixer</a><a href="tour/play.html">All the simulators</a></section><section><b>Reference</b><a href="tour/map.html">Feature map</a><a href="beginners.html">Video series</a><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">Written manual</a><button class="themeb" type="button" data-theme-toggle>Light / dark</button></section></div></nav></details>
+<a class="opt" href="tour/reel-252.html">What is new</a><a class="opt" href="tour/play.html">Playground</a>
+<a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/releases">Download</a>
+<button class="themeb opt" type="button" data-theme-toggle>Light / dark</button></div></header>
+<main id="main">
+<section class="hero"><div class="w"><div class="hero__t"><h1>A slicer where you also work on the model</h1>
+<p>NeotkoCM is a fork of SnapMaker Orca. Hi, I'm Neotko the inventor of Ironing (I called it Neosanding) that everyone uses on their forks</p>
+<p>I started this fork to make color mixes on top surfaces but it has grown with many features that I missed, that didn't exist, or that I wanted to work the way I work. Gravity, so an object knows what it is resting on. Snap, so pieces land in place by themselves while I drag them. Painting on the model almost like in ZBrush. And many more</p>
+<a class="dl" href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/releases">Download 2.5.2</a><span>For macOS, Windows and Linux. Based on Snapmaker Orca 2.4.2</span></div>
+<div><section class="dr" id="colour"><img src="images/Home-thumb-Sticker-250-cloud-realprint.webp" width="300" height="204" alt="Printed cloud keyrings with rainbow colours"><div><h3>Colour and paint</h3><p><a href="tour/painter.html">ColorStitch Painter</a> <a href="tour/sandwich.html">The Sandwich</a> <a href="tour/colorstitch.html">ColorStitch</a> <a href="tour/pathblend.html">PathBlend</a> <a href="tour/stickers.html">SVG stickers</a> <a href="tour/painter.html#vector">Decals and shape mask</a> <a href="tour/optics.html">Filament TD and the gamut</a> <a href="tour/stack3d.html">The stack, in section</a></p></div></section><section class="dr" id="build"><img src="images/Home-thumb-SurfaceCut-252-bust.webp" width="300" height="204" alt="A head with a cutting line drawn around the face"><div><h3>Cut, build and repair</h3><p><a href="tour/cut.html">Surface Cut</a> <a href="tour/construct.html">Align &amp; Construct</a> <a href="tour/construct.html#ac-remesh">Remesh</a> <a href="tour/primitives.html">Primitive Generator</a> <a href="tour/construct.html#keeppaint">The painting survives</a></p></div></section><section class="dr" id="sculpt"><img src="images/Home-thumb-SurfaceEffects-251-surface-area-10-steps.webp" width="300" height="204" alt="A tie with a cracked texture"><div><h3>Sculpt and texture</h3><p><a href="tour/draw.html#brush">Vector Brush</a> <a href="tour/draw.html#clay">Clay</a> <a href="tour/surface.html">Surface Effects</a> <a href="tour/relief.html">Bump mapping and ZBump</a></p></div></section><section class="dr" id="arrange"><img src="images/Home-thumb-SupportZones-251-choose.webp" width="300" height="204" alt="A support leg placed by hand"><div><h3>Arrange and support</h3><p><a href="tour/support.html#zones">Support Zones</a> <a href="tour/support.html#perobject">PerObject Support</a> <a href="tour/place.html#gravity">Gravity</a> <a href="tour/place.html#snapdrag">Snap &amp; Drag</a> <a href="tour/place.html#printorder">Print order</a> <a href="tour/libre.html">Libre Mode</a></p></div></section><section class="dr" id="walls"><img src="images/Home-thumb-LibreMode-252-solid-continuity-walls.webp" width="300" height="204" alt="One sliced layer with its walls and infill"><div><h3>Walls, layers and infill</h3><p><a href="tour/walls.html">Walls: NeoArachne and more</a> <a href="tour/walls.html#innerfaces">Walls on inner faces</a> <a href="tour/height.html">Precision layer height</a> <a href="tour/effects.html">Height Adaptive Effects</a> <a href="tour/libre.html#solid">Force solid continuity</a></p></div></section><section class="dr" id="machine"><img src="images/Home-thumb-ReProcesor.webp" width="248" height="170" alt="Rules drawn as bars on the G-code chart"><div><h3>Nozzles, tower and G-code</h3><p><a href="tour/nozzles.html">NozzleAutoTune</a> <a href="tour/tower.html">NeoTower</a> <a href="tour/extras.html#reprocessor">G-code Reprocessor</a> <a href="tour/extras.html#energy">Hotends off when done</a> <a href="tour/extras.html#bridging">Bridges and kerning</a></p></div></section><section class="dr" id="see"><img src="images/Home-thumb-RealColor-RealView-model.webp" width="300" height="204" alt="A colourful sea slug in RealColor"><div><h3>See it before you print</h3><p><a href="tour/realcolor.html">RealColor</a> <a href="tour/realcolor.html#photo">Photo Mode</a> <a href="tour/play-mixer.html">The Colour Mixer</a> <a href="tour/play.html">All the simulators</a></p></div></section></div></div></section>
+<section class="sec"><div class="w two"><div class="find" id="find"><h2 class="big">Find a tool</h2><label for="q">Name, or what it is for</label><input id="q" type="search" placeholder="magnets, purge, hollow" autocomplete="off"><ul id="ix"><li data-k="align &amp; construct  cut, build and repair"><a href="tour/construct.html">Align &amp; Construct</a></li><li data-k="all the simulators  see it before you print"><a href="tour/play.html">All the simulators</a></li><li data-k="booleans union subtract"><a href="tour/construct.html#ac-boolean">Booleans</a></li><li data-k="bridges and kerning  nozzles, tower and g-code"><a href="tour/extras.html#bridging">Bridges and kerning</a></li><li data-k="bump mapping and zbump  sculpt and texture"><a href="tour/relief.html">Bump mapping and ZBump</a></li><li data-k="clay engrave raise relief emboss sculpt and texture"><a href="tour/draw.html#clay">Clay</a></li><li data-k="clean edges "><a href="tour/surface.html#clean">Clean edges</a></li><li data-k="clips and magnets snap"><a href="tour/cut.html#connectors">Clips and magnets</a></li><li data-k="colorstitch  colour and paint"><a href="tour/colorstitch.html">ColorStitch</a></li><li data-k="colorstitch painter  colour and paint"><a href="tour/painter.html">ColorStitch Painter</a></li><li data-k="the colour mixer  see it before you print"><a href="tour/play-mixer.html">The Colour Mixer</a></li><li data-k="cut connectors pins"><a href="tour/construct.html#cutconnectors">Cut connectors</a></li><li data-k="decals and shape mask  colour and paint"><a href="tour/painter.html#vector">Decals and shape mask</a></li><li data-k="depth recipe hueforge"><a href="tour/stickers.html#depth">Depth recipe</a></li><li data-k="filament td and the gamut  colour and paint"><a href="tour/optics.html">Filament TD and the gamut</a></li><li data-k="font kerning text emboss"><a href="tour/extras.html#kerning">Font kerning</a></li><li data-k="force solid continuity  walls, layers and infill"><a href="tour/libre.html#solid">Force solid continuity</a></li><li data-k="g-code reprocessor  nozzles, tower and g-code"><a href="tour/extras.html#reprocessor">G-code Reprocessor</a></li><li data-k="gravity  arrange and support"><a href="tour/place.html#gravity">Gravity</a></li><li data-k="height adaptive effects fuzzy skin infill curve walls, layers and infill"><a href="tour/effects.html">Height Adaptive Effects</a></li><li data-k="hotends off when done  nozzles, tower and g-code"><a href="tour/extras.html#energy">Hotends off when done</a></li><li data-k="libre mode assembly simplify3d factory arrange and support"><a href="tour/libre.html">Libre Mode</a></li><li data-k="mirror brush symmetry"><a href="tour/painter.html#vector-mirrorbrush">Mirror brush</a></li><li data-k="mixedfilament object "><a href="tour/painter.html#mixedfilament">MixedFilament Object</a></li><li data-k="neostitch interlock"><a href="tour/walls.html#neostitch">NeoStitch</a></li><li data-k="neotower purge wipe prime tower nozzles, tower and g-code"><a href="tour/tower.html">NeoTower</a></li><li data-k="neowave roof"><a href="tour/support.html#neowave">NeoWave</a></li><li data-k="nozzleautotune 0.2 virtual nozzle nozzles, tower and g-code"><a href="tour/nozzles.html">NozzleAutoTune</a></li><li data-k="overhang shadow slow down"><a href="tour/walls.html#overhangshadow">Overhang Shadow</a></li><li data-k="painted gradients colorize"><a href="tour/surface.html#gradient">Painted gradients</a></li><li data-k="painter pro mode precision perimeters depth"><a href="tour/walls.html#promode">Painter Pro Mode</a></li><li data-k="the painting survives  cut, build and repair"><a href="tour/construct.html#keeppaint">The painting survives</a></li><li data-k="pathblend  colour and paint"><a href="tour/pathblend.html">PathBlend</a></li><li data-k="perobject support neowave arrange and support"><a href="tour/support.html#perobject">PerObject Support</a></li><li data-k="photo mode render picture see it before you print"><a href="tour/realcolor.html#photo">Photo Mode</a></li><li data-k="precision layer height  walls, layers and infill"><a href="tour/height.html">Precision layer height</a></li><li data-k="primitive generator openscad ring cut, build and repair"><a href="tour/primitives.html">Primitive Generator</a></li><li data-k="print order  arrange and support"><a href="tour/place.html#printorder">Print order</a></li><li data-k="realcolor  see it before you print"><a href="tour/realcolor.html">RealColor</a></li><li data-k="realistic shading "><a href="tour/libre.html#shading">Realistic shading</a></li><li data-k="remesh repair hollow voxel fix cut, build and repair"><a href="tour/construct.html#ac-remesh">Remesh</a></li><li data-k="the sandwich multipass passes colour and paint"><a href="tour/sandwich.html">The Sandwich</a></li><li data-k="shape mask curves"><a href="tour/painter.html#shapemask">Shape mask</a></li><li data-k="simplify3d import factory"><a href="tour/libre.html#s3d">Simplify3D import</a></li><li data-k="snap &amp; drag  arrange and support"><a href="tour/place.html#snapdrag">Snap &amp; Drag</a></li><li data-k="spiral lift "><a href="tour/extras.html#spirallift">Spiral lift</a></li><li data-k="the stack, in section  colour and paint"><a href="tour/stack3d.html">The stack, in section</a></li><li data-k="stacked objects, real layers "><a href="tour/place.html#reallayers">Stacked objects, real layers</a></li><li data-k="support zones  arrange and support"><a href="tour/support.html#zones">Support Zones</a></li><li data-k="surface cut magnets clips pins split cut, build and repair"><a href="tour/cut.html">Surface Cut</a></li><li data-k="surface effects  sculpt and texture"><a href="tour/surface.html">Surface Effects</a></li><li data-k="svg stickers hueforge logo depth colour and paint"><a href="tour/stickers.html">SVG stickers</a></li><li data-k="vector brush  sculpt and texture"><a href="tour/draw.html#brush">Vector Brush</a></li><li data-k="walls on inner faces  walls, layers and infill"><a href="tour/walls.html#innerfaces">Walls on inner faces</a></li><li data-k="walls: neoarachne and more neostitch overhang shadow arachne walls, layers and infill"><a href="tour/walls.html">Walls: NeoArachne and more</a></li></ul><p id="no" hidden>Nothing with that name. The <a href="tour/map.html">feature map</a> lists them all.</p></div>
+<div class="new" id="new"><h2 class="big">New in 2.5.2</h2><ul><li><a href="tour/cut.html">Surface Cut</a><br>Cut along a line you draw, print each piece lying flat.</li><li><a href="tour/nozzles.html">NozzleAutoTune</a><br>A 0.2 on one head and 0.4 on the rest.</li><li><a href="tour/walls.html#innerfaces">Walls on inner faces</a><br>Three walls outside and one inside.</li><li><a href="tour/libre.html#solid">Force solid continuity</a><br>A solid layer printed as one solid.</li></ul><p class="reels">Watch: <a href="tour/reel-252.html">2.5.2 reel</a> <a href="tour/reel-251.html">2.5.1 reel</a> <a href="tour/reel-painter.html">Painter reel</a> <a href="tour/reel-intro.html">The intro</a></p></div></div></section>
+<section class="sec rec"><div class="w"><!-- historia -->
+<h2 class="big">The tools keep getting better</h2><p class="sub">39 releases since 9 April 2026. The first square is when a tool arrived, the rest are releases that improved or fixed it. Open a row to read what changed.</p>
+<div class="axis" aria-hidden="true"><b></b><span><i style="grid-column:span 6">Apr</i><i style="grid-column:span 5">May</i><i style="grid-column:span 8">Jun</i><i style="grid-column:span 8">Jul</i><i style="grid-column:span 4">Aug</i><i style="grid-column:span 3">Sep</i><i style="grid-column:span 2">Oct</i><i class=uno style="grid-column:span 1">Nov</i><i style="grid-column:span 2">Dec</i></span><b></b></div><details><summary><span class="rn">Follows the official Orca</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="on base m"></i><i class="base"></i><i class="on base"></i><i class="base m"></i><i class="base"></i><i class="base m"></i><i class="on base m"></i><i class="on base"></i></span><span class="rc">9 releases</span></summary><dl><div><dt>2.3</dt><dd><span>24 Jun</span>The pack moves from FullSpectrum to the official Snapmaker Orca 2.3.4, with the 2.3.5 beta on top</dd></div><div><dt>2.3.5</dt><dd><span>9 Jul</span>Eight patches from Snapmaker</dd></div><div><dt>2.3.8</dt><dd><span>23 Jul</span>28 of their commits checked one by one</dd></div><div><dt>2.4.2</dt><dd><span>6 Aug</span>Base 2.3.5, and its own settings folder so both apps live together</dd></div><div><dt>2.4.4</dt><dd><span>27 Aug</span>Crash fixes from their 2.3.7</dd></div><div><dt>2.4.5</dt><dd><span>4 Sep</span>Eighteen fixes from their 2.3.6 and 2.3.7</dd></div><div><dt>2.4.7</dt><dd><span>30 Sep</span>Moved onto Snapmaker Orca 2.4.0</dd></div><div><dt>2.5.1</dt><dd><span>4 Dec</span>Moved onto Snapmaker Orca 2.4.2</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Projects from their 2.4.2 open without warnings</dd></div></dl><p><a href="tour/map.html#history">Open its page</a></p></details>
+<details><summary><span class="rn">Sandwich and ColorStitch</span><span class="tr" aria-hidden="true"><i class="on base"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="on base"></i><i class="on base"></i><i class="base m"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="on base"></i><i class="base m"></i><i class="on base"></i><i class="on base"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="on base m"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base m"></i><i class="on base"></i><i class="base"></i><i class="on base m"></i><i class="on base"></i><i class="on base m"></i><i class="on base m"></i><i class="base"></i></span><span class="rc">22 releases</span></summary><dl><div><dt>1.1</dt><dd><span>9 Apr</span>ColorMix, one click away</dd></div><div><dt>1.12</dt><dd><span>19 Apr</span>MultiPass reworked, planned by TD</dd></div><div><dt>1.14</dt><dd><span>22 Apr</span>A MultiPass crash fixed</dd></div><div><dt>1.2</dt><dd><span>25 Apr</span>New MultiPass panel, matching by TD</dd></div><div><dt>1.21</dt><dd><span>25 Apr</span>Colour suggestions that work</dd></div><div><dt>1.5</dt><dd><span>16 May</span>MultiPass prints well</dd></div><div><dt>1.61</dt><dd><span>20 May</span>Preview of the recipe, and invert</dd></div><div><dt>1.7</dt><dd><span>29 May</span>The first Sandwich, in alpha</dd></div><div><dt>1.9</dt><dd><span>6 Jun</span>One single place to turn effects on</dd></div><div><dt>2.0</dt><dd><span>11 Jun</span>It becomes ColorStitch, with the Studio</dd></div><div><dt>2.1</dt><dd><span>16 Jun</span>Gradients predict the right colour, and Match</dd></div><div><dt>2.3</dt><dd><span>24 Jun</span>A stack of one to three passes per zone</dd></div><div><dt>2.3.2</dt><dd><span>25 Jun</span>Penultimate effects print with any shell setting</dd></div><div><dt>2.3.3</dt><dd><span>2 Jul</span>The underside too</dd></div><div><dt>2.3.6</dt><dd><span>14 Jul</span>Pattern styles and textile weaves</dd></div><div><dt>2.4.0</dt><dd><span>30 Jul</span>Works on Monotonic, Rectilinear and Hilbert</dd></div><div><dt>2.4.4</dt><dd><span>27 Aug</span>A saved pattern never changes meaning</dd></div><div><dt>2.4.6</dt><dd><span>23 Sep</span>Stripes in mm, and holes stop moving them</dd></div><div><dt>2.4.8</dt><dd><span>16 Oct</span>Colour worked out line by line, small pieces fixed</dd></div><div><dt>2.4.9</dt><dd><span>29 Oct</span>TD in millimetres everywhere</dd></div><div><dt>2.5.0</dt><dd><span>13 Nov</span>Projects slice the same in any language</dd></div><div><dt>2.5.1</dt><dd><span>4 Dec</span>Far fewer retractions</dd></div></dl><p><a href="tour/sandwich.html">Open its page</a></p></details>
+<details><summary><span class="rn">ColorStitch Painter</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class="on base"></i><i class="base"></i><i class="on base m"></i><i class="base"></i><i class="on base"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="on base"></i><i class="base"></i><i class="on base m"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="on base m"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base m"></i><i class="on base"></i><i class="on base"></i><i class="on base m"></i><i class="base"></i><i class="base m"></i><i class="base m"></i><i class="on base"></i></span><span class="rc">16 releases</span></summary><dl><div><dt>1.61</dt><dd><span>20 May</span>The first Painter</dd></div><div><dt>1.8</dt><dd><span>3 Jun</span>Eraser</dd></div><div><dt>2.0</dt><dd><span>11 Jun</span>Colour palettes instead of a list</dd></div><div><dt>2.1</dt><dd><span>16 Jun</span>Pro mode and eyedropper</dd></div><div><dt>2.3</dt><dd><span>24 Jun</span>Palette groups, Save all, undo</dd></div><div><dt>2.3.1</dt><dd><span>25 Jun</span>The weave drawn on the model</dd></div><div><dt>2.3.3</dt><dd><span>2 Jul</span>Paint the underside</dd></div><div><dt>2.3.4</dt><dd><span>4 Jul</span>Redesigned in departments</dd></div><div><dt>2.3.7</dt><dd><span>19 Jul</span>Each piece of an assembly keeps its own recipe</dd></div><div><dt>2.4.0</dt><dd><span>30 Jul</span>Gone over end to end, one panel instead of two</dd></div><div><dt>2.4.1</dt><dd><span>1 Aug</span>Painted colours no longer lose their recipe</dd></div><div><dt>2.4.4</dt><dd><span>27 Aug</span>The palette shows the angle of each recipe</dd></div><div><dt>2.4.6</dt><dd><span>23 Sep</span>Panel reorganised, out of beta</dd></div><div><dt>2.4.7</dt><dd><span>30 Sep</span>The eyedropper no longer changes the selection</dd></div><div><dt>2.4.8</dt><dd><span>16 Oct</span>Hover card with the recipe up close</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Recipes survive every edit</dd></div></dl><p><a href="tour/painter.html">Open its page</a></p></details>
+<details><summary><span class="rn">PathBlend</span><span class="tr" aria-hidden="true"><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="on base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base m"></i><i class="on base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base m"></i><i class="base m"></i><i class="base"></i></span><span class="rc">10 releases</span></summary><dl><div><dt>1.1</dt><dd><span>9 Apr</span>First version</dd></div><div><dt>1.13</dt><dd><span>20 Apr</span>The second pass prints right</dd></div><div><dt>1.14</dt><dd><span>22 Apr</span>Maximum height and easing</dd></div><div><dt>1.8</dt><dd><span>3 Jun</span>Real height changes along the path</dd></div><div><dt>2.3</dt><dd><span>24 Jun</span>Half and Full passes inside the Sandwich</dd></div><div><dt>2.3.4</dt><dd><span>4 Jul</span>The preview matches the real print</dd></div><div><dt>2.3.5</dt><dd><span>9 Jul</span>Start and end zones, and no ceiling</dd></div><div><dt>2.4.0</dt><dd><span>30 Jul</span>No longer flat with some fill patterns</dd></div><div><dt>2.4.4</dt><dd><span>27 Aug</span>Gradients go the way you point them</dd></div><div><dt>2.4.6</dt><dd><span>23 Sep</span>Follows your lines on any shape</dd></div></dl><p><a href="tour/pathblend.html">Open its page</a></p></details>
+<details><summary><span class="rn">Wipe tower and NeoTower</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on base"></i><i class="base m"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="on base"></i><i class="base m"></i><i class="on base"></i><i class="on base"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="on base"></i><i class="base"></i><i class="on base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="on base m"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="on base m"></i><i class="base"></i><i class="base"></i><i class="on base m"></i><i class="base"></i><i class="base m"></i><i class="on base m"></i><i class="on base"></i></span><span class="rc">17 releases</span></summary><dl><div><dt>1.21</dt><dd><span>25 Apr</span>Smaller tower for MultiPass</dd></div><div><dt>1.5</dt><dd><span>16 May</span>NeoTower appears</dd></div><div><dt>1.61</dt><dd><span>20 May</span>First layer of the tower fixed</dd></div><div><dt>1.7</dt><dd><span>29 May</span>Wipe order, purge and volume</dd></div><div><dt>1.9</dt><dd><span>6 Jun</span>Shows up with solid passes only</dd></div><div><dt>2.0</dt><dd><span>11 Jun</span>Plans after slicing, on a fixed footprint</dd></div><div><dt>2.1</dt><dd><span>16 Jun</span>The preview shows the right width after a change</dd></div><div><dt>2.3</dt><dd><span>24 Jun</span>Less filament wasted before each change</dd></div><div><dt>2.3.1</dt><dd><span>25 Jun</span>Works with variable layer height</dd></div><div><dt>2.3.3</dt><dd><span>2 Jul</span>The phantom tower, found and fixed</dd></div><div><dt>2.3.8</dt><dd><span>23 Jul</span>The variable layer height setting is remembered</dd></div><div><dt>2.4.1</dt><dd><span>1 Aug</span>Five purge problems fixed</dd></div><div><dt>2.4.2</dt><dd><span>6 Aug</span>No more gaps in the tower</dd></div><div><dt>2.4.5</dt><dd><span>4 Sep</span>Stops building on layers that are not there</dd></div><div><dt>2.4.8</dt><dd><span>16 Oct</span>A base and a brim, and no failure when layers almost match</dd></div><div><dt>2.5.1</dt><dd><span>4 Dec</span>The Classic tower is Snapmaker&#x27;s 2.4.2 one</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Keeps the pressure advance of each head</dd></div></dl><p><a href="tour/tower.html">Open its page</a></p></details>
+<details><summary><span class="rn">Walls: NeoArachne and more</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base m"></i><i class="on base"></i><i class="on base"></i><i class="base m"></i><i class="base"></i><i class="base m"></i><i class="base m"></i><i class="on base"></i></span><span class="rc">7 releases</span></summary><dl><div><dt>1.9</dt><dd><span>6 Jun</span>NeoArachne, an engine for each kind of wall</dd></div><div><dt>2.3</dt><dd><span>24 Jun</span>On the official base</dd></div><div><dt>2.3.8</dt><dd><span>23 Jul</span>NeoArachne 1.0 after a month of prints</dd></div><div><dt>2.4.5</dt><dd><span>4 Sep</span>The wall under an overhang slows down too</dd></div><div><dt>2.4.6</dt><dd><span>23 Sep</span>A single line inside, for fine lettering</dd></div><div><dt>2.4.7</dt><dd><span>30 Sep</span>NeoStroke cleaner and faster, still in debug</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Walls on inner faces</dd></div></dl><p><a href="tour/walls.html">Open its page</a></p></details>
+<details><summary><span class="rn">Libre Mode</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base m"></i><i class="on base"></i><i class="base"></i><i class="on base m"></i><i class="base"></i><i class="base m"></i><i class="on base m"></i><i class="on base"></i></span><span class="rc">10 releases</span></summary><dl><div><dt>1.13</dt><dd><span>20 Apr</span>A crash with the wipe tower fixed</dd></div><div><dt>1.21</dt><dd><span>25 Apr</span>Fixes</dd></div><div><dt>2.3</dt><dd><span>24 Jun</span>Floating objects, assemblies, copy and paste settings, Simplify3D import</dd></div><div><dt>2.3.7</dt><dd><span>19 Jul</span>Its panel no longer drifts off the screen</dd></div><div><dt>2.3.9</dt><dd><span>28 Jul</span>Realistic shading in Prepare</dd></div><div><dt>2.4.3</dt><dd><span>8 Aug</span>Notifications fold into one band</dd></div><div><dt>2.4.6</dt><dd><span>23 Sep</span>Fold away the settings you do not use</dd></div><div><dt>2.4.8</dt><dd><span>16 Oct</span>A crash with three infills fixed</dd></div><div><dt>2.5.1</dt><dd><span>4 Dec</span>Keeps the clean top and bottom anchoring</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Force solid continuity</dd></div></dl><p><a href="tour/libre.html">Open its page</a></p></details>
+<details><summary><span class="rn">RealColor and Photo Mode</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="on base"></i><i class="on base"></i><i class="on base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="on base m"></i><i class="on base"></i><i class="base m"></i><i class="base m"></i><i class="base"></i></span><span class="rc">6 releases</span></summary><dl><div><dt>2.3.3</dt><dd><span>2 Jul</span>First RealColor</dd></div><div><dt>2.4.2</dt><dd><span>6 Aug</span>Photo Mode in Prepare, light from above</dd></div><div><dt>2.4.3</dt><dd><span>8 Aug</span>Line direction, filament finishes, TD by eye</dd></div><div><dt>2.4.4</dt><dd><span>27 Aug</span>Photo Mode in the G-code viewer, more than four filaments</dd></div><div><dt>2.4.8</dt><dd><span>16 Oct</span>The legend no longer piles up</dd></div><div><dt>2.4.9</dt><dd><span>29 Oct</span>Looks like the real print</dd></div></dl><p><a href="tour/realcolor.html">Open its page</a></p></details>
+<details><summary><span class="rn">SVG stickers</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="on base"></i><i class="on base m"></i><i class="on base"></i><i class="on base m"></i><i class="on base m"></i><i class="on base"></i></span><span class="rc">8 releases</span></summary><dl><div><dt>2.3.4</dt><dd><span>4 Jul</span>First version</dd></div><div><dt>2.3.7</dt><dd><span>19 Jul</span>They no longer vanish after Assemble</dd></div><div><dt>2.4.7</dt><dd><span>30 Sep</span>Placing one no longer changes the selection</dd></div><div><dt>2.4.8</dt><dd><span>16 Oct</span>Their own tab, multicolour, gradients, bottom face</dd></div><div><dt>2.4.9</dt><dd><span>29 Oct</span>The predicted colours match what prints</dd></div><div><dt>2.5.0</dt><dd><span>13 Nov</span>Depth recipe, and Select area</dd></div><div><dt>2.5.1</dt><dd><span>4 Dec</span>New depth recipe system</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Kept through every edit</dd></div></dl><p><a href="tour/stickers.html">Open its page</a></p></details>
+<details><summary><span class="rn">Color Painting and Clay</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="on base"></i><i class="on base m"></i><i class="on base m"></i><i class="on base"></i></span><span class="rc">7 releases</span></summary><dl><div><dt>2.3.6</dt><dd><span>14 Jul</span>Pro Mode open to everyone: perimeters, extra walls, precision, masks</dd></div><div><dt>2.3.8</dt><dd><span>23 Jul</span>Surface depth, and settings per colour</dd></div><div><dt>2.4.0</dt><dd><span>30 Jul</span>Shares a surface with the Sandwich</dd></div><div><dt>2.4.9</dt><dd><span>29 Oct</span>Shape mask with curves, Vector mode, SVG decals</dd></div><div><dt>2.5.0</dt><dd><span>13 Nov</span>Vector Brush, brush effects and Clay</dd></div><div><dt>2.5.1</dt><dd><span>4 Dec</span>Surface Effects, and a sturdier Clay</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Clean edges</dd></div></dl><p><a href="tour/draw.html">Open its page</a></p></details>
+<details><summary><span class="rn">The painting survives</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class="on base m"></i><i class="on base"></i><i class="on base m"></i><i class="on base m"></i><i class="on base"></i></span><span class="rc">5 releases</span></summary><dl><div><dt>2.4.8</dt><dd><span>16 Oct</span>Booleans and Split</dd></div><div><dt>2.4.9</dt><dd><span>29 Oct</span>Cut and Remesh</dd></div><div><dt>2.5.0</dt><dd><span>13 Nov</span>Remesh keeps decals and Clay parts</dd></div><div><dt>2.5.1</dt><dd><span>4 Dec</span>Mesh subdivision</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Recipes, bump zones and stickers too</dd></div></dl><p><a href="tour/construct.html#keeppaint">Open its page</a></p></details>
+<details><summary><span class="rn">Align &amp; Construct</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="on base m"></i><i class="on base"></i><i class="on base m"></i><i class="on base m"></i><i class="on base"></i></span><span class="rc">7 releases</span></summary><dl><div><dt>2.3</dt><dd><span>24 Jun</span>Starts as Align &amp; Stack</dd></div><div><dt>2.3.9</dt><dd><span>28 Jul</span>See the landing spot before you click</dd></div><div><dt>2.4.8</dt><dd><span>16 Oct</span>Extrude, booleans, parts</dd></div><div><dt>2.4.9</dt><dd><span>29 Oct</span>Remesh: repair, grow, hollow</dd></div><div><dt>2.5.0</dt><dd><span>13 Nov</span>Remesh keeps your work</dd></div><div><dt>2.5.1</dt><dd><span>4 Dec</span>Three tabs, Quick repair, Fill inside</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Booleans right with any mix of parts</dd></div></dl><p><a href="tour/construct.html">Open its page</a></p></details>
+<details><summary><span class="rn">Gravity and Snap &amp; Drag</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on base"></i><i class="on base"></i><i class="base m"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="on base m"></i><i class="base"></i><i class="on base m"></i><i class="base m"></i><i class="base"></i></span><span class="rc">5 releases</span></summary><dl><div><dt>2.3.9</dt><dd><span>28 Jul</span>First version</dd></div><div><dt>2.4.0</dt><dd><span>30 Jul</span>The plate is a floor again, and you see the landing</dd></div><div><dt>2.4.3</dt><dd><span>8 Aug</span>Its own button, and carries a selection</dd></div><div><dt>2.4.8</dt><dd><span>16 Oct</span>Stacked objects print with real layers</dd></div><div><dt>2.5.0</dt><dd><span>13 Nov</span>Much lighter to drag</dd></div></dl><p><a href="tour/place.html">Open its page</a></p></details>
+<details><summary><span class="rn">Supports</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class="on base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="on base m"></i><i class="base"></i><i class="on base"></i><i class="base m"></i><i class="base"></i><i class="base m"></i><i class="on base m"></i><i class="on base"></i></span><span class="rc">7 releases</span></summary><dl><div><dt>2.3.7</dt><dd><span>19 Jul</span>NeoWave contact layer</dd></div><div><dt>2.3.9</dt><dd><span>28 Jul</span>PerObject Support</dd></div><div><dt>2.4.4</dt><dd><span>27 Aug</span>Support Zones</dd></div><div><dt>2.4.5</dt><dd><span>4 Sep</span>Block trees, and a foot placed for you</dd></div><div><dt>2.4.7</dt><dd><span>30 Sep</span>Easier painting, reaches the bed</dd></div><div><dt>2.5.1</dt><dd><span>4 Dec</span>Rebuilt around Square and Choose</dd></div><div><dt>2.5.2</dt><dd><span>Dec</span>Simpler, and grows as one trunk</dd></div></dl><p><a href="tour/support.html">Open its page</a></p></details>
+<details><summary><span class="rn">Layer height and effects</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="on base"></i><i class="on base"></i><i class="on base m"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base m"></i><i class="base m"></i><i class="base"></i></span><span class="rc">6 releases</span></summary><dl><div><dt>2.3.1</dt><dd><span>25 Jun</span>Variable layer height with several filaments</dd></div><div><dt>2.3.5</dt><dd><span>9 Jul</span>Precision layer height, by points</dd></div><div><dt>2.3.8</dt><dd><span>23 Jul</span>Adapt to Color and Slope Recolor</dd></div><div><dt>2.4.3</dt><dd><span>8 Aug</span>Height Adaptive Effects</dd></div><div><dt>2.4.4</dt><dd><span>27 Aug</span>The profile survives a reload</dd></div><div><dt>2.4.5</dt><dd><span>4 Sep</span>And a resize</dd></div></dl><p><a href="tour/height.html">Open its page</a></p></details>
+<details><summary><span class="rn">G-code Reprocessor</span><span class="tr" aria-hidden="true"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="m"></i><i class=""></i><i class=""></i><i class=""></i><i class="on base"></i><i class="on base"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base"></i><i class="base"></i><i class="on base m"></i><i class="base"></i><i class="base"></i><i class="base m"></i><i class="base"></i><i class="base m"></i><i class="base m"></i><i class="base"></i></span><span class="rc">3 releases</span></summary><dl><div><dt>2.3.7</dt><dd><span>19 Jul</span>First version</dd></div><div><dt>2.3.8</dt><dd><span>23 Jul</span>Edited as a chart, per tool, away from the tower</dd></div><div><dt>2.4.5</dt><dd><span>4 Sep</span>Type the layer number</dd></div></dl><p><a href="tour/extras.html#reprocessor">Open its page</a></p></details>
 
-  /* ---- hero ------------------------------------------------------------ */
-  .top { padding: 4.5rem 0 2.6rem; text-align: center; }
-  .top h1 {
-    font-size: clamp(2.6rem, 1.6rem + 3.6vw, 4.2rem);
-    letter-spacing: -.028em; margin: 0 0 .2rem;
-  }
-  .top h1 em { font-style: normal; color: var(--accent); }
-  .top .sub {
-    font-family: var(--mono); font-size: .78rem; letter-spacing: .18em;
-    text-transform: uppercase; color: var(--ink-faint); margin: 0 0 1.6rem;
-  }
-  .top .lede {
-    font-size: 1.22rem; line-height: 1.55; color: var(--ink-soft);
-    max-width: 36rem; margin: 0 auto;
-  }
-
-  /* the live strip under the title */
-  .swatchband {
-    display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px;
-    max-width: 44rem; margin: 2rem auto 0; border-radius: 8px; overflow: hidden;
-  }
-  .swatchband i {
-    display: block; height: 34px; border-radius: 2px;
-    box-shadow: inset 0 0 0 1px rgba(128,128,128,.18);
-  }
-  .swatchband__cap {
-    text-align: center; font-family: var(--mono); font-size: .72rem;
-    color: var(--ink-faint); margin: .6rem 0 0;
-  }
-
-  /* ---- the two doors --------------------------------------------------- */
-  .doors {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 1.2rem; margin: 3.4rem 0 0; padding: 0; list-style: none;
-  }
-  .door {
-    display: flex; flex-direction: column; gap: .7rem;
-    padding: 1.6rem 1.7rem 1.7rem;
-    background: var(--surface); border: 1px solid var(--rule);
-    border-radius: 14px; text-decoration: none; color: inherit;
-    transition: border-color .16s, box-shadow .16s, transform .16s;
-  }
-  .door:hover { border-color: var(--rule-firm); box-shadow: var(--shadow-lg); transform: translateY(-3px); }
-  .door--primary { border-color: color-mix(in srgb, var(--accent) 40%, var(--rule)); background: var(--accent-wash); }
-  .door--primary:hover { border-color: var(--accent); }
-  .door__k {
-    font-family: var(--mono); font-size: .66rem; letter-spacing: .14em;
-    text-transform: uppercase; color: var(--ink-faint);
-  }
-  .door--primary .door__k { color: var(--accent); }
-  .door__t {
-    font-family: var(--serif); font-size: 1.62rem; font-weight: 600;
-    letter-spacing: -.018em; line-height: 1.15;
-  }
-  .door__d { margin: 0; font-size: .95rem; line-height: 1.55; color: var(--ink-soft); flex: 1; }
-  .door__m {
-    display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .3rem;
-  }
-  .door__go {
-    font-family: var(--mono); font-size: .8rem; color: var(--accent); margin-top: .5rem;
-  }
-
-  /* ---- the rest -------------------------------------------------------- */
-  .about { max-width: 40rem; margin: 4.5rem auto 0; }
-  .about h2 { font-size: 1.5rem; margin: 0 0 .8rem; }
-
-  .facts { display: flex; flex-wrap: wrap; gap: 0 3rem; margin: 2rem 0 0; padding: 0; list-style: none; }
-  .facts li { margin: 0 0 .8rem; }
-  .facts b { display: block; font-family: var(--serif); font-size: 1.7rem; line-height: 1.1; font-weight: 600; }
-  .facts span { font-size: .8rem; color: var(--ink-soft); }
-
-  .links {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: .7rem; margin: 3rem 0 0; padding: 0; list-style: none;
-  }
-  .links a {
-    display: block; padding: .8rem .95rem; text-decoration: none; color: inherit;
-    border: 1px solid var(--rule); border-radius: 9px; background: var(--surface);
-  }
-  .links a:hover { border-color: var(--accent); }
-  .links b { display: block; font-size: .95rem; }
-  .links span { font-size: .82rem; color: var(--ink-soft); }
-
-  .closing { margin: 4rem 0 5rem; padding-top: 2rem; border-top: 1px solid var(--rule);
-             font-size: .88rem; color: var(--ink-soft); max-width: 40rem; }
-</style>
-</head>
-<body>
-
-<a class="skip" href="#main">Skip to content</a>
-
-<header class="topbar">
-  <div class="topbar__in">
-    <a class="brand" href="index.html"><span class="brand__mark"></span>Neotko</a>
-    <nav class="topnav" aria-label="Main">
-      <a href="tour/index.html">Interactive tour</a>
-      <a href="tour/play.html">Playground</a>
-      <a href="beginners.html">Video series</a>
-      <a href="tour/map.html">Feature map</a>
-    </nav>
-    <button class="iconbtn" data-theme-toggle type="button" aria-label="Change theme">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="4.2"/>
-        <path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2M5.4 5.4l1.4 1.4M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4"/>
-      </svg>
-    </button>
-  </div>
-</header>
-
-<main id="main" class="frame">
-
-  <section class="top">
-    <p class="sub">A Snapmaker Orca fork</p>
-    <h1>Neotko</h1>
-    <p class="lede">
-      Colour that comes out of a stack of passes rather than a spool. Walls you choose the engine
-      for. Objects that know what they are standing on. A photo studio inside the slicer. All of it
-      opt-in, and off by default.
-    </p>
-
-    <div class="swatchband" data-demo="band" aria-hidden="true"></div>
-    <p class="swatchband__cap" data-band-cap>Four filaments, stacked. Every square is a real recipe.</p>
-  </section>
-
-  <!-- ============================================================ doors -->
-  <ul class="doors">
-    <li><a class="door door--primary" href="tour/index.html">
-      <span class="door__k">Start here</span>
-      <span class="door__t">The interactive tour</span>
-      <p class="door__d">
-        Every feature, with demos you can pull apart. Build a Sandwich and watch the printed colour
-        resolve, drag a gradient's ramp, draw a layer-height curve, see what the wipe tower has to
-        swallow. The colour maths and the dither are the slicer's own, ported to run in your
-        browser.
-      </p>
-      <span class="door__m">
-        <span class="badge badge--free">30 pages</span>
-        <span class="badge badge--free">48 live demos</span>
-        <span class="badge badge--free">nothing to install</span>
-      </span>
-      <span class="door__go">Open the tour →</span>
-    </a></li>
-
-    <li><a class="door" href="beginners.html">
-      <span class="door__k">New to all this</span>
-      <span class="door__t">The video series</span>
-      <p class="door__d">
-        Seven short animated walkthroughs, in order, from "why fork Orca at all" to painting a
-        Sandwich click by click. The gentlest way in if you have never seen any of this before.
-        Come back to the tour afterwards for the reference.
-      </p>
-      <span class="door__m">
-        <span class="badge badge--free">7 chapters</span>
-        <span class="badge badge--free">start to finish</span>
-      </span>
-      <span class="door__go">Watch the series →</span>
-    </a></li>
-  </ul>
-
-  <!-- ============================================================ about -->
-  <section class="about">
-    <h2>What this is</h2>
-    <p>
-      Snapmaker Orca with a lot of extra features, built by one person who designs in 3D and reads
-      code, rather than the other way round. Most of them started as "why can no slicer do this?".
-      There is no roadmap; things get built when they get interesting.
-    </p>
-    <p>
-      <strong>Everything is opt-in.</strong> Leave the new settings alone and the build slices like
-      stock Snapmaker Orca. Every release gets checked against that.
-    </p>
-    <p>
-      The tour is also honest about how finished each thing is. Some of it is print-verified, some
-      of it is shipped, and a few things have never been printed at all. Each page says which, and
-      so does <a href="tour/map.html">the feature map</a>.
-    </p>
-
-    <ul class="facts">
-      <li><b>30</b><span>feature families</span></li>
-      <li><b>2.5.2</b><span>current version</span></li>
-      <li><b>0</b><span>changed at defaults</span></li>
-    </ul>
-  </section>
-
-  <!-- ============================================================ links -->
-  <ul class="links">
-    <li><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/releases">
-      <b>Download</b><span>Builds for macOS, Windows and Linux</span></a></li>
-    <li><a href="tour/play.html">
-      <b>The Playground</b><span>The simulators, full size</span></a></li>
-    <li><a href="tour/map.html">
-      <b>Feature map</b><span>Gates, maturity, versions, where things live</span></a></li>
-    <li><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">
-      <b>The written manual</b><span>Every setting, in text</span></a></li>
-    <li><a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM">
-      <b>Source</b><span>The repository, and the release notes</span></a></li>
-  </ul>
-
-  <p class="closing">
-    Features designed by <a href="https://github.com/sebsucmor-alt">Neotko</a>, who invented
-    Neosanding, the thing now called <em>Ironing</em> in OrcaSlicer, PrusaSlicer, Bambu Studio and
-    Cura. Sponsored by Snapmaker, and developed alongside Radu/Radoux. It grew out of his
-    FullSpectrum fork; Radu is on the Snapmaker team now, and that work went into the official
-    Snapmaker Orca base this pack sits on.
-  </p>
-
-</main>
-
-<script src="tour/assets/optics.js"></script>
-<script src="tour/assets/stitch.js"></script>
-<script src="tour/assets/tour.js"></script>
-<script>
-/* One live strip, so the front page is not a static poster. Same optics as
-   everything else on the site: real recipes, composited bottom to top. */
-Tour.demo('band', function (host) {
-  var F = Optics.DEFAULT_FILAMENTS, LAYER = 0.2, TOTAL = 0.34, N = 24;
-  var cap = document.querySelector('[data-band-cap]');
-  var idle = 'Four filaments, stacked. Every square is a real recipe.';
-  var sws = [];
-
-  for (var i = 0; i < N; i++) {
-    var sw = document.createElement('i');
-    host.appendChild(sw);
-    sws.push(sw);
-  }
-
-  /** Paint the strip with the walk shifted along by `shift` (0..1, wraps). */
-  function paint(shift) {
-    for (var i = 0; i < N; i++) {
-      var f = (i / (N - 1) + shift) % 1;
-      // walk blue -> magenta -> yellow by moving the split, then the pair
-      var pair = f < 0.5 ? [1, 2] : [2, 3];
-      var g = f < 0.5 ? f * 2 : (f - 0.5) * 2;
-      var top = TOTAL * (0.12 + g * 0.72);
-      var rgb = Optics.blendStacked([
-        { colorHex: F[pair[0]].hex, thickness: TOTAL - top, tdMm: Optics.tdToMm(F[pair[0]].td, LAYER) },
-        { colorHex: F[pair[1]].hex, thickness: top,         tdMm: Optics.tdToMm(F[pair[1]].td, LAYER) }
-      ], '#f2f0eb');
-      sws[i].style.background = Optics.linearToCss(rgb);
-      sws[i].dataset.d = F[pair[0]].name + ' ' + (TOTAL - top).toFixed(2) + ' mm under ' +
-                         F[pair[1]].name + ' ' + top.toFixed(2) + ' mm  ·  ' + Optics.linearToHex(rgb);
-    }
-  }
-  paint(0);
-
-  host.addEventListener('mouseover', function (e) {
-    if (e.target.tagName === 'I' && cap) cap.textContent = e.target.dataset.d;
-  });
-  host.addEventListener('mouseleave', function () { if (cap) cap.textContent = idle; });
-
-  // The front door's strip drifts through the walk instead of sitting there.
-  // `phase` rather than the eased 0-1-0, so it scrolls one way and wraps.
-  Tour.attract({
-    host: host, period: 22000, fps: 20,
-    onFrame: function (k, phase) { paint(phase); }
-  });
-});
-</script>
-
-</body>
-</html>
+<!-- /historia --></div></section>
+<section class="sec end"><div class="w two"><div><h2 class="big">New to all this?</h2><p>Start with the <a href="beginners.html">video series</a>, seven short chapters from zero. Then mix colours in the <a href="tour/play.html">Playground</a>.</p><p>Every page says how finished its tool is. For a few of them the honest answer is never printed, look but don't trust.</p></div>
+<div><h2 class="big">Thanks</h2><p>Sponsored by Snapmaker, and developed alongside Radu/Radoux. It grew out of his FullSpectrum fork.</p><p>Leave the new settings alone and it slices like the official Snapmaker Orca. The <a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM/blob/main/WIKI.md">manual</a> and the <a href="https://github.com/sebsucmor-alt/OrcaFS-NeotkoCM">source</a> are on GitHub.</p></div></div></section>
+</main><script src="tour/assets/tour.js"></script><script>
+var q=document.getElementById('q'),ix=document.getElementById('ix'),li=[].slice.call(ix.children);function f(){var v=q.value.trim().toLowerCase(),n=0;ix.hidden=!v;li.forEach(function(l){l.hidden=l.dataset.k.indexOf(v)<0;if(!l.hidden)n++});document.getElementById('no').hidden=n>0}q.oninput=f;f();
+</script></body></html>

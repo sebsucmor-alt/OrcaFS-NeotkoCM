@@ -87,10 +87,6 @@ part's colour, especially with a high TD. A thin orange over white will look pal
 
 ### Painter: Shape mask with curves
 
-<!-- PENDIENTE AL HACER PUSH: mandar a Radu y a Snapmaker. Rama `painter-shapes` (RADU_FORK, sobre
-align-construct) y parches + README en docs/WIP/PAINTER_SHAPES_COMMIT/. Rama `painter-shapes` también en
-SNAPMAKER_ORCA (2.4.0 no tenía Pro Mode: lleva el 80c0eb65b de Radu + los 2 nuevos). Ninguna subida aún. Incluye el arreglo de "negative spacing" con Outer wall = 0. -->
-
 **Where**: Painter → **Pro Mode** → **Shape mask** (it replaces Polygon mask).
 
 Draw a shape on the part and paint exactly what's inside it, with smooth curves instead of straight segments:
@@ -115,9 +111,6 @@ the inside of a hole or a wall hidden behind another bit of the model.
 ![The same foot sliced: two colours painted with one shape, the second one with Keep shape after Apply](docs/images/Painter-Shape-mask-sliced.png)
 
 ### Painter: Vector mode and SVG decals
-
-<!-- PENDIENTE: la nota "not tested on
-Windows" en el commit para Snapmaker y FS Radu. Estado y detalle: docs/WIP/SVG_DECALS_HANDOFF_27oct2026.md -->
 
 **Where**: the multi-material Painter now has two modes at the top of its panel, **Brush** (key **B**) and
 **Vector** (key **V**). Brush is the painter you know. Vector is for shapes and SVG files, placed and painted in

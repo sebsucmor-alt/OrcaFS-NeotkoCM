@@ -96,6 +96,17 @@
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
+  /* ---------------------------------------------------- the All tools menu */
+
+  // <details> does the opening; this only closes it on Escape or a click away.
+  document.addEventListener('click', ev => {
+    $$('.hd details[open]').forEach(d => { if (!d.contains(ev.target) || ev.target.closest('.menu a')) d.open = false; });
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape') return;
+    $$('.hd details[open]').forEach(d => { d.open = false; d.querySelector('summary').focus(); });
+  });
+
   /* ------------------------------------------------------- TOC + scrollspy */
 
   function buildToc() {
@@ -112,6 +123,15 @@
       li.appendChild(el('a', { href: '#' + h.id, text: h.dataset.short || h.textContent }));
       ol.appendChild(li);
     });
+    // Narrow windows: one line that opens on tap, so the page starts with its title.
+    const btn = el('button.rail__btn', { type: 'button', 'aria-expanded': 'false', text: 'On this page' });
+    const toggle = open => {
+      rail.classList.toggle('is-open', open);
+      btn.setAttribute('aria-expanded', String(open));
+    };
+    btn.addEventListener('click', () => toggle(!rail.classList.contains('is-open')));
+    ol.addEventListener('click', ev => { if (ev.target.closest('a')) toggle(false); });
+    rail.appendChild(btn);
     rail.appendChild(ol);
 
     const links = new Map();

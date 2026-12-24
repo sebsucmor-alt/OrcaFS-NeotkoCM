@@ -7,21 +7,18 @@ By Neotko — inventor of Ironing/Neosanding (Ultimaker Cura, PrusaSlicer)
 
 > ### 👉 **[Open the site](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/)**
 >
-> Two ways in, pick either:
+> NeotkoCM is a fork of SnapMaker Orca. Hi, I'm Neotko the inventor of Ironing (I called it Neosanding) that everyone uses on their forks
 >
-> - **[The interactive tour](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/)** — every feature,
->   with demos you can pull apart. Build a Sandwich and watch the printed colour resolve, drag a
->   gradient's ramp, draw a layer-height curve, see what the wipe tower has to swallow. The colour
->   maths and the dither are the slicer's own code, ported to run in your browser, so a recipe you
->   land on there is a recipe you can type into the app. 30 pages, 48 live demos, nothing to install.
-> - **[The video series](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/beginners.html)** — seven
->   short animated walkthroughs, in order, from "why fork Orca at all" to painting a Sandwich click
->   by click. The gentlest way in if you have never seen any of this.
+> I started this fork to make color mixes on top surfaces but it has grown with many features that I missed, that didn't exist, or that I wanted to work the way I work. Gravity, so an object knows what it is resting on. Snap, so pieces land in place by themselves while I drag them. Painting on the model almost like in ZBrush. And many more
 >
-> There is also **[the Playground](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/play.html)**,
-> where the simulators live full size, and
-> **[the feature map](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/map.html)**, which lists
-> every feature with the gate it needs, how finished it actually is, and where the control lives.
+> - **[The front page](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/)** has every tool in seven groups, a search, what is new, and which
+>   releases improved each tool. Each tool has its own page, with demos you can touch.
+> - **[The Playground](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/play.html)** is where the simulators live full size. The colour maths
+>   and the dither are the slicer's own code, so a recipe you land on there is a recipe you can type
+>   into the app.
+> - **[The video series](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/beginners.html)** has seven short chapters and starts from zero.
+> - **[The feature map](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/map.html)** lists every feature with the gate it needs, how finished
+>   it is, and where the control lives.
 
 # Download Last versión
 
@@ -30,24 +27,29 @@ By Neotko — inventor of Ironing/Neosanding (Ultimaker Cura, PrusaSlicer)
 # Snapmaker Orca — the Neotko feature pack · User Guide
 
 A pile of features living on top of Snapmaker Orca, built by one person who designs in 3D and reads
-code. Everything here is opt-in: leave the new settings alone and the build slices like stock
+code. Everything new is off by default: leave the new settings alone and the build slices like stock
 Snapmaker Orca, and every release is checked against that.
 
-**The full manual is [WIKI.md](WIKI.md)**, 25 sections with every control and every gate. What
-follows is the shortlist, so you can see what is in here without reading all of it. Each title links
-to its section of the WIKI, and each feature has a page of its own in
-**[the interactive tour](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/)** with demos you can
-pull apart.
+**The full manual is [WIKI.md](WIKI.md)**. What follows is the shortlist, so you can see what is in
+here without reading all of it. Each title links to its section of the WIKI or to its page on
+**[the site](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/)**.
 
-## Colour
+## Colour and paint
 
-### [The Sandwich](WIKI.md#1-surface-colorstitch--the-sandwich-editor)
+### [The ColorStitch Painter](WIKI.md#6-surface-effect-profiles--colorstitch-painter)
+
+Save Sandwiches as profiles and flood fill them onto individual faces, so different parts of one
+object each carry their own recipe. The weave is drawn live on the model.
+
+![The Painter with a swatch chosen in Generator and the top face of a cube painted with it](docs/images/Painter-252-step-3.webp)
+
+### [The Sandwich](WIKI.md#1-surface-colorstitch--the-sandwich)
 
 Your top surface stops being one pass in one filament and becomes a stack of up to three, each with
 its own tool, angle and share of the layer height. Order matters, because light goes down through
 the stack and comes back up.
 
-![The Sandwich editor, Pro department: Recipe and Result previews at the top, then the three zones in printing order, Top, Penultimate and Bottom, each holding its own passes](docs/images/sandwich-editor-gizmo03a.png)
+![Pro: a drawing of the zones and the Result on top, then Top, Penultimate and Bottom in printing order, each with its own passes](docs/images/painter-246-pro.png)
 
 ### [ColorStitch](WIKI.md#1b-colorstitch-pass--per-line-color-patterns)
 
@@ -55,7 +57,7 @@ A pass that picks the filament for every single fill line: dithered blends, exac
 weaves, patterns you type by hand. The dither is Bresenham, so the same recipe gives the same result
 every slice.
 
-![A three colour S curve blend built in the ColorStitch Studio, with the generated swatch row and the line strip preview](docs/images/colotstitch-S-curve-3colorblend.png)
+![A blend of three filaments with an S curve: the line strip and the square sample show how the surface will look](docs/images/ColorStitch-252-scurve.webp)
 
 ### [PathBlend](WIKI.md#1c-pathblend-pass--smooth-gradient)
 
@@ -65,14 +67,144 @@ in a nozzle.
 
 ![PathBlend with the fill angle exposed, showing the extrusion ramp climbing across the surface](docs/images/PathBlend-Angle-Extrusion.png)
 
-### [The ColorStitch Painter](WIKI.md#6-surface-effect-profiles--colorstitch-painter)
+### [SVG stickers](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/stickers.html)
 
-Save Sandwiches as profiles and flood fill them onto individual faces, so different parts of one
-object each carry their own recipe. The weave is drawn live on the model.
+Load a vector drawing onto the top or bottom face and every colour becomes a recipe from your four
+filaments. Depth recipe builds each colour from whole layers below, the way HueForge does.
 
-![The Painter with a saved recipe being flood filled onto the top face of a cube, the palette strip on the right](docs/images/Como-Pintar-SandwichMultipass06.png)
+![Fifteen cloud keyrings printed in one plate with cyan, magenta, yellow and white](docs/images/Sticker-250-cloud-realprint.webp)
 
-## Seeing it before you print it
+### [Painter Pro Mode](WIKI.md#13-painter-pro-mode--precision-tools-for-the-stock-color-painting-gizmo)
+
+Precision brushing, rectangle and polygon masks, and a surface depth that projects what you painted
+into the object instead of leaving it on the skin.
+
+![A painted surface projected into the object with Surface depth, cut open so the painted volume is visible](docs/images/Paint-Depth.gif)
+
+## Cut, build and repair
+
+### [Surface Cut](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/cut.html)
+
+Draw a line around a neck, an arm or a face and the model comes apart there. Each piece gets a flat
+base to print lying down, and goes back together with pins, clips that click, or magnets. The clips
+and the magnets are not print tested yet.
+
+![A head cut along a line around the face, its flat base, the face lying down and one clip](docs/images/SurfaceCut-252-bust.webp)
+
+### [Align & Construct](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/construct.html)
+
+Place one object exactly against another, grow a face into a new solid, run booleans between objects
+or parts.
+
+![A face of an object being extruded into a new solid](docs/images/Align-Construct-Extrude.gif)
+
+### [Remesh](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/construct.html#ac-remesh)
+
+Rebuild a broken model from voxels as one closed solid, make it fatter or thinner, or hollow it.
+Booleans, Split, Cut and Remesh keep the painting.
+
+![A broken model repaired with Remesh](docs/images/Remesh-fix-after.webp)
+
+### [Primitive Generator](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/primitives.html)
+
+Twelve shapes by their real sizes, edits after you place them, and your own OpenSCAD scripts with
+their numbers as sliders.
+
+![A ring made in the Primitive Generator by its real sizes](docs/images/Primitive-Generator.gif)
+
+## Sculpt and texture
+
+### [Vector Brush and Clay](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/draw.html)
+
+Draw free hand on the object with natural brushes, then raise the drawing as real parts in their own
+filaments, or carve it in. Move the decal and the parts follow. Clay is experimental.
+
+![A decal on a model and the raised parts that follow it when it moves](docs/images/Clay-living-crack.gif)
+
+### [Surface Effects](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/surface.html)
+
+Pick a zone and give it a texture, rust pits, a smoother skin or a colour. Save the zone and come
+back to it. The painting stays.
+
+![A tie coloured and textured in ten steps](docs/images/SurfaceEffects-251-surface-area-10-steps.webp)
+
+### [Bump Mapping and ZBump](WIKI.md#10-bump-mapping-editor--texture-driven-wall--top-surface-relief)
+
+A PNG becomes physical relief: it displaces wall centrelines around the object, per painted zone, or
+modulates the Z of the top surface fill point by point into a real height field.
+
+![Wall relief driven by a texture, the pattern visible on the printed walls](docs/images/Painter-Walls.webp)
+
+## Arrange and support
+
+### [Gravity, and Snap & Drag](WIKI.md#17a-snap--drag--auto-rest-on-the-real-surface-below-239-extended-240-and-243)
+
+Drag an object and watch it land on the real surface below. With Gravity on, a face resting on another object prints as solid contact instead of a false
+bridge over thin air.
+
+![An object dragged across the plate and landing on the real surface of the object below it](docs/images/SnapANDDrag.gif)
+
+### [Support Zones](WIKI.md#24-support-zones-244-rebuilt-in-251--supports-you-aim)
+
+Point at the surface you want held up, then at where the column should land, and the pillar is built
+between the two. **Square** shows the whole pillar before you click. **Choose** lets you brush the tip,
+place the stump and lean the leg, and it prints as drawn.
+
+![Choose, step by step: brush the tip, place the stump, lean the leg, and the sliced leg prints as drawn](docs/images/SupportZones-251-choose.webp)
+
+### [PerObject Support](WIKI.md#16-perobject-support-239--support-that-avoids-the-other-objects-on-the-plate)
+
+Support that routes around the other objects on the plate instead of growing through them, which
+nothing else in this slicer family does.
+
+![Support growing on a plate with several objects, going around them instead of through them](docs/images/Per-Object-Supports.gif)
+
+## Walls, layers and infill
+
+### [Height Adaptive Effects](WIKI.md#23-height-adaptive-effects-243--settings-that-change-with-height)
+
+The layer height curve pointed at any other setting. The infill cell opens where nothing rests on it
+and closes under the top surface, at the same density and the same grams. Fuzzy skin is born, lives
+for a band, and dies again.
+
+![Infill and fuzzy skin changing with height across a single object, driven by the curve](docs/images/Adaptive-Effects.gif)
+
+### [Force solid continuity](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/libre.html#solid)
+
+A solid layer printed as one solid, with no seams and no inner walls tracing what rests on top.
+
+![The same solid layer with the switch off and on](docs/images/LibreMode-252-solid-continuity.webp)
+
+### [Overhang Shadow](WIKI.md#25-overhang-shadow-245--the-wall-an-overhang-lands-on)
+
+The inner wall that sits right behind an overhang inherits part of its slowdown, and the fan comes
+along for free. The wall an overhang lands on is the one that has to hold it.
+
+![The same steep steps sliced with Overhang Shadow off and on, and the printed parts underneath](docs/images/Inner-Slowdown.png)
+
+### [Bridging infill extra expansion](WIKI.md#19-bridging-infill-extra-expansion-240--anchor-bridges-before-they-cross)
+
+Bridges anchor on solid ground before they cross, instead of starting in mid air and hoping.
+
+![A bridge anchored into the solid region around it before it crosses the gap](docs/images/Bridging%20Infill%20Extra%20Expansion.png)
+
+## Nozzles, tower and G-code
+
+### [NozzleAutoTune](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/nozzles.html)
+
+A 0.2 on one head and 0.4 on the rest. Pick the size per head in the sidebar and every path of that
+head follows the real nozzle, while the printer keeps the declared size. Experimental.
+
+![Choosing a virtual nozzle for one head in the sidebar](docs/images/NozzleAutoTune-252-virtual-button.webp)
+
+### [Expert G-code Reprocessor](WIKI.md#15-expert-g-code-reprocessor-238--layer-ranged-per-tool-g-code-post-processing)
+
+A layer ranged, per tool G-code post processor you edit as a chart. Pick a band of layers, pick a
+tool, and change what happens there without touching the profile.
+
+![The G-code Reprocessor chart, with a layer range selected and its per tool rules underneath](docs/images/ReProcesor.png)
+
+## See it before you print
 
 ### [RealColor View](WIKI.md#20-realcolor-view--see-the-colour-you-are-actually-going-to-print)
 
@@ -95,79 +227,6 @@ part yourself.
 
 ![A printed Sandwich part off the bed](docs/images/REALPRINTS/RealPrint-02.webp)
 
-## Supports
-
-### [Support Zones](WIKI.md#24-support-zones-244-extended-in-245--supports-you-aim)
-
-Point at the surface you want held up, then at where the column should land, and the pillar is built
-between the two. Paint an area and a stump is planted for you, the head is the patch you painted and
-the middle grows on its own.
-
-![Support Area Painter, stumps step by step: pick Surface, paint the faces you want held up, choose where the column lands and set the lean, add stumps for more support, and the green area is what ends up supported](docs/images/Stump-Painter-Help.png)
-
-### [PerObject Support](WIKI.md#16-perobject-support-239--support-that-avoids-the-other-objects-on-the-plate)
-
-Support that routes around the other objects on the plate instead of growing through them, which
-nothing else in this slicer family does.
-
-![Support growing on a plate with several objects, going around them instead of through them](docs/images/Per-Object-Supports.gif)
-
-## Placing things
-
-### [Align & Stack, and Snap & Drag](WIKI.md#17a-snap--drag--auto-rest-on-the-real-surface-below-239-extended-240-and-243)
-
-Place one object precisely against another, then drag it and watch it land on the real surface
-below. With Gravity on, a face resting on another object prints as solid contact instead of a false
-bridge over thin air.
-
-![An object dragged across the plate and landing on the real surface of the object below it](docs/images/SnapANDDrag.gif)
-
-## Structure and surface
-
-### [Height Adaptive Effects](WIKI.md#23-height-adaptive-effects-243--settings-that-change-with-height)
-
-The layer height curve pointed at any other setting. The infill cell opens where nothing rests on it
-and closes under the top surface, at the same density and the same grams. Fuzzy skin is born, lives
-for a band, and dies again.
-
-![Infill and fuzzy skin changing with height across a single object, driven by the curve](docs/images/Adaptive-Effects.gif)
-
-### [Painter Pro Mode](WIKI.md#13-painter-pro-mode--precision-tools-for-the-stock-color-painting-gizmo)
-
-Precision brushing, rectangle and polygon masks, and a surface depth that projects what you painted
-into the object instead of leaving it on the skin.
-
-![A painted surface projected into the object with Surface depth, cut open so the painted volume is visible](docs/images/Paint-Depth.gif)
-
-### [Bump Mapping and ZBump](WIKI.md#10-bump-mapping-editor--texture-driven-wall--top-surface-relief)
-
-A PNG becomes physical relief: it displaces wall centrelines around the object, per painted zone, or
-modulates the Z of the top surface fill point by point into a real height field.
-
-![Wall relief driven by a texture, the pattern visible on the printed walls](docs/images/Painter-Walls.webp)
-
-## G-code and finishing
-
-### [Expert G-code Reprocessor](WIKI.md#15-expert-g-code-reprocessor-238--layer-ranged-per-tool-g-code-post-processing)
-
-A layer ranged, per tool G-code post processor you edit as a chart. Pick a band of layers, pick a
-tool, and change what happens there without touching the profile.
-
-![The G-code Reprocessor chart, with a layer range selected and its per tool rules underneath](docs/images/ReProcesor.png)
-
-### [Overhang Shadow](WIKI.md#25-overhang-shadow-245--the-wall-an-overhang-lands-on)
-
-The inner wall that sits right behind an overhang inherits part of its slowdown, and the fan comes
-along for free. The wall an overhang lands on is the one that has to hold it.
-
-![The same steep steps sliced with Overhang Shadow off and on, and the printed parts underneath](docs/images/Inner-Slowdown.png)
-
-### [Bridging infill extra expansion](WIKI.md#19-bridging-infill-extra-expansion-240--anchor-bridges-before-they-cross)
-
-Bridges anchor on solid ground before they cross, instead of starting in mid air and hoping.
-
-![A bridge anchored into the solid region around it before it crosses the gap](docs/images/Bridging%20Infill%20Extra%20Expansion.png)
-
 ## Also in here
 
 - **[NeoTower](WIKI.md#9-neotower--post-slice-wipe-tower)**, a wipe tower planned after slicing, when
@@ -183,8 +242,12 @@ Bridges anchor on solid ground before they cross, instead of starting in mid air
   import, realistic shading.
 - **[Typographic Spacing](WIKI.md#18-typographic-spacing-239--real-kerning-for-embossed-text)**, real
   font kerning for embossed text.
-- **[TD and the ColorStitch Studio](WIKI.md#1g-colorstitch-studio--palette-generators)**, Transmission
-  Density, the reachable gamut from your four filaments, and a search for a colour you name.
+- **[TD and the palette generators](WIKI.md#1g-palette-generators-the-old-colorstitch-studio)**, Transmission
+  Density and ready made palettes from your four filaments. The search for a colour you name lives in
+  the [Playground](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/play.html).
+- **[Walls on inner faces](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/walls.html#innerfaces)**, three walls outside and one inside, for
+  vases and tubes that print sooner.
+- **[Hotends that switch off](https://sebsucmor-alt.github.io/OrcaFS-NeotkoCM/tour/extras.html#energy)** when their work is done.
 - Work in progress, look but do not trust yet:
   **[NeoWave Support](WIKI.md#12-neowave-support-wip--wave-huygens-roof--hollow-pillar--contact-layer)** and
   **[NeoStitch Interlock](WIKI.md#14-neostitch-interlock-wip--untested--z-axis-layer-interlocking)**.

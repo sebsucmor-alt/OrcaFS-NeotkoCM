@@ -1,14 +1,14 @@
 /* ===========================================================================
- * tour.css — Neotko · interactive tour
+ * tour.css: NeotkoCM, the site (skin of December 2026)
  *
- * Design brief: "studio / technical paper". Near-white paper, editorial serif
- * headings, everything set on a quiet achromatic chrome.
+ * The brief: clear and short. Mint header, white pages, one plain sans, square
+ * corners. No serif, no tiny spaced capitals, no pills, no big hero pictures.
+ * The mint only lives in the header, the front page and the mark under the
+ * current page. Everything else that is saturated is a filament, a demo or a
+ * capture of the app.
  *
- * The one discipline that makes this work: SATURATED COLOUR IS RESERVED.
- * Teal appears in links, the active nav item and demo affordances — nowhere
- * else. Every other coloured pixel on the page is a filament swatch, a demo
- * output, or a screenshot of the app. On a site about colour, that restraint
- * is the design.
+ * The first part is the components; the skin is the last block of the file and
+ * wins over it. Change colours THERE.
  *
  * No external requests. No web fonts. Works from file://.
  * =========================================================================== */
@@ -1057,8 +1057,104 @@ input[type="text"] { font-family: var(--mono); }
 }
 
 @media print {
-  .topbar, .rail, .pager, .foot, .demo__foot { display: none !important; }
+  .hd, .sib, .rail, .pager, .foot, .demo__foot { display: none !important; }
   .page { grid-template-columns: 1fr; }
   body { background: #fff; font-size: 11pt; }
   .demo { break-inside: avoid; box-shadow: none; }
+}
+
+/* ===================================================================== skin */
+
+:root{
+  --h-bg:#bfe6c9; --h-ink:#10291a; --h-rule:#93c5a1; --h-menu:#d3efda; --btn:#10291a; --btn-ink:#fff; --mark:#2b8f52;
+  --serif:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  --sans:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  --paper:#fff; --paper-2:#f0f0f1; --surface:#fff; --surface-2:#f0f0f1;
+  --ink:#1c1c1f; --ink-soft:#4b4c52; --ink-faint:#696b72; --rule:#dcdce0; --rule-firm:#a9aab1;
+  --accent:#14653a; --accent-ink:#fff; --accent-wash:#e6f3ea;
+  --warn:#7d4d00; --warn-wash:#f6f0e2; --alert:#a80f5c; --alert-wash:#f8e9f0; --good:#1c1c1f; --good-wash:#f0f0f1;
+  --shadow-sm:none; --shadow-md:none; --shadow-lg:none; --radius:0px; --radius-sm:0px; --measure:42rem; --shell:86rem;
+}
+:root[data-theme="dark"]{
+  --paper:#2c2c31; --paper-2:#35353b; --surface:#2c2c31; --surface-2:#37373d;
+  --ink:#f3f3f4; --ink-soft:#c9cace; --ink-faint:#a5a7ae; --rule:#47474e; --rule-firm:#74767e;
+  --accent:#a0dfb4; --accent-ink:#10291a; --accent-wash:#31463a; --h-bg:#1d4530; --h-ink:#e6f7ea; --h-rule:#3d6a51; --h-menu:#173827; --btn:#bfe6c9; --btn-ink:#10291a; --mark:#8fd6a6;
+  --warn:#f0c46a; --warn-wash:#3d372b; --alert:#ff8fc0; --alert-wash:#43313a; --good:#f3f3f4; --good-wash:#37373d;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#2c2c31; --paper-2:#35353b; --surface:#2c2c31; --surface-2:#37373d;
+  --ink:#f3f3f4; --ink-soft:#c9cace; --ink-faint:#a5a7ae; --rule:#47474e; --rule-firm:#74767e;
+  --accent:#a0dfb4; --accent-ink:#10291a; --accent-wash:#31463a; --h-bg:#1d4530; --h-ink:#e6f7ea; --h-rule:#3d6a51; --h-menu:#173827; --btn:#bfe6c9; --btn-ink:#10291a; --mark:#8fd6a6;
+  --warn:#f0c46a; --warn-wash:#3d372b; --alert:#ff8fc0; --alert-wash:#43313a; --good:#f3f3f4; --good-wash:#37373d;
+}}
+body{font-size:17px;line-height:1.6}
+h1,h2,h3{font-weight:700;letter-spacing:-.018em;line-height:1.12}
+h1{font-size:clamp(2.1rem,1.3rem + 2.8vw,3.3rem);letter-spacing:-.032em;margin-bottom:1.1rem}
+.lede{color:var(--ink);font-size:1.22rem}
+/* labels: plain sentence case instead of tiny spaced capitals */
+.eyebrow,.rail__title,.note__t,.fold h4,thead th,.demo__tag,.vbox__hd,.where__label,.card__n,.pager small,.pager__soon small{
+  font-family:var(--sans)!important;letter-spacing:0!important;text-transform:none!important;font-size:.88rem!important}
+.note__t,.fold h4,thead th{font-weight:700;color:var(--ink)}
+/* pills become one line of text */
+.badges{gap:0}
+.badge,.badge--free,.badge--gate,.badge--wip,.badge--risk,.badge--ver{
+  border:0;background:none;padding:0;font-family:var(--sans);font-size:.95rem;letter-spacing:0;color:var(--ink-soft)}
+.badge::before{display:none}
+.badges .badge+.badge::before{content:"/";display:inline;width:auto;height:auto;background:none;border-radius:0;margin:0 .45rem 0 .5rem;color:var(--ink-faint);opacity:1}
+.badge--risk{color:var(--alert);font-weight:700}.badge--wip{color:var(--warn);font-weight:700}
+.where{font-family:var(--sans);font-size:.95rem;border:0;background:none;padding:0;color:var(--ink)}
+.note{border:0;background:var(--surface-2);padding:1.1rem 1.25rem}
+.note--warn{background:var(--warn-wash)}.note--alert{background:var(--alert-wash)}
+figure{border:0;background:none}figure img{background:none}
+figcaption{border:0;background:none;padding:.6rem 0 0;font-size:.92rem}
+.demo{border:1px solid var(--rule-firm)}
+.demo__tag{background:none;color:var(--ink-soft);padding:0}
+.rail a{border:0;padding-left:0}.rail__title{padding-left:0}
+.rail a.is-active{color:var(--ink);font-weight:700}
+/* header shared by every page */
+.hd{background:var(--h-bg);color:var(--h-ink);border-bottom:1px solid var(--h-rule);position:sticky;top:0;z-index:60}
+.hd__in{max-width:86rem;margin:0 auto;padding:0 1.75rem;display:flex;align-items:center;gap:1.7rem;min-height:3.5rem}
+.hd a,.hd summary{color:inherit;text-decoration:none;font-size:1rem}
+.hd a:hover,.hd summary:hover{text-decoration:underline;text-underline-offset:4px}
+.hd__name{font-weight:700;font-size:1.25rem!important;letter-spacing:-.03em;margin-right:auto}
+.hd summary{cursor:pointer;list-style:none;padding:.9rem 0}.hd summary::-webkit-details-marker{display:none}
+.hd summary::after{content:"";display:inline-block;width:.42em;height:.42em;border-right:2px solid;border-bottom:2px solid;transform:translateY(-.2em) rotate(45deg);margin-left:.5em}
+.hd details[open] summary::after{transform:translateY(.02em) rotate(225deg)}
+.hd :focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.menu{position:absolute;left:0;right:0;top:100%;background:var(--h-menu);color:var(--h-ink);border-bottom:1px solid var(--h-rule);max-height:calc(100vh - 3.5rem);overflow:auto}
+.menu__in{max-width:86rem;margin:0 auto;padding:1.6rem 1.75rem 2.2rem;columns:4;column-gap:2.4rem}
+.menu section{break-inside:avoid;margin:0 0 1.6rem}
+.menu .themeb{padding:.2rem 0}
+.menu b{display:block;margin-bottom:.3rem;font-weight:700}
+.menu a{display:block;padding:.2rem 0}
+.menu a[aria-current]{font-weight:700;text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px}
+.themeb{background:none;border:0;color:inherit;font:inherit;font-size:1rem;cursor:pointer;padding:.6rem 0}
+/* where am I: the sibling pages of this group */
+.sib{border-bottom:1px solid var(--rule)}
+.shell{padding:0 1.75rem}
+.sib__in{max-width:86rem;margin:0 auto;padding:.8rem 1.75rem;display:flex;flex-wrap:wrap;gap:.2rem 1.4rem;font-size:.97rem}
+.sib b{font-weight:700}.sib a{color:var(--ink-soft);text-decoration:none}.sib a:hover{text-decoration:underline}
+.sib a{border-bottom:3px solid transparent}.sib a.here{color:var(--ink);font-weight:700;border-color:var(--mark)}
+@media (max-width:900px){.menu__in{columns:2}.hd__in{gap:1.1rem;padding:0 1.1rem}.hd .opt{display:none}.menu__in{padding:1.2rem 1.1rem 2rem}}
+@media (max-width:520px){.menu__in{columns:1}}
+@media (max-width:900px){.shell{padding:0 1.1rem}.sib__in{padding:.7rem 1.1rem;gap:.35rem 1.1rem}.sib b{width:100%}}
+/* tidy ups that the new corners and type ask for */
+.badge{white-space:normal}.simcard__f .badge+.badge::before,.card__f .badge+.badge::before{content:"/";display:inline;width:auto;height:auto;background:none;margin:0 .35rem 0 .1rem;color:var(--ink-faint);opacity:1}
+.slot__chip,.result,.vbox,.panel,:not(pre)>code,kbd{border-radius:0}
+.simcard:hover,.card:hover{transform:none;border-color:var(--ink)}
+.eyebrow a{text-decoration:underline;text-underline-offset:3px}
+.foot__in{padding:0 1.75rem}
+body .wide,body .band__in{padding-left:1.75rem;padding-right:1.75rem}
+body .phero.wide{padding-top:2.2rem;padding-bottom:1rem;max-width:var(--shell)}.phero>*{max-width:46rem}
+td .badge{font-size:.92rem!important;padding:0!important}.simcard__f .badge,.card__f .badge{font-size:.86rem!important}
+@media (max-width:620px){.article>table{display:block;overflow-x:auto}}
+@media (max-width:900px){.foot__in{padding:0 1.1rem}body .wide,body .band__in{padding-left:1.1rem;padding-right:1.1rem}}
+/* narrow windows: the page index is one line, closed until you tap it */
+.rail__btn{display:none}
+@media (max-width:940px){
+  .rail{padding:0;margin-bottom:1.6rem}.rail__title,.rail ol{display:none}
+  .rail__btn{display:flex;justify-content:space-between;align-items:center;width:100%;padding:.8rem 1.1rem;border:0;background:none;color:var(--ink);font:inherit;font-size:1rem;cursor:pointer;text-align:left}
+  .rail__btn::after{content:"";width:.5rem;height:.5rem;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-.15rem) rotate(45deg)}
+  .rail.is-open .rail__btn::after{transform:translateY(.1rem) rotate(225deg)}
+  .rail.is-open ol{display:block;padding:0 1.1rem 1rem}
 }
